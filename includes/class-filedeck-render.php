@@ -1,0 +1,1826 @@
+<?php
+/**
+ * Renders document libraries: table, grid, and folder layouts.
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Frontend renderer shared by the shortcode and block.
+ */
+class FileDeck_Render {
+
+	const INLINE_INDEX_LIMIT = 500;
+
+	/**
+	 * Ceiling on how many documents a single server-mode search will match.
+	 * Applied to metadata and content matches alike (they used to cap at 2000
+	 * and 500 respectively, so content matches vanished first). Both caps land
+	 * before access filtering, so the visible count can be lower again.
+	 *
+	 * Past this the result set is truncated and `truncated` is reported, rather
+	 * than the total silently understating the match count. Raise via
+	 * `filedeck_server_search_limit` — the cost is a larger post__in.
+	 */
+	const SERVER_SEARCH_LIMIT = 2000;
+
+	/**
+	 * Display args that may round-trip through the signed server-mode context
+	 * token. STRICT whitelist: $args is settings-merged and settings can carry
+	 * values that must never be embedded in page markup. Only keys that affect
+	 * the query or row markup belong here.
+	 *
+	 * @var string[]
+	 */
+	const CTX_KEYS = array(
+		'layout',
+		'columns',
+		'category',
+		'tag',
+		'include',
+		'exclude',
+		'status',
+		'limit',
+		'per_page',
+		'sort_by',
+		'sort_order',
+		'hide_protected',
+		'title_link',
+		'filename_link',
+		'link_style',
+		'new_tab',
+		'enable_preview',
+		'enable_multi_download',
+		'lead_capture',
+		'search_on_click',
+	);
+
+	/**
+	 * Columns the server-mode fragment endpoint can ORDER BY. Filename and
+	 * author are DOM-sortable in inline mode but have no queryable order
+	 * (filename is derived from the attachment; author would sort by ID, not
+	 * display name), so they are not sortable in server mode.
+	 *
+	 * @var string[]
+	 */
+	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'type' );
+
+	/**
+	 * Whether frontend assets are needed on this page.
+	 *
+	 * @var bool
+	 */
+	public static $needs_assets = false;
+
+	/**
+	 * Render a library from args.
+	 *
+	 * @param array $args Display args.
+	 * @return string HTML.
+	 */
+	public static function render( $args = array() ) {
+		$settings = FileDeck_Settings::get();
+		$args     = wp_parse_args( $args, $settings );
+
+		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
+		if ( ! $columns ) {
+			$columns = array( 'title', 'link' );
+		}
+
+		self::$needs_assets = true;
+
+		$uid      = 'fdk-' . wp_generate_uuid4();
+		$per_page = max( 1, (int) $args['per_page'] );
+		$layout   = in_array( $args['layout'], array( 'table', 'grid', 'folders' ), true ) ? $args['layout'] : 'table';
+
+		$args['layout'] = $layout;
+
+		// Server mode: past the threshold the library stops rendering every row
+		// into the page (a 5,000-doc library would ship megabytes of HTML and
+		// thousands of DOM nodes). Page 1 still renders server-side; search,
+		// filters, sorting and pagination fetch rows from filedeck/v1/library.
+		// Engages automatically — no setting. Folders layout is exempt: it
+		// groups the whole library by category by design.
+		$server    = false;
+		$total     = 0;
+		$threshold = (int) apply_filters( 'filedeck_server_mode_threshold', self::INLINE_INDEX_LIMIT, $args );
+		if ( 'folders' !== $layout && $threshold > 0 ) {
+			$server = self::doc_count_exceeds( $args, $threshold );
+		}
+
+		$server_facets = array();
+		if ( $server ) {
+			FileDeck_Post_Type::ensure_search_blobs();
+			$fragment = self::fragment_query(
+				$args,
+				$columns,
+				array(
+					'page'     => 1,
+					'per_page' => $per_page,
+				)
+			);
+			$docs          = $fragment['docs'];
+			$total         = $fragment['total'];
+			$server_facets = isset( $fragment['facets'] ) ? $fragment['facets'] : array();
+		} else {
+			$docs = self::query_docs( $args, $columns );
+		}
+
+		// Basic preview (PDF + images) is free; Office/audio/video preview,
+		// zip and lead capture are Pro (see previewable()).
+		$features = array(
+			'preview'  => ! empty( $args['enable_preview'] ),
+			'zip'      => apply_filters( 'filedeck_supports_zip', false ) && ! empty( $args['enable_multi_download'] ) && class_exists( 'ZipArchive' ),
+			'leads'    => apply_filters( 'filedeck_supports_leads', false ) && ! empty( $args['lead_capture'] ),
+			'loadmore' => ( 'loadmore' === $args['pagination_mode'] ),
+			'clickcat' => ! empty( $args['search_on_click'] ),
+			'server'   => $server,
+		);
+
+		ob_start();
+
+		// Unlock form when an explicitly requested category is locked.
+		if ( ! empty( $args['category'] ) ) {
+			foreach ( explode( ',', (string) $args['category'] ) as $slug ) {
+				$term = get_term_by( 'slug', sanitize_title( $slug ), FileDeck_Post_Type::TAX_CAT );
+				if ( $term && ! is_wp_error( $term ) && ! FileDeck_Access::category_unlocked( $term->term_id ) ) {
+					echo FileDeck_Access::unlock_form( $term ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					return (string) ob_get_clean();
+				}
+			}
+		}
+
+		$accent = ! empty( $args['accent_color'] ) ? sanitize_hex_color( $args['accent_color'] ) : '';
+
+		$styles = array();
+		if ( $accent ) {
+			$styles[] = '--fdk-accent: ' . $accent . ';';
+		}
+		$grid_columns = ! empty( $args['grid_columns'] ) ? min( 6, max( 1, (int) $args['grid_columns'] ) ) : 0;
+		if ( $grid_columns && 'grid' === $layout ) {
+			$styles[] = '--fdk-grid-cols: ' . $grid_columns . ';';
+		}
+
+		$empty_filtered = ! empty( $args['empty_filtered_message'] )
+			? $args['empty_filtered_message']
+			: ( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents match your search.', 'filedeck' ) );
+		?>
+		<div class="filedeck" id="<?php echo esc_attr( $uid ); ?>"
+			data-per-page="<?php echo esc_attr( (string) $per_page ); ?>"
+			data-layout="<?php echo esc_attr( $layout ); ?>"
+			data-fdk-ga="<?php echo esc_attr( ( apply_filters( 'filedeck_supports_ga_events', false ) && ! empty( FileDeck_Settings::get()['ga_events'] ) ) ? '1' : '0' ); ?>"
+			data-hovercard="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_hovercard'] ) ? '1' : '0' ); ?>"
+			data-loadmore="<?php echo esc_attr( $features['loadmore'] ? '1' : '0' ); ?>"
+			data-leads="<?php echo esc_attr( $features['leads'] ? '1' : '0' ); ?>"
+			data-zip-url="<?php echo esc_url( rest_url( 'filedeck/v1/zip' ) ); ?>"
+			data-lead-url="<?php echo esc_url( rest_url( 'filedeck/v1/lead' ) ); ?>"
+			<?php if ( $server ) : ?>
+				data-server="1"
+				data-total="<?php echo esc_attr( (string) $total ); ?>"
+				data-library-url="<?php echo esc_url( rest_url( 'filedeck/v1/library' ) ); ?>"
+				data-ctx="<?php echo esc_attr( self::ctx_token( $args ) ); ?>"
+				<?php if ( is_user_logged_in() ) : ?>
+					data-rest-nonce="<?php echo esc_attr( wp_create_nonce( 'wp_rest' ) ); ?>"
+				<?php endif; ?>
+			<?php endif; ?>
+			<?php if ( class_exists( 'FileDeck_Search' ) && ! $server ) : // In server mode content + semantic search run inside filedeck/v1/library (semantic: not yet — see fragment_query). ?>
+				data-search-url="<?php echo esc_url( rest_url( 'filedeck/v1/search' ) ); ?>"
+				<?php if ( class_exists( 'FileDeck_Embeddings' ) && FileDeck_Embeddings::is_enabled() ) : ?>
+					data-semantic-url="<?php echo esc_url( rest_url( 'filedeck/v1/semantic' ) ); ?>"
+				<?php endif; ?>
+			<?php endif; ?>
+			data-empty-filtered="<?php echo esc_attr( $empty_filtered ); ?>"
+			data-count-one="<?php echo esc_attr( __( '1 document', 'filedeck' ) ); ?>"
+			data-count-all="<?php echo esc_attr( /* translators: %d: document count */ __( '%d documents', 'filedeck' ) ); ?>"
+			data-count-some="<?php echo esc_attr( /* translators: 1: visible count, 2: total count */ __( '%1$s of %2$s', 'filedeck' ) ); ?>"
+			<?php if ( $styles ) : ?>
+				style="<?php echo esc_attr( implode( ' ', $styles ) ); ?>"
+			<?php endif; ?>>
+
+			<div class="fdk-controls">
+				<span class="fdk-search-field">
+					<svg class="fdk-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+					<input type="search" class="fdk-search"
+						placeholder="<?php esc_attr_e( 'Search documents…', 'filedeck' ); ?>"
+						aria-label="<?php esc_attr_e( 'Search documents', 'filedeck' ); ?>" />
+					<span class="fdk-search-spin" aria-hidden="true"></span>
+				</span>
+				<?php if ( $server ) : ?>
+					<?php // Page 1 doesn't contain every term, so server mode builds the dropdowns from the taxonomy itself. ?>
+					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) ); ?>
+					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) ); ?>
+					<?php
+					// Custom-field facets in server mode: descriptors + counts come from
+					// fragment_query (a scoped GROUP BY over the viewable set), and the
+					// client refreshes counts from each filedeck/v1/library response.
+					foreach ( $server_facets as $facet ) {
+						self::render_facet( $facet );
+					}
+					?>
+				<?php else : ?>
+					<?php self::render_term_filter( $docs, 'cat_slugs', 'cats', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) ); ?>
+					<?php self::render_term_filter( $docs, 'tag_slugs', 'tags', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) ); ?>
+					<?php
+					// Custom-field facets (Pro). Inline mode only for now: options and
+					// counts are computed from the viewable rows on this page, and the
+					// client re-counts on filter change from the inline index. Server
+					// mode (past the threshold) keeps search + category/tag filters.
+					$facet_ids = array();
+					foreach ( $docs as $facet_doc ) {
+						if ( ! empty( $facet_doc['can_view'] ) ) {
+							$facet_ids[] = (int) $facet_doc['id'];
+						}
+					}
+					/**
+					 * Custom-field facet descriptors for the controls bar. The Pro
+					 * fields builder returns one per filterable choice field, with
+					 * options + counts computed over $doc_ids (viewable docs only, so
+					 * a restricted document's value never appears as a facet option).
+					 *
+					 * @param array $facets   Descriptors: [ key,label,type,options[] ].
+					 * @param array $args     Display args.
+					 * @param int[] $doc_ids  Viewable document IDs on this page.
+					 */
+					foreach ( apply_filters( 'filedeck_facets', array(), $args, $facet_ids ) as $facet ) {
+						self::render_facet( $facet );
+					}
+					?>
+				<?php endif; ?>
+				<?php if ( ! empty( $args['show_page_length'] ) && 'folders' !== $layout ) : ?>
+					<select class="fdk-page-length" aria-label="<?php esc_attr_e( 'Documents per page', 'filedeck' ); ?>">
+						<?php foreach ( array( 10, 25, 50, 100 ) as $len ) : ?>
+							<option value="<?php echo esc_attr( (string) $len ); ?>" <?php selected( $per_page, $len ); ?>>
+								<?php echo esc_html( sprintf( /* translators: %d documents per page */ __( 'Show %d', 'filedeck' ), $len ) ); ?>
+							</option>
+						<?php endforeach; ?>
+						<?php if ( ! $server ) : // "Show all" on a past-threshold library is the payload server mode exists to prevent. ?>
+							<option value="-1"><?php esc_html_e( 'Show all', 'filedeck' ); ?></option>
+						<?php endif; ?>
+					</select>
+				<?php endif; ?>
+				<span class="fdk-count" aria-live="polite"></span>
+			</div>
+
+			<?php if ( $features['zip'] ) : ?>
+				<div class="fdk-bulkbar" hidden>
+					<span class="fdk-bulk-count"></span>
+					<button type="button" class="fdk-dl-button fdk-zip-btn"><?php esc_html_e( 'Download selected as zip', 'filedeck' ); ?></button>
+				</div>
+			<?php endif; ?>
+
+			<?php
+			if ( 'grid' === $layout ) {
+				self::render_grid( $docs, $columns, $args, $features );
+			} elseif ( 'folders' === $layout ) {
+				self::render_folders( $docs, $columns, $args, $features );
+			} else {
+				self::render_table( $docs, $columns, $args, $features );
+			}
+			?>
+
+			<nav class="fdk-pagination" aria-label="<?php esc_attr_e( 'Document library pagination', 'filedeck' ); ?>"></nav>
+
+			<?php if ( $features['leads'] ) : ?>
+				<div class="fdk-modal fdk-lead-modal" hidden>
+					<div class="fdk-modal-box">
+						<button type="button" class="fdk-modal-close" aria-label="<?php esc_attr_e( 'Close', 'filedeck' ); ?>">&times;</button>
+						<h3><?php esc_html_e( 'Enter your details to download', 'filedeck' ); ?></h3>
+						<form class="fdk-lead-form">
+							<input type="text" name="name" placeholder="<?php esc_attr_e( 'Name', 'filedeck' ); ?>" required />
+							<input type="email" name="email" placeholder="<?php esc_attr_e( 'Email', 'filedeck' ); ?>" required />
+							<button type="submit" class="fdk-dl-button"><?php esc_html_e( 'Download', 'filedeck' ); ?></button>
+						</form>
+					</div>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( $features['preview'] ) : ?>
+				<div class="fdk-modal fdk-preview-modal" hidden>
+					<div class="fdk-modal-box fdk-modal-wide">
+						<button type="button" class="fdk-modal-close" aria-label="<?php esc_attr_e( 'Close', 'filedeck' ); ?>">&times;</button>
+						<div class="fdk-preview-body"></div>
+					</div>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( count( $docs ) <= self::INLINE_INDEX_LIMIT ) : ?>
+				<?php echo wp_get_inline_script_tag( (string) wp_json_encode( self::index_data( $docs ) ), array( 'type' => 'application/json', 'class' => 'fdk-index' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON data island built by wp_get_inline_script_tag(). ?>
+			<?php endif; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Query documents applying include/exclude/expiry/access rules.
+	 *
+	 * @param array $args    Display args.
+	 * @param array $columns Column keys that will be rendered.
+	 * @return array Doc data rows.
+	 */
+	protected static function query_docs( $args, $columns = array() ) {
+		$query = new WP_Query( self::build_query_args( $args ) );
+		return self::docs_from_query( $query, $args, $columns );
+	}
+
+	/**
+	 * Assemble the WP_Query args for a library (shared by the inline all-rows
+	 * render, the server-mode page render, and the filedeck/v1/library fragments).
+	 *
+	 * @param array $args Display args.
+	 * @return array WP_Query args.
+	 */
+	/**
+	 * Resolve the shortcode's `status` attribute to a safe post_status.
+	 *
+	 * `status` used to be passed through sanitize_key() with no whitelist and no
+	 * `perm` argument. WP_Query folds protected statuses into the query with NO
+	 * capability check when `perm` is empty (the read_private_posts branch is
+	 * only reached for perm=readable), so `[filedeck status="draft"]` on a
+	 * published page rendered every document draft — including other authors' —
+	 * to anonymous visitors, with full content when the `content` column was on.
+	 *
+	 * Non-public statuses now require the capability that governs them.
+	 *
+	 * @param array $args Display args.
+	 * @return string
+	 */
+	protected static function query_status( $args ) {
+		$status = ! empty( $args['status'] ) ? sanitize_key( $args['status'] ) : 'publish';
+
+		if ( 'publish' === $status ) {
+			return 'publish';
+		}
+		if ( 'private' === $status ) {
+			return current_user_can( 'read_private_posts' ) ? 'private' : 'publish';
+		}
+		// draft / pending / future and anything else: editing capability required.
+		if ( in_array( $status, array( 'draft', 'pending', 'future' ), true ) && current_user_can( 'edit_posts' ) ) {
+			return $status;
+		}
+		return 'publish';
+	}
+
+	protected static function build_query_args( $args ) {
+		$query_args = array(
+			'post_type'      => FileDeck_Post_Type::POST_TYPE,
+			'post_status'    => self::query_status( $args ),
+			'posts_per_page' => ! empty( $args['limit'] ) ? (int) $args['limit'] : -1,
+			'orderby'        => in_array( $args['sort_by'], array( 'title', 'date', 'modified', 'menu_order' ), true ) ? $args['sort_by'] : 'title',
+			'order'          => ( 'desc' === strtolower( (string) $args['sort_order'] ) ) ? 'DESC' : 'ASC',
+			'no_found_rows'  => true,
+		);
+
+		$tax_query = array();
+		if ( ! empty( $args['category'] ) ) {
+			$tax_query[] = array(
+				'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+				'field'    => 'slug',
+				'terms'    => array_map( 'sanitize_title', explode( ',', (string) $args['category'] ) ),
+			);
+		}
+		if ( ! empty( $args['tag'] ) ) {
+			$tax_query[] = array(
+				'taxonomy' => FileDeck_Post_Type::TAX_TAG,
+				'field'    => 'slug',
+				'terms'    => array_map( 'sanitize_title', explode( ',', (string) $args['tag'] ) ),
+			);
+		}
+		if ( $tax_query ) {
+			$query_args['tax_query'] = $tax_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+		}
+
+		if ( ! empty( $args['include'] ) ) {
+			$query_args['post__in'] = array_map( 'absint', explode( ',', (string) $args['include'] ) );
+		}
+		if ( ! empty( $args['exclude'] ) ) {
+			$query_args['post__not_in'] = array_map( 'absint', explode( ',', (string) $args['exclude'] ) ); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- small, user-supplied exclude list on a paginated library.
+		}
+
+		// Exclude expired documents, and documents with neither a file nor an
+		// external link (a fileless document renders as an empty, un-clickable
+		// row — hide it from libraries until it has something to download).
+		$query_args['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			'relation' => 'AND',
+			array(
+				'relation' => 'OR',
+				array(
+					'key'     => '_filedeck_expiry',
+					'compare' => 'NOT EXISTS',
+				),
+				array(
+					'key'     => '_filedeck_expiry',
+					'value'   => current_time( 'Y-m-d' ),
+					'compare' => '>=',
+					'type'    => 'DATE',
+				),
+			),
+			array(
+				'relation' => 'OR',
+				array(
+					'key'     => '_filedeck_file_id',
+					'compare' => 'EXISTS',
+				),
+				array(
+					'key'     => '_filedeck_external_url',
+					'compare' => 'EXISTS',
+				),
+			),
+		);
+
+		// Client areas are private portals, not teaser content: for anyone not
+		// assigned, their documents are absent from libraries entirely —
+		// unlike role/password restrictions (padlocked rows), a client's
+		// document titles are themselves sensitive. Applies to every render
+		// path (inline, server-mode, counts, the inline search index).
+		$failing_client = FileDeck_Access::failing_client_area_ids();
+		if ( $failing_client ) {
+			$query_args['tax_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to hide client areas from non-assigned visitors.
+				'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+				'field'    => 'term_id',
+				'terms'    => $failing_client,
+				'operator' => 'NOT IN',
+			);
+		}
+
+		/**
+		 * Let Pro features refine the library query — e.g. exclude superseded
+		 * documents. Thin free-core seam for the two-build model.
+		 *
+		 * @param array $query_args WP_Query arguments.
+		 * @param array $args       Display args.
+		 */
+		$query_args = apply_filters( 'filedeck_library_query_args', $query_args, $args );
+
+		return $query_args;
+	}
+
+	/**
+	 * Build doc rows from an executed query.
+	 *
+	 * @param WP_Query $query       Executed query.
+	 * @param array    $args        Display args.
+	 * @param array    $columns     Column keys that will be rendered.
+	 * @param bool     $post_filter Whether hide_protected removes rows here
+	 *                              (inline mode). Server mode passes false —
+	 *                              there the exclusion already happened in SQL
+	 *                              so page counts stay exact.
+	 * @return array Doc data rows.
+	 */
+	protected static function docs_from_query( $query, $args, $columns = array(), $post_filter = true ) {
+		$hide_protected = ! empty( $args['hide_protected'] );
+		$docs           = array();
+
+		// the_content is the most expensive filter in WordPress (blocks,
+		// shortcodes, embeds) — only pay for it when a content column renders.
+		$need_content = in_array( 'content', (array) $columns, true );
+
+		foreach ( $query->posts as $post ) {
+			$can_view = FileDeck_Access::can_view( $post->ID ) && ! post_password_required( $post );
+			if ( $post_filter && ! $can_view && $hide_protected ) {
+				continue;
+			}
+			$docs[] = self::doc_data( $post, $can_view, $need_content );
+		}
+
+		return $docs;
+	}
+
+	/**
+	 * Whether the library holds more than $threshold documents (server-mode
+	 * probe — a cheap ids-only query capped at threshold + 1).
+	 *
+	 * @param array $args      Display args.
+	 * @param int   $threshold Document threshold.
+	 * @return bool
+	 */
+	protected static function doc_count_exceeds( $args, $threshold ) {
+		$query_args = self::build_query_args( $args );
+		if ( ! empty( $args['hide_protected'] ) ) {
+			$query_args = self::apply_visitor_exclusions( $query_args );
+		}
+		$query_args['fields']         = 'ids';
+		$query_args['posts_per_page'] = $threshold + 1;
+		$query_args['orderby']        = 'ID';
+
+		$query = new WP_Query( $query_args );
+		return count( $query->posts ) > $threshold;
+	}
+
+	/**
+	 * In-query stand-in for the per-row hide_protected filter. Pagination
+	 * totals must be computable in SQL, so documents this visitor can't view
+	 * are excluded by the query itself instead of being dropped post-query.
+	 *
+	 * @param array $query_args WP_Query args.
+	 * @return array
+	 */
+	protected static function apply_visitor_exclusions( $query_args ) {
+		$ex = FileDeck_Access::visitor_query_exclusions();
+		if ( ! empty( $ex['meta_query'] ) ) {
+			$query_args['meta_query'][] = $ex['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from paginated queries.
+		}
+		if ( ! empty( $ex['tax_query'] ) ) {
+			$query_args['tax_query'] = array_merge( isset( $query_args['tax_query'] ) ? $query_args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- same, category restrictions.
+		}
+		// Core-password-protected docs are hidden rows in inline mode; exclude
+		// them in SQL here for the same reason.
+		$query_args['has_password'] = false;
+		return $query_args;
+	}
+
+	/**
+	 * Query one page of a library for server mode.
+	 *
+	 * @param array $args    Display args (settings-merged).
+	 * @param array $columns Column keys.
+	 * @param array $params  Visitor request: page, per_page, orderby, order, q, cat, tag.
+	 * @return array{docs:array,total:int,page:int,per_page:int}
+	 */
+	public static function fragment_query( $args, $columns, $params ) {
+		$per_page = isset( $params['per_page'] ) ? (int) $params['per_page'] : (int) $args['per_page'];
+		$per_page = max( 1, min( 500, $per_page ) );
+		$page     = isset( $params['page'] ) ? max( 1, (int) $params['page'] ) : 1;
+		$empty    = array(
+			'docs'      => array(),
+			'total'     => 0,
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'truncated' => false,
+			'facets'    => array(),
+		);
+		$truncated = false;
+
+		// Visitor's active custom-field facet selections (Pro; validated against
+		// defined fields when applied). Choice: { key: value }. Range: { key: {min,max} }.
+		$facets = isset( $params['facets'] ) && is_array( $params['facets'] ) ? $params['facets'] : array();
+		$ranges = isset( $params['ranges'] ) && is_array( $params['ranges'] ) ? $params['ranges'] : array();
+
+		$query_args = self::build_query_args( $args );
+
+		if ( ! empty( $args['hide_protected'] ) ) {
+			$query_args = self::apply_visitor_exclusions( $query_args );
+		}
+
+		// Visitor filter dropdowns, AND'd with any category/tag baked into the
+		// shortcode/block (already in the tax_query from build_query_args).
+		$cat = isset( $params['cat'] ) ? sanitize_title( (string) $params['cat'] ) : '';
+		$tag = isset( $params['tag'] ) ? sanitize_title( (string) $params['tag'] ) : '';
+		if ( $cat ) {
+			$query_args['tax_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+				'field'    => 'slug',
+				'terms'    => array( $cat ),
+			);
+		}
+		if ( $tag ) {
+			$query_args['tax_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'taxonomy' => FileDeck_Post_Type::TAX_TAG,
+				'field'    => 'slug',
+				'terms'    => array( $tag ),
+			);
+		}
+
+		// Search matches the same fields the inline index matches (title,
+		// excerpt, category/tag names, filename, type — accent-folded) via the
+		// _filedeck_search blob, unioned with Pro full-text content matches.
+		// Semantic (AI) matches are not yet part of server mode.
+		$q = isset( $params['q'] ) ? trim( (string) $params['q'] ) : '';
+		if ( '' !== $q ) {
+			$ids = self::search_ids( $q, $truncated );
+			if ( ! $ids ) {
+				return $empty;
+			}
+			if ( ! empty( $query_args['post__in'] ) ) {
+				$ids = array_values( array_intersect( array_map( 'intval', (array) $query_args['post__in'] ), $ids ) );
+				if ( ! $ids ) {
+					return $empty;
+				}
+			}
+			$query_args['post__in'] = $ids;
+		}
+
+		// Facet counting scope: the visitor-scoped query BEFORE this run's facet
+		// selections, always excluding non-viewable docs (facet counts reflect
+		// what the visitor can see, independent of hide_protected).
+		$count_args = $query_args;
+		if ( empty( $args['hide_protected'] ) ) {
+			$count_args = self::apply_visitor_exclusions( $count_args );
+		}
+
+		// Apply the visitor's facet selections to the document query (Pro).
+		$query_args = apply_filters( 'filedeck_facet_query', $query_args, $facets, $ranges );
+
+		// Sort: whitelisted built-in columns plus any defined cf:<key> (Pro).
+		$orderby_raw = isset( $params['orderby'] ) ? (string) $params['orderby'] : '';
+		$orderby     = ( 0 === strpos( $orderby_raw, 'cf:' ) ) ? 'cf:' . sanitize_key( substr( $orderby_raw, 3 ) ) : sanitize_key( $orderby_raw );
+		$sortable    = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
+		if ( in_array( $orderby, $sortable, true ) ) {
+			$order      = ( isset( $params['order'] ) && 'desc' === strtolower( (string) $params['order'] ) ) ? 'DESC' : 'ASC';
+			$query_args = self::apply_server_order( $query_args, $orderby, $order );
+		}
+
+		$query_args['posts_per_page'] = $per_page;
+		$query_args['paged']          = $page;
+		$query_args['no_found_rows']  = false;
+
+		$query = new WP_Query( $query_args );
+		$docs  = self::docs_from_query( $query, $args, $columns, false );
+		$total = (int) $query->found_posts;
+
+		// An explicit limit="N" caps the library at N documents in server mode too.
+		$limit = ! empty( $args['limit'] ) ? (int) $args['limit'] : 0;
+		if ( $limit > 0 && $total > $limit ) {
+			$total  = $limit;
+			$offset = ( $page - 1 ) * $per_page;
+			$docs   = ( $offset >= $limit ) ? array() : array_slice( $docs, 0, $limit - $offset );
+		}
+
+		// Server-mode facet descriptors + counts over the scoped set (Pro).
+		$facet_data = apply_filters( 'filedeck_server_facets', array(), $count_args, $facets, $ranges );
+
+		return array(
+			'docs'      => $docs,
+			'total'     => $total,
+			'page'      => $page,
+			'per_page'  => $per_page,
+			'truncated' => $truncated,
+			'facets'    => $facet_data,
+		);
+	}
+
+	/**
+	 * IDs matching a visitor search, for server mode: the _filedeck_search blob
+	 * (metadata parity with the inline index) unioned with Pro full-text
+	 * content matches (already access-filtered by FileDeck_Search::search).
+	 *
+	 * @param string $q Raw query.
+	 * @return int[]
+	 */
+	protected static function search_ids( $q, &$truncated = false ) {
+		global $wpdb;
+
+		$limit = (int) apply_filters( 'filedeck_server_search_limit', self::SERVER_SEARCH_LIMIT, $q );
+		$limit = max( 1, $limit );
+
+		$needle = strtolower( remove_accents( $q ) );
+		$like   = '%' . $wpdb->esc_like( $needle ) . '%';
+
+		// One row past the ceiling, so a capped result set is detectable rather
+		// than silently short. meta_key is indexed, so this narrows to one row
+		// per document before the LIKE — the scan is over documents, not all
+		// postmeta.
+		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT pm.post_id FROM {$wpdb->postmeta} pm
+				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				 WHERE pm.meta_key = %s AND pm.meta_value LIKE %s AND p.post_type = %s
+				 LIMIT %d",
+				FileDeck_Post_Type::SEARCH_BLOB_META,
+				$like,
+				FileDeck_Post_Type::POST_TYPE,
+				$limit + 1
+			)
+		);
+		$ids = array_map( 'intval', (array) $ids );
+		if ( count( $ids ) > $limit ) {
+			$truncated = true;
+		}
+
+		// Content matches share the ceiling. They used to cap at a hardcoded 500
+		// — tighter than the metadata cap — so document text dropped out of
+		// results first, and invisibly.
+		if ( strlen( $q ) >= 2 && class_exists( 'FileDeck_Search' ) ) {
+			$content = array_map( 'intval', (array) FileDeck_Search::search( $q, array(), $limit + 1 ) );
+			if ( count( $content ) > $limit ) {
+				$truncated = true;
+			}
+			$ids = array_merge( $ids, $content );
+		}
+
+		$ids = array_values( array_unique( $ids ) );
+		if ( count( $ids ) > $limit ) {
+			$truncated = true;
+			$ids       = array_slice( $ids, 0, $limit );
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Apply a visitor-chosen sort to the query. Meta-backed columns order via
+	 * a named clause OR'd with NOT EXISTS so docs without the meta (external
+	 * links without size, say) stay in the result set.
+	 *
+	 * @param array  $query_args WP_Query args.
+	 * @param string $orderby    Whitelisted column (see SERVER_SORTABLE).
+	 * @param string $order      ASC|DESC.
+	 * @return array
+	 */
+	protected static function apply_server_order( $query_args, $orderby, $order ) {
+		// Custom-field (cf:<key>) sort — Pro. The cast (NUMERIC/DATE/CHAR) comes
+		// from the field's type so numbers and dates order by value, not as text.
+		if ( 0 === strpos( $orderby, 'cf:' ) ) {
+			$key  = substr( $orderby, 3 );
+			$type = (string) apply_filters( 'filedeck_cf_meta_type', 'CHAR', $key );
+			$query_args['meta_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'relation'         => 'OR',
+				'filedeck_orderby' => array(
+					'key'     => $key,
+					'compare' => 'EXISTS',
+					'type'    => $type,
+				),
+				array(
+					'key'     => $key,
+					'compare' => 'NOT EXISTS',
+				),
+			);
+			$query_args['orderby'] = array( 'filedeck_orderby' => $order );
+			return $query_args;
+		}
+
+		$meta_keys = array(
+			'size'      => array( '_filedeck_file_size', 'NUMERIC' ),
+			'downloads' => array( '_filedeck_downloads', 'NUMERIC' ),
+			'type'      => array( '_filedeck_file_type', 'CHAR' ),
+		);
+
+		if ( isset( $meta_keys[ $orderby ] ) ) {
+			list( $key, $type )         = $meta_keys[ $orderby ];
+			$query_args['meta_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'relation'    => 'OR',
+				'filedeck_orderby' => array(
+					'key'     => $key,
+					'compare' => 'EXISTS',
+					'type'    => $type,
+				),
+				array(
+					'key'     => $key,
+					'compare' => 'NOT EXISTS',
+				),
+			);
+			$query_args['orderby'] = array( 'filedeck_orderby' => $order );
+			return $query_args;
+		}
+
+		$query_args['orderby'] = ( 'id' === $orderby ) ? 'ID' : $orderby;
+		$query_args['order']   = $order;
+		return $query_args;
+	}
+
+	/**
+	 * Signed server-mode context token: the whitelisted display args a page
+	 * hands to the filedeck/v1/library endpoint so fragments render with the exact
+	 * query and markup options the shortcode/block configured — and nothing a
+	 * visitor invents. Stateless (survives page caching indefinitely).
+	 *
+	 * @param array $args Display args.
+	 * @return string token ("payload.signature").
+	 */
+	public static function ctx_token( $args ) {
+		$ctx = array();
+		foreach ( self::CTX_KEYS as $key ) {
+			if ( isset( $args[ $key ] ) && is_scalar( $args[ $key ] ) ) {
+				$ctx[ $key ] = (string) $args[ $key ];
+			}
+		}
+		$json = (string) wp_json_encode( $ctx );
+		return rtrim( strtr( base64_encode( $json ), '+/', '-_' ), '=' ) . '.' . hash_hmac( 'sha256', $json, wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * Verify and decode a context token.
+	 *
+	 * @param string $token Token from the client.
+	 * @return array|null Whitelisted args, or null when invalid/tampered.
+	 */
+	public static function verify_ctx( $token ) {
+		$parts = explode( '.', (string) $token );
+		if ( 2 !== count( $parts ) ) {
+			return null;
+		}
+		$json = base64_decode( strtr( $parts[0], '-_', '+/' ), true );
+		if ( false === $json || ! hash_equals( hash_hmac( 'sha256', $json, wp_salt( 'auth' ) ), $parts[1] ) ) {
+			return null;
+		}
+		$ctx = json_decode( $json, true );
+		if ( ! is_array( $ctx ) ) {
+			return null;
+		}
+		// Belt and braces: even a validly-signed token only ever yields
+		// whitelisted keys.
+		return array_intersect_key( $ctx, array_flip( self::CTX_KEYS ) );
+	}
+
+	/**
+	 * Render one page of rows for the filedeck/v1/library endpoint.
+	 *
+	 * @param array $ctx    Verified context (whitelisted display args).
+	 * @param array $params Visitor request: page, per_page, orderby, order, q, cat, tag.
+	 * @return array{html:string,total:int,page:int,per_page:int,index:array}
+	 */
+	public static function render_fragment( $ctx, $params ) {
+		$args = wp_parse_args( $ctx, FileDeck_Settings::get() );
+
+		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
+		if ( ! $columns ) {
+			$columns = array( 'title', 'link' );
+		}
+		$layout = ( 'grid' === $args['layout'] ) ? 'grid' : 'table';
+
+		// A locked explicit category renders an unlock form, not rows — the
+		// fragment endpoint must not become a side door past it.
+		if ( ! empty( $args['category'] ) ) {
+			foreach ( explode( ',', (string) $args['category'] ) as $slug ) {
+				$term = get_term_by( 'slug', sanitize_title( $slug ), FileDeck_Post_Type::TAX_CAT );
+				if ( $term && ! is_wp_error( $term ) && ! FileDeck_Access::category_unlocked( $term->term_id ) ) {
+					return array(
+						'html'     => '',
+						'total'    => 0,
+						'page'     => 1,
+						'per_page' => max( 1, (int) $args['per_page'] ),
+						'index'    => array(),
+						'facets'   => array(),
+					);
+				}
+			}
+		}
+
+		$features = array(
+			'preview'  => ! empty( $args['enable_preview'] ),
+			'zip'      => apply_filters( 'filedeck_supports_zip', false ) && ! empty( $args['enable_multi_download'] ) && class_exists( 'ZipArchive' ),
+			'leads'    => apply_filters( 'filedeck_supports_leads', false ) && ! empty( $args['lead_capture'] ),
+			'loadmore' => false,
+			'clickcat' => ! empty( $args['search_on_click'] ),
+			'server'   => true,
+		);
+
+		$result = self::fragment_query( $args, $columns, $params );
+
+		ob_start();
+		if ( 'grid' === $layout ) {
+			self::render_cards( $result['docs'], $columns, $args, $features );
+		} else {
+			self::render_rows( $result['docs'], self::table_columns( $columns, $features ), $args, $features );
+		}
+
+		return array(
+			'html'      => (string) ob_get_clean(),
+			'total'     => $result['total'],
+			'page'      => $result['page'],
+			'per_page'  => $result['per_page'],
+			'truncated' => ! empty( $result['truncated'] ),
+			'index'     => self::index_data( $result['docs'] ),
+			'facets'    => isset( $result['facets'] ) ? $result['facets'] : array(),
+		);
+	}
+
+	/**
+	 * Collect display data for one document.
+	 *
+	 * @param WP_Post $post         Document post.
+	 * @param bool    $can_view     Whether current visitor can access it.
+	 * @param bool    $need_content Whether a content column will render.
+	 * @return array
+	 */
+	protected static function doc_data( $post, $can_view = true, $need_content = false ) {
+		$file_id      = (int) get_post_meta( $post->ID, '_filedeck_file_id', true );
+		$external_url = (string) get_post_meta( $post->ID, '_filedeck_external_url', true );
+
+		$cats = get_the_terms( $post, FileDeck_Post_Type::TAX_CAT );
+		$tags = get_the_terms( $post, FileDeck_Post_Type::TAX_TAG );
+
+		$type = (string) get_post_meta( $post->ID, '_filedeck_file_type', true );
+
+		$row = array(
+			'id'          => $post->ID,
+			'post'        => $post,
+			'title'       => get_the_title( $post ),
+			// Body-bearing fields are only computed/exposed for viewers — a
+			// restricted row shows a padlock, never its excerpt/body/filename/tags.
+			'excerpt'     => $can_view ? get_the_excerpt( $post ) : '',
+			'content'     => ( $need_content && $can_view ) ? apply_filters( 'the_content', $post->post_content ) : '', // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core content filter; the name is required for correct rendering.
+			'permalink'   => get_permalink( $post ),
+			'date'        => get_the_date( '', $post ),
+			'date_iso'    => get_the_date( 'Y-m-d', $post ),
+			'modified'    => get_the_modified_date( '', $post ),
+			'modified_iso' => get_the_modified_date( 'Y-m-d', $post ),
+			'author'      => get_the_author_meta( 'display_name', (int) $post->post_author ),
+			'image'       => self::tile_image( $post, $file_id, $type ),
+			'cats'        => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'name' ) : array(),
+			'cat_slugs'   => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'slug' ) : array(),
+			'cat_ids'     => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'term_id' ) : array(),
+			'tags'        => ( $can_view && $tags && ! is_wp_error( $tags ) ) ? wp_list_pluck( $tags, 'name' ) : array(),
+			'tag_slugs'   => ( $can_view && $tags && ! is_wp_error( $tags ) ) ? wp_list_pluck( $tags, 'slug' ) : array(),
+			'size'        => (int) get_post_meta( $post->ID, '_filedeck_file_size', true ),
+			'type'        => $type,
+			// Blanked for non-viewers so the filename never leaks — not through a
+			// column, not through the inline client-side search index.
+			'filename'    => ( $can_view && $file_id ) ? wp_basename( (string) get_attached_file( $file_id ) ) : '',
+			'downloads'   => (int) get_post_meta( $post->ID, '_filedeck_downloads', true ),
+			'file_id'     => $file_id,
+			'file_url'    => $file_id ? (string) wp_get_attachment_url( $file_id ) : '',
+			'external'    => $external_url,
+			'can_view'    => $can_view,
+			'previewable' => $can_view && self::previewable( $type, $file_id, $external_url ),
+			'dl_url'      => self::download_url( $post->ID, $can_view, $file_id, $external_url ),
+			'delivery'    => FileDeck_REST::delivery( $post->ID ),
+		);
+
+		/**
+		 * Filter the assembled document row before rendering/serialisation.
+		 * The AI tier's view-only mode uses this to point dl_url/file_url at
+		 * the inline view route and force the View treatment. Free core
+		 * attaches nothing.
+		 *
+		 * @param array   $row  Doc row.
+		 * @param WP_Post $post Document post.
+		 */
+		return apply_filters( 'filedeck_doc_row', $row, $post );
+	}
+
+	/**
+	 * Resolve the tile/thumbnail image for a document.
+	 *
+	 * A featured image always wins (free). Otherwise, for Pro, derive a
+	 * thumbnail from the attached file itself: image files show their own
+	 * thumbnail, and PDFs show the first-page preview WordPress renders on
+	 * upload when Imagick + Ghostscript are available. Returns '' when nothing
+	 * is renderable, so the grid/table falls back to the file-type badge.
+	 *
+	 * @param WP_Post $post    Document post.
+	 * @param int     $file_id Attachment ID.
+	 * @param string  $type    File extension.
+	 * @return string An <img> tag, or ''.
+	 */
+	protected static function tile_image( $post, $file_id, $type ) {
+		$featured = get_the_post_thumbnail(
+			$post,
+			'medium',
+			array(
+				'class'   => 'fdk-tile-thumb',
+				'loading' => 'lazy',
+			)
+		);
+		if ( $featured ) {
+			return $featured;
+		}
+
+		if ( ! $file_id || ! apply_filters( 'filedeck_supports_pdf_thumbnails', false ) ) {
+			return '';
+		}
+
+		// A restricted doc's file lives in the deny-all vault, so it has no
+		// public thumbnail URL — don't try to render one.
+		if ( class_exists( 'FileDeck_Access' ) && FileDeck_Access::is_restricted( $post->ID ) ) {
+			return '';
+		}
+
+		// Types WordPress can render a raster thumbnail for (PDF via Imagick).
+		$thumbable = array( 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp' );
+		if ( ! in_array( strtolower( (string) $type ), $thumbable, true ) ) {
+			return '';
+		}
+
+		$img = wp_get_attachment_image(
+			$file_id,
+			'medium',
+			false,
+			array(
+				'class'   => 'fdk-tile-thumb',
+				'loading' => 'lazy',
+				'alt'     => get_the_title( $post ),
+			)
+		);
+
+		return $img ? $img : '';
+	}
+
+	/**
+	 * Build the download URL for a document.
+	 *
+	 * Protected (vaulted) files get a signed, 15-minute-expiring link so it is
+	 * shareable yet time-limited; everything else uses the plain endpoint.
+	 * Empty string when the viewer can't access it or there's no file.
+	 *
+	 * @param int    $post_id      Document ID.
+	 * @param bool   $can_view     Whether the current viewer can access it.
+	 * @param int    $file_id      Attachment ID (0 for external).
+	 * @param string $external_url External URL, if any.
+	 * @return string
+	 */
+	protected static function download_url( $post_id, $can_view, $file_id, $external_url ) {
+		if ( ! $can_view || ! ( $file_id || $external_url ) ) {
+			return '';
+		}
+		if ( $file_id && class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( $post_id ) ) {
+			return FileDeck_Files::signed_url( $post_id );
+		}
+		return rest_url( 'filedeck/v1/download/' . $post_id );
+	}
+
+	/**
+	 * Whether a document can be previewed inline.
+	 *
+	 * @param string $type         File type.
+	 * @param int    $file_id      Attachment ID.
+	 * @param string $external_url External URL.
+	 * @return bool
+	 */
+	protected static function previewable( $type, $file_id, $external_url ) {
+		$type = strtolower( $type );
+
+		// Free: PDFs and images.
+		$free_types = array( 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg' );
+		if ( $file_id && in_array( $type, $free_types, true ) ) {
+			return true;
+		}
+
+		/**
+		 * Extended preview types (the premium build adds Office, audio, video
+		 * and video-link embeds by hooking this filter).
+		 *
+		 * @param bool   $previewable  Whether the document previews inline.
+		 * @param string $type         File type.
+		 * @param int    $file_id      Attachment ID.
+		 * @param string $external_url External URL.
+		 */
+		return (bool) apply_filters( 'filedeck_previewable', false, $type, $file_id, $external_url );
+	}
+
+	/**
+	 * Slim search index for the client.
+	 *
+	 * @param array $docs Doc data rows.
+	 * @return array
+	 */
+	protected static function index_data( $docs ) {
+		$index = array();
+		foreach ( $docs as $d ) {
+			// Reuse tile_image's access-aware output for the hover thumbnail
+			// (it already returns nothing for restricted/protected docs).
+			$thumb = '';
+			if ( ! empty( $d['image'] ) && preg_match( '/src="([^"]+)"/', $d['image'], $m ) ) {
+				$thumb = $m[1];
+			}
+			// Searchable custom-field values (Pro) join the metadata text so the
+			// inline client index matches them too; '' for non-viewers / free build.
+			$extra = (string) apply_filters( 'filedeck_index_text', '', $d );
+			$index[] = array(
+				'id'    => $d['id'],
+				'text'  => strtolower( remove_accents( wp_strip_all_tags( $d['title'] . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ) ) ),
+				'cats'  => $d['cat_slugs'],
+				'tags'  => $d['tag_slugs'],
+				// Per-doc custom-field facet values for client-side faceting; an
+				// empty object for non-viewers / free build (access-safe).
+				'facets' => apply_filters( 'filedeck_index_facets', new stdClass(), $d ),
+				// Hover-card fields.
+				'title' => $d['title'],
+				'cat'   => ! empty( $d['cats'] ) ? $d['cats'][0] : '',
+				'type'  => $d['type'] ? strtoupper( $d['type'] ) : '',
+				'size'  => $d['size'] ? FileDeck_Post_Type::format_size( (int) $d['size'] ) : '',
+				'date'  => $d['date'],
+				'thumb' => $thumb,
+			);
+		}
+		return $index;
+	}
+
+	/**
+	 * Term filter dropdown (categories and tags share the same markup).
+	 *
+	 * @param array  $docs      Doc data rows.
+	 * @param string $slugs_key Doc-row key holding term slugs.
+	 * @param string $names_key Doc-row key holding term names.
+	 * @param string $class     Select element class.
+	 * @param string $label     Accessible label.
+	 * @param string $all_label "All …" option label.
+	 */
+	protected static function render_term_filter( $docs, $slugs_key, $names_key, $class, $label, $all_label ) {
+		$terms = array();
+		foreach ( $docs as $d ) {
+			foreach ( $d[ $slugs_key ] as $i => $slug ) {
+				$terms[ $slug ] = $d[ $names_key ][ $i ];
+			}
+		}
+		if ( ! $terms ) {
+			return;
+		}
+		asort( $terms );
+		?>
+		<select class="<?php echo esc_attr( $class ); ?>" aria-label="<?php echo esc_attr( $label ); ?>">
+			<option value=""><?php echo esc_html( $all_label ); ?></option>
+			<?php foreach ( $terms as $slug => $name ) : ?>
+				<option value="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( $name ); ?></option>
+			<?php endforeach; ?>
+		</select>
+		<?php
+	}
+
+	/**
+	 * Render one custom-field facet dropdown. Each non-"all" option carries its
+	 * base label in data-label so the client can rewrite "Label (count)" as
+	 * counts change without re-parsing.
+	 *
+	 * @param array $facet { key, label, type, options:[{value,label,count}] }.
+	 */
+	protected static function render_facet( $facet ) {
+		if ( ! empty( $facet['range'] ) ) {
+			self::render_range_facet( $facet );
+			return;
+		}
+		if ( empty( $facet['options'] ) ) {
+			return;
+		}
+		printf(
+			'<select class="fdk-facet" data-facet-key="%1$s" data-facet-type="%2$s" aria-label="%3$s">',
+			esc_attr( $facet['key'] ),
+			esc_attr( $facet['type'] ),
+			/* translators: %s: field label */
+			esc_attr( sprintf( __( 'Filter by %s', 'filedeck' ), $facet['label'] ) )
+		);
+		printf(
+			'<option value="">%s</option>',
+			/* translators: %s: field label */
+			esc_html( sprintf( __( 'All %s', 'filedeck' ), $facet['label'] ) )
+		);
+		foreach ( $facet['options'] as $opt ) {
+			printf(
+				'<option value="%1$s" data-label="%2$s">%3$s</option>',
+				esc_attr( (string) $opt['value'] ),
+				esc_attr( (string) $opt['label'] ),
+				esc_html( $opt['label'] . ' (' . (int) $opt['count'] . ')' )
+			);
+		}
+		echo '</select>';
+	}
+
+	/**
+	 * Render a min/max range facet (number or date field).
+	 *
+	 * @param array $facet { key, label, type, min, max }.
+	 */
+	protected static function render_range_facet( $facet ) {
+		$input_type = ( 'date' === $facet['type'] ) ? 'date' : 'number';
+		$extra      = ( 'number' === $facet['type'] ) ? ' step="any"' : '';
+		printf(
+			'<span class="fdk-facet-range" data-facet-key="%1$s" data-facet-type="%2$s"><span class="fdk-facet-range-label">%3$s</span>',
+			esc_attr( $facet['key'] ),
+			esc_attr( $facet['type'] ),
+			esc_html( $facet['label'] )
+		);
+		printf(
+			'<input type="%1$s"%2$s class="fdk-facet-min" value="" aria-label="%3$s" />',
+			esc_attr( $input_type ),
+			$extra, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static literal.
+			/* translators: %s: field label */
+			esc_attr( sprintf( __( 'Minimum %s', 'filedeck' ), $facet['label'] ) )
+		);
+		printf(
+			'<input type="%1$s"%2$s class="fdk-facet-max" value="" aria-label="%3$s" />',
+			esc_attr( $input_type ),
+			$extra, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static literal.
+			/* translators: %s: field label */
+			esc_attr( sprintf( __( 'Maximum %s', 'filedeck' ), $facet['label'] ) )
+		);
+		echo '</span>';
+	}
+
+	/**
+	 * Term filter dropdown for server mode: page 1 doesn't contain every term,
+	 * so options come from the taxonomy itself (non-empty terms only). When the
+	 * shortcode/block pins the library to specific categories/tags, options are
+	 * limited to those terms and their descendants.
+	 *
+	 * @param string $taxonomy  Taxonomy name.
+	 * @param string $pinned    Comma-separated term slugs from the display args ('' = whole library).
+	 * @param string $class     Select element class.
+	 * @param string $label     Accessible label.
+	 * @param string $all_label "All …" option label.
+	 */
+	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label ) {
+		$term_args = array(
+			'taxonomy'   => $taxonomy,
+			'hide_empty' => true,
+		);
+
+		if ( '' !== trim( $pinned ) ) {
+			$include = array();
+			foreach ( explode( ',', $pinned ) as $slug ) {
+				$term = get_term_by( 'slug', sanitize_title( $slug ), $taxonomy );
+				if ( ! $term || is_wp_error( $term ) ) {
+					continue;
+				}
+				$include[] = $term->term_id;
+				$children  = get_term_children( $term->term_id, $taxonomy );
+				if ( ! is_wp_error( $children ) ) {
+					$include = array_merge( $include, array_map( 'intval', $children ) );
+				}
+			}
+			if ( ! $include ) {
+				return;
+			}
+			$term_args['include'] = array_values( array_unique( $include ) );
+		}
+
+		$term_objects = get_terms( $term_args );
+		if ( is_wp_error( $term_objects ) || ! $term_objects ) {
+			return;
+		}
+
+		$terms = array();
+		foreach ( $term_objects as $t ) {
+			$terms[ $t->slug ] = $t->name;
+		}
+		asort( $terms );
+		?>
+		<select class="<?php echo esc_attr( $class ); ?>" aria-label="<?php echo esc_attr( $label ); ?>">
+			<option value=""><?php echo esc_html( $all_label ); ?></option>
+			<?php foreach ( $terms as $slug => $name ) : ?>
+				<option value="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( $name ); ?></option>
+			<?php endforeach; ?>
+		</select>
+		<?php
+	}
+
+	/**
+	 * The built-in, user-selectable columns in display order, keyed by token with
+	 * a human label. Single source of truth for the settings column builder and
+	 * the header labels. Excludes the internal 'select' checkbox column.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function standard_columns() {
+		return array(
+			'id'         => __( 'ID', 'filedeck' ),
+			'image'      => __( 'Image', 'filedeck' ),
+			'title'      => __( 'Title', 'filedeck' ),
+			'excerpt'    => __( 'Summary', 'filedeck' ),
+			'content'    => __( 'Description', 'filedeck' ),
+			'categories' => __( 'Categories', 'filedeck' ),
+			'tags'       => __( 'Tags', 'filedeck' ),
+			'date'       => __( 'Date', 'filedeck' ),
+			'modified'   => __( 'Updated', 'filedeck' ),
+			'author'     => __( 'Author', 'filedeck' ),
+			'size'       => __( 'Size', 'filedeck' ),
+			'type'       => __( 'Type', 'filedeck' ),
+			'filename'   => __( 'Filename', 'filedeck' ),
+			'downloads'  => __( 'Downloads', 'filedeck' ),
+			'preview'    => __( 'Preview', 'filedeck' ),
+			'link'       => __( 'Download', 'filedeck' ),
+		);
+	}
+
+	/**
+	 * Column header labels, including cf:/tax: dynamic columns.
+	 *
+	 * @param string $col Column key.
+	 * @return string
+	 */
+	protected static function label( $col ) {
+		$labels           = self::standard_columns();
+		$labels['select'] = '';
+
+		if ( isset( $labels[ $col ] ) ) {
+			$label = $labels[ $col ];
+		} elseif ( 0 === strpos( $col, 'cf:' ) ) {
+			$label = ucwords( str_replace( array( '_', '-' ), ' ', substr( $col, 3 ) ) );
+		} elseif ( 0 === strpos( $col, 'tax:' ) ) {
+			$tax   = get_taxonomy( substr( $col, 4 ) );
+			$label = $tax ? $tax->labels->name : substr( $col, 4 );
+		} else {
+			$label = $col;
+		}
+
+		/**
+		 * Filter a column's header label. The Pro custom-fields builder supplies
+		 * a defined field's human label for its cf:<key> token (the default
+		 * humanization of the raw meta key is only a fallback).
+		 *
+		 * @param string $label Computed label.
+		 * @param string $col   Column token.
+		 */
+		return (string) apply_filters( 'filedeck_column_label', $label, $col );
+	}
+
+	/**
+	 * Table layout.
+	 *
+	 * @param array $rows     Doc rows to render (a folder group, or all docs).
+	 * @param array $columns  Column keys.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_table( $rows, $columns, $args, $features ) {
+		// In server mode only columns filedeck/v1/library can ORDER BY are sortable
+		// (built-ins + any defined cf:<key>, added via filedeck_server_sortable);
+		// inline mode sorts any of these in the DOM, plus every cf:<key> present.
+		if ( ! empty( $features['server'] ) ) {
+			$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
+		} else {
+			$sortable = array( 'title', 'date', 'modified', 'size', 'type', 'downloads', 'filename', 'author', 'id' );
+			foreach ( $columns as $col ) {
+				if ( 0 === strpos( $col, 'cf:' ) ) {
+					$sortable[] = $col;
+				}
+			}
+		}
+
+		$cols = self::table_columns( $columns, $features );
+		?>
+		<table class="fdk-table">
+			<thead>
+				<tr>
+					<?php foreach ( $cols as $col ) : ?>
+						<th scope="col" data-col="<?php echo esc_attr( $col ); ?>"
+							<?php if ( in_array( $col, $sortable, true ) ) : ?>
+								class="fdk-sortable" tabindex="0" role="button" aria-sort="none"
+							<?php endif; ?>>
+							<?php echo esc_html( self::label( $col ) ); ?>
+						</th>
+					<?php endforeach; ?>
+				</tr>
+			</thead>
+			<tbody>
+				<?php self::render_rows( $rows, $cols, $args, $features ); ?>
+			</tbody>
+		</table>
+		<p class="fdk-empty" hidden><?php echo esc_html( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ) ); ?></p>
+		<?php
+	}
+
+	/**
+	 * Effective table columns after the feature-driven insertions (select
+	 * checkbox for zip, preview button). Shared by the table header render and
+	 * the fragment row render so fetched rows always match the header.
+	 *
+	 * @param array $columns  Configured column keys.
+	 * @param array $features Feature flags.
+	 * @return array
+	 */
+	protected static function table_columns( $columns, $features ) {
+		$cols = array_values( $columns );
+		if ( ! empty( $features['zip'] ) ) {
+			array_unshift( $cols, 'select' );
+		}
+		if ( ! empty( $features['preview'] ) && ! in_array( 'preview', $cols, true ) ) {
+			// Insert preview before link if present, else append.
+			$pos = array_search( 'link', $cols, true );
+			if ( false !== $pos ) {
+				array_splice( $cols, $pos, 0, array( 'preview' ) );
+			} else {
+				$cols[] = 'preview';
+			}
+		}
+		return $cols;
+	}
+
+	/**
+	 * Table body rows (a full page in server mode, everything in inline mode).
+	 *
+	 * @param array $rows     Doc rows.
+	 * @param array $cols     Effective columns (see table_columns()).
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_rows( $rows, $cols, $args, $features ) {
+		foreach ( $rows as $d ) :
+			?>
+			<tr data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+				data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
+				data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
+				<?php foreach ( $cols as $col ) : ?>
+					<td data-col="<?php echo esc_attr( $col ); ?>" data-label="<?php echo esc_attr( self::label( $col ) ); ?>" data-sort="<?php echo esc_attr( self::sort_value( $d, $col ) ); ?>">
+						<?php self::render_cell( $d, $col, $args, $features ); ?>
+					</td>
+				<?php endforeach; ?>
+			</tr>
+			<?php
+		endforeach;
+	}
+
+	/**
+	 * Grid layout.
+	 *
+	 * @param array $docs     Doc rows.
+	 * @param array $columns  Column keys.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_grid( $docs, $columns, $args, $features ) {
+		?>
+		<div class="fdk-grid">
+			<?php self::render_cards( $docs, $columns, $args, $features ); ?>
+		</div>
+		<p class="fdk-empty" hidden><?php echo esc_html( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ) ); ?></p>
+		<?php
+	}
+
+	/**
+	 * Grid cards (a full page in server mode, everything in inline mode).
+	 *
+	 * @param array $docs     Doc rows.
+	 * @param array $columns  Column keys.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_cards( $docs, $columns, $args, $features ) {
+		?>
+			<?php foreach ( $docs as $d ) : ?>
+				<div class="fdk-card" data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+					data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
+					data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
+					<?php if ( $d['image'] ) : ?>
+						<div class="fdk-card-image"><?php echo wp_kses_post( $d['image'] ); ?></div>
+					<?php endif; ?>
+					<h3 class="fdk-card-title">
+						<?php if ( ! $d['can_view'] ) : ?>
+							<span class="fdk-lock" title="<?php esc_attr_e( 'Restricted', 'filedeck' ); ?>">&#128274;</span>
+						<?php endif; ?>
+						<?php echo esc_html( $d['title'] ); ?>
+					</h3>
+					<?php if ( in_array( 'excerpt', $columns, true ) && $d['excerpt'] ) : ?>
+						<p class="fdk-card-excerpt"><?php echo esc_html( wp_strip_all_tags( $d['excerpt'] ) ); ?></p>
+					<?php endif; ?>
+					<p class="fdk-card-meta">
+						<?php if ( $d['type'] ) : ?>
+							<span class="fdk-badge"><?php echo esc_html( strtoupper( $d['type'] ) ); ?></span>
+						<?php endif; ?>
+						<?php if ( $d['size'] ) : ?>
+							<span><?php echo esc_html( FileDeck_Post_Type::format_size( $d['size'] ) ); ?></span>
+						<?php endif; ?>
+					</p>
+					<div class="fdk-card-actions">
+						<?php
+						if ( $features['preview'] && $d['previewable'] ) {
+							self::render_preview_btn( $d );
+						}
+						self::render_link( $d, $args );
+						?>
+					</div>
+				</div>
+			<?php endforeach; ?>
+		<?php
+	}
+
+	/**
+	 * Folder layout: collapsible sections per category, each with a table.
+	 *
+	 * @param array $docs     Doc rows.
+	 * @param array $columns  Column keys.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_folders( $docs, $columns, $args, $features ) {
+		$groups        = array();
+		$group_terms   = array();
+		$uncategorized = array();
+
+		foreach ( $docs as $d ) {
+			if ( ! $d['cats'] ) {
+				$uncategorized[] = $d;
+				continue;
+			}
+			foreach ( $d['cats'] as $i => $name ) {
+				$groups[ $name ][] = $d;
+				if ( ! isset( $group_terms[ $name ] ) ) {
+					$group_terms[ $name ] = isset( $d['cat_ids'][ $i ] ) ? (int) $d['cat_ids'][ $i ] : 0;
+				}
+			}
+		}
+		ksort( $groups );
+		if ( $uncategorized ) {
+			$groups[ __( 'Other', 'filedeck' ) ] = $uncategorized;
+		}
+
+		$open           = ! empty( $args['folders_open'] );
+		$default_folder = '<span class="fdk-folder-icon" aria-hidden="true">&#128193;</span>';
+
+		echo '<div class="fdk-folders">';
+		foreach ( $groups as $name => $group ) {
+			$term_id = isset( $group_terms[ $name ] ) ? $group_terms[ $name ] : 0;
+			/**
+			 * Filter a folder's icon markup. Pro returns the icon chosen on the
+			 * category edit screen (or the default when none is set); free core
+			 * returns the default folder glyph.
+			 *
+			 * @param string $icon    Icon HTML — a span; caller treats it as safe.
+			 * @param int    $term_id Category term ID (0 for the "Other" group).
+			 */
+			$folder_icon = (string) apply_filters( 'filedeck_folder_icon', $default_folder, $term_id );
+			?>
+			<details class="fdk-folder" <?php echo $open ? 'open' : ''; ?>>
+				<summary>
+					<?php echo $folder_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- icon markup from a trusted filter (default glyph or a built-in SVG). ?>
+					<?php echo esc_html( $name ); ?>
+					<span class="fdk-folder-count"><?php echo esc_html( (string) count( $group ) ); ?></span>
+				</summary>
+				<div class="fdk-folder-body">
+					<?php self::render_table( $group, $columns, $args, $features ); ?>
+				</div>
+			</details>
+			<?php
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Machine-sortable value for a cell.
+	 *
+	 * @param array  $d   Doc row.
+	 * @param string $col Column key.
+	 * @return string
+	 */
+	protected static function sort_value( $d, $col ) {
+		switch ( $col ) {
+			case 'size':
+			case 'downloads':
+			case 'id':
+				return (string) $d[ $col ];
+			case 'date':
+				return $d['date_iso'];
+			case 'modified':
+				// Sort chronologically, not by the localized display string.
+				return $d['modified_iso'];
+			default:
+				if ( 0 === strpos( $col, 'cf:' ) ) {
+					$key  = substr( $col, 3 );
+					$sort = apply_filters( 'filedeck_cf_sort', null, $key, $d );
+					if ( null !== $sort ) {
+						return (string) $sort;
+					}
+					return strtolower( (string) get_post_meta( $d['id'], $key, true ) );
+				}
+				$val = isset( $d[ $col ] ) && is_string( $d[ $col ] ) ? $d[ $col ] : '';
+				return strtolower( wp_strip_all_tags( $val ) );
+		}
+	}
+
+	/**
+	 * Render one cell.
+	 *
+	 * @param array  $d        Doc row.
+	 * @param string $col      Column key.
+	 * @param array  $args     Display args.
+	 * @param array  $features Feature flags.
+	 */
+	protected static function render_cell( $d, $col, $args, $features = array() ) {
+		// A restricted row must not leak document content through any column:
+		// title/link/preview/select show a padlock elsewhere, but excerpt, body,
+		// filename, tags and dynamic custom-field / taxonomy columns would
+		// otherwise render in full. Blank those for non-viewers.
+		if ( empty( $d['can_view'] ) ) {
+			$sensitive = in_array( $col, array( 'content', 'excerpt', 'filename', 'tags' ), true )
+				|| 0 === strpos( $col, 'cf:' )
+				|| 0 === strpos( $col, 'tax:' );
+			if ( $sensitive ) {
+				echo '<span class="fdk-cell-locked" aria-hidden="true">—</span>';
+				return;
+			}
+		}
+
+		// Dynamic custom-field / taxonomy columns.
+		if ( 0 === strpos( $col, 'cf:' ) ) {
+			$key = substr( $col, 3 );
+			/**
+			 * Filter the rendered HTML of a custom-field cell. The Pro fields
+			 * builder returns type-formatted output (dates, booleans, links, user
+			 * names, multi-select joins); null falls back to the raw stored value.
+			 * Access is already enforced above — this only fires for viewers.
+			 *
+			 * @param string|null $html Rendered cell HTML, or null for the default.
+			 * @param string      $key  Meta key (the cf: token minus its prefix).
+			 * @param array       $d    Doc row.
+			 */
+			$html = apply_filters( 'filedeck_cf_cell', null, $key, $d );
+			if ( null !== $html ) {
+				echo wp_kses_post( (string) $html );
+				return;
+			}
+			echo esc_html( (string) get_post_meta( $d['id'], $key, true ) );
+			return;
+		}
+		if ( 0 === strpos( $col, 'tax:' ) ) {
+			$terms = get_the_terms( $d['id'], substr( $col, 4 ) );
+			echo esc_html( ( $terms && ! is_wp_error( $terms ) ) ? implode( ', ', wp_list_pluck( $terms, 'name' ) ) : '' );
+			return;
+		}
+
+		switch ( $col ) {
+			case 'select':
+				if ( $d['can_view'] && $d['file_id'] ) {
+					printf( '<input type="checkbox" class="fdk-select" value="%s" aria-label="%s" />', esc_attr( (string) $d['id'] ), esc_attr__( 'Select document', 'filedeck' ) );
+				}
+				break;
+			case 'id':
+				echo esc_html( (string) $d['id'] );
+				break;
+			case 'image':
+				echo wp_kses_post( $d['image'] );
+				break;
+			case 'title':
+				if ( ! $d['can_view'] ) {
+					printf( '<span class="fdk-lock" title="%s">&#128274;</span> %s', esc_attr__( 'Restricted', 'filedeck' ), esc_html( $d['title'] ) );
+					break;
+				}
+				$title_link = isset( $args['title_link'] ) ? $args['title_link'] : 'single';
+				if ( 'download' === $title_link && $d['dl_url'] ) {
+					printf( '<a href="%s">%s</a>', esc_url( $d['dl_url'] ), esc_html( $d['title'] ) );
+				} elseif ( 'none' === $title_link ) {
+					echo esc_html( $d['title'] );
+				} else {
+					printf( '<a href="%s">%s</a>', esc_url( $d['permalink'] ), esc_html( $d['title'] ) );
+				}
+				break;
+			case 'excerpt':
+				echo esc_html( wp_strip_all_tags( $d['excerpt'] ) );
+				break;
+			case 'content':
+				echo wp_kses_post( $d['content'] );
+				break;
+			case 'categories':
+				if ( ! empty( $features['clickcat'] ) ) {
+					$links = array();
+					foreach ( $d['cats'] as $i => $name ) {
+						// Real taxonomy-archive URL so crawlers, screen readers and
+						// no-JS visitors get a working link; JS intercepts the click
+						// to filter in place (see filedeck.js).
+						$term_id   = isset( $d['cat_ids'][ $i ] ) ? (int) $d['cat_ids'][ $i ] : 0;
+						$term_link = $term_id ? get_term_link( $term_id, FileDeck_Post_Type::TAX_CAT ) : '';
+						$href      = ( $term_link && ! is_wp_error( $term_link ) ) ? $term_link : '#';
+						$links[]   = sprintf(
+							'<a href="%s" class="fdk-cat fdk-cat-link" data-cat="%s">%s</a>',
+							esc_url( $href ),
+							esc_attr( $d['cat_slugs'][ $i ] ),
+							esc_html( $name )
+						);
+					}
+					echo wp_kses_post( implode( ' ', $links ) );
+				} else {
+					$pills = array();
+					foreach ( $d['cats'] as $name ) {
+						$pills[] = '<span class="fdk-cat">' . esc_html( $name ) . '</span>';
+					}
+					echo wp_kses_post( implode( ' ', $pills ) );
+				}
+				break;
+			case 'tags':
+				echo esc_html( implode( ', ', $d['tags'] ) );
+				break;
+			case 'date':
+				echo esc_html( $d['date'] );
+				break;
+			case 'modified':
+				echo esc_html( $d['modified'] );
+				break;
+			case 'author':
+				echo esc_html( $d['author'] );
+				break;
+			case 'size':
+				echo esc_html( FileDeck_Post_Type::format_size( $d['size'] ) );
+				break;
+			case 'type':
+				echo $d['type'] ? '<span class="fdk-badge">' . esc_html( strtoupper( $d['type'] ) ) . '</span>' : '—';
+				break;
+			case 'filename':
+				if ( ! $d['filename'] ) {
+					echo '—';
+				} elseif ( isset( $args['filename_link'] ) && 'download' === $args['filename_link'] && $d['can_view'] && $d['dl_url'] ) {
+					printf( '<a href="%s">%s</a>', esc_url( $d['dl_url'] ), esc_html( $d['filename'] ) );
+				} else {
+					echo esc_html( $d['filename'] );
+				}
+				break;
+			case 'downloads':
+				echo esc_html( (string) $d['downloads'] );
+				break;
+			case 'preview':
+				if ( $d['previewable'] ) {
+					self::render_preview_btn( $d );
+				} else {
+					echo '—';
+				}
+				break;
+			case 'link':
+				self::render_link( $d, $args );
+				break;
+		}
+	}
+
+	/**
+	 * Preview button.
+	 *
+	 * @param array $d Doc row.
+	 */
+	protected static function render_preview_btn( $d ) {
+		$src  = $d['file_url'] ? $d['file_url'] : $d['external'];
+		$kind = 'iframe';
+		$type = strtolower( $d['type'] );
+
+		if ( in_array( $type, array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg' ), true ) ) {
+			$kind = 'image';
+		} elseif ( in_array( $type, array( 'mp3', 'wav', 'ogg' ), true ) ) {
+			$kind = 'audio';
+		} elseif ( in_array( $type, array( 'mp4', 'webm', 'mov' ), true ) ) {
+			$kind = 'video';
+		} elseif ( in_array( $type, array( 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx' ), true ) ) {
+			// Microsoft Office Web Viewer renders public Office file URLs.
+			$kind = 'iframe';
+			$src  = 'https://view.officeapps.live.com/op/embed.aspx?src=' . rawurlencode( $src );
+		}
+
+		// Inline SVG eye, not the eye emoji — emoji glyphs render differently on
+		// every platform and cheapen the row.
+		printf(
+			'<button type="button" class="fdk-preview-btn" data-src="%s" data-kind="%s" aria-label="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>%s</button>',
+			esc_url( $src ),
+			esc_attr( $kind ),
+			esc_attr( sprintf( /* translators: %s document title */ __( 'Preview %s', 'filedeck' ), $d['title'] ) ),
+			esc_html__( 'Preview', 'filedeck' )
+		);
+	}
+
+	/**
+	 * Render the download link/button.
+	 *
+	 * @param array $d    Doc row.
+	 * @param array $args Display args.
+	 */
+	protected static function render_link( $d, $args ) {
+		if ( ! $d['can_view'] ) {
+			printf( '<span class="fdk-lock" title="%s">&#128274;</span>', esc_attr__( 'Restricted', 'filedeck' ) );
+			return;
+		}
+		if ( ! $d['dl_url'] ) {
+			echo '—';
+			return;
+		}
+
+		// "Open in browser" documents open in a new tab regardless of the
+		// site-wide setting, so viewing one never navigates away from the library.
+		$inline  = isset( $d['delivery'] ) && 'inline' === $d['delivery'];
+		$new_tab = ! empty( $args['new_tab'] ) || $inline;
+		$target  = $new_tab ? ' target="_blank" rel="noopener"' : '';
+		$style   = isset( $args['link_style'] ) ? $args['link_style'] : 'button';
+		$label   = $inline ? __( 'View', 'filedeck' ) : __( 'Download', 'filedeck' );
+		/**
+		 * Filter the download-link icon markup (used by the "icon only" and
+		 * "button with icon" link styles). Pro swaps the generic download glyph
+		 * for a file-type-specific icon based on the document's extension; free
+		 * core returns the glyph unchanged.
+		 *
+		 * @param string $icon Icon HTML — an inline element; caller treats it as safe.
+		 * @param string $type File extension, e.g. 'pdf'.
+		 * @param array  $d    Doc row.
+		 */
+		$icon = (string) apply_filters(
+			'filedeck_download_icon',
+			'<svg class="fdk-dl-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.15em" focusable="false" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>',
+			isset( $d['type'] ) ? (string) $d['type'] : '',
+			$d
+		);
+		$attrs  = sprintf( ' data-doc="%s" data-title="%s"', esc_attr( (string) $d['id'] ), esc_attr( $d['title'] ) );
+
+		switch ( $style ) {
+			case 'icon':
+				printf(
+					'<a class="fdk-dl fdk-dl-icon-only" href="%s" aria-label="%s"%s%s>%s</a>',
+					esc_url( $d['dl_url'] ),
+					esc_attr( $label . ': ' . $d['title'] ),
+					$target, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$attrs, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$icon // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				);
+				break;
+			case 'text':
+				printf(
+					'<a class="fdk-dl fdk-dl-text" href="%s"%s%s>%s</a>',
+					esc_url( $d['dl_url'] ),
+					$target, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$attrs, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					esc_html( $label )
+				);
+				break;
+			case 'button_icon':
+				printf(
+					'<a class="fdk-dl fdk-dl-button" href="%s"%s%s>%s %s</a>',
+					esc_url( $d['dl_url'] ),
+					$target, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$attrs, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$icon, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					esc_html( $label )
+				);
+				break;
+			default:
+				printf(
+					'<a class="fdk-dl fdk-dl-button" href="%s"%s%s>%s</a>',
+					esc_url( $d['dl_url'] ),
+					$target, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					$attrs, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					esc_html( $label )
+				);
+		}
+	}
+}

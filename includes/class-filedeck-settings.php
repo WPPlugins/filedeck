@@ -1,0 +1,981 @@
+<?php
+/**
+ * Settings page and option handling.
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Settings.
+ */
+class FileDeck_Settings {
+
+	const OPTION  = 'filedeck_settings';
+	const SECRETS = 'filedeck_secrets';
+
+	/**
+	 * Keys held in the non-autoloaded secrets option rather than the (autoloaded)
+	 * settings option — provider API keys, loaded only when actually needed.
+	 *
+	 * @var string[]
+	 */
+	const SECRET_KEYS = array( 'ai_key', 'ai_chat_key', 'ocr_key' );
+
+	/**
+	 * Read a stored secret (provider key), or ''.
+	 *
+	 * @param string $key Secret key.
+	 * @return string
+	 */
+	public static function secret( $key ) {
+		$secrets = get_option( self::SECRETS, array() );
+		$raw     = ( is_array( $secrets ) && isset( $secrets[ $key ] ) ) ? (string) $secrets[ $key ] : '';
+		// Provider keys are stored encrypted at rest (see set_secret). Legacy
+		// plaintext values pass through decrypt() unchanged, so existing keys keep
+		// working and are upgraded to ciphertext the next time they are saved.
+		if ( '' === $raw || ! class_exists( 'FileDeck_Cloud_Crypto' ) ) {
+			return $raw;
+		}
+		return FileDeck_Cloud_Crypto::decrypt( $raw );
+	}
+
+	/**
+	 * Store (or clear) a secret in the non-autoloaded secrets option.
+	 *
+	 * @param string $key   Secret key.
+	 * @param string $value Value ('' clears it).
+	 */
+	public static function set_secret( $key, $value ) {
+		$secrets = get_option( self::SECRETS, array() );
+		if ( ! is_array( $secrets ) ) {
+			$secrets = array();
+		}
+		if ( '' === (string) $value ) {
+			unset( $secrets[ $key ] );
+		} else {
+			// Encrypt provider keys at rest (AES-256-GCM keyed off the site salts)
+			// so a bare DB/backup leak does not expose live third-party API keys.
+			// The helper ships in every Pro build; the free build has no keys.
+			$secrets[ $key ] = class_exists( 'FileDeck_Cloud_Crypto' )
+				? FileDeck_Cloud_Crypto::encrypt( (string) $value )
+				: (string) $value;
+		}
+		update_option( self::SECRETS, $secrets, false ); // Never autoload keys.
+	}
+
+	/**
+	 * Read a PHP constant or environment variable (constant wins), or ''. Used to
+	 * pin the OCR endpoint/key from the server so they can't be edited in the UI.
+	 *
+	 * @param string $name Constant / env name.
+	 * @return string
+	 */
+	public static function env_const( $name ) {
+		if ( defined( $name ) && '' !== (string) constant( $name ) ) {
+			return (string) constant( $name );
+		}
+		$env = getenv( $name );
+		return ( false !== $env && '' !== (string) $env ) ? (string) $env : '';
+	}
+
+	/**
+	 * Whether the OCR endpoint or key is pinned by a constant/env — the settings
+	 * screen renders a pinned field read-only and ignores form input for it.
+	 *
+	 * @param string $which 'endpoint' | 'key'.
+	 * @return bool
+	 */
+	public static function ocr_locked( $which ) {
+		$name = ( 'key' === $which ) ? 'FILEDECK_OCR_KEY' : 'FILEDECK_OCR_ENDPOINT';
+		return '' !== self::env_const( $name );
+	}
+
+	/**
+	 * SSRF gate for the OCR endpoint: true only when the host resolves to a public
+	 * (non-private, non-reserved) IP. Unresolvable/internal → false.
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	protected static function endpoint_public( $url ) {
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+		if ( '' === $host ) {
+			return false;
+		}
+		$ip = filter_var( $host, FILTER_VALIDATE_IP ) ? $host : gethostbyname( $host );
+		if ( ! filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+		return (bool) filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+	}
+
+	/**
+	 * One-time migration: lift any provider keys still sitting in the autoloaded
+	 * settings option into the non-autoloaded secrets option, and blank them in
+	 * settings so they stop being loaded into memory on every request.
+	 */
+	protected static function migrate_secrets() {
+		$saved = get_option( self::OPTION, array() );
+		if ( ! is_array( $saved ) ) {
+			return;
+		}
+		$changed = false;
+		foreach ( self::SECRET_KEYS as $key ) {
+			if ( ! empty( $saved[ $key ] ) ) {
+				self::set_secret( $key, (string) $saved[ $key ] );
+				$saved[ $key ] = '';
+				$changed       = true;
+			}
+		}
+		if ( $changed ) {
+			update_option( self::OPTION, $saved );
+		}
+	}
+
+	/**
+	 * Hook registrations.
+	 */
+	public static function init() {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_init', array( __CLASS__, 'register' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue' ) );
+		add_action( 'in_admin_header', array( __CLASS__, 'declutter_notices' ), 1000 );
+	}
+
+	/**
+	 * Keep the FileDeck settings screen focused: strip other plugins' global
+	 * admin notices (SMTP nags, promos, review prompts…) that WordPress lets any
+	 * plugin dump at the top of every admin page. Scoped to THIS screen only —
+	 * every other admin page still shows them, and the "Settings saved"
+	 * confirmation is re-shown by render_page() via settings_errors().
+	 */
+	public static function declutter_notices() {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( $screen && '' !== self::$page_hook && $screen->id === self::$page_hook ) {
+			remove_all_actions( 'admin_notices' );
+			remove_all_actions( 'all_admin_notices' );
+		}
+	}
+
+	/**
+	 * Default settings.
+	 *
+	 * @return array
+	 */
+	public static function defaults() {
+		return array(
+			'layout'                 => 'table',
+			'columns'                => 'title,excerpt,categories,date,size,type,link',
+			'per_page'               => 25,
+			'link_style'             => 'button',
+			'sort_by'                => 'title',
+			'sort_order'             => 'asc',
+			'new_tab'                => 0,
+			'accent_color'           => '',
+			'empty_message'          => '',
+			'empty_filtered_message' => '',
+			'pagination_mode'        => 'numbers',
+			'enable_preview'         => 0,
+			'enable_hovercard'       => 1,
+			'enable_multi_download'  => 1,
+			'pdf_thumbnails'         => 1,
+			'search_on_click'        => 1,
+			'command_palette'        => 1,
+			'ga_events'              => 0,
+			'lead_capture'           => 0,
+			'lead_webhook'           => '',
+			'download_log'           => 0,
+			'expiry_unpublish'       => 0,
+			'hide_protected'         => 0,
+			'show_page_length'       => 0,
+			'folders_open'           => 0,
+			'grid_columns'           => 0,
+			'title_link'             => 'single',
+			'filename_link'          => 'none',
+			'delete_data'            => 0,
+			'ocr_enabled'            => 0,
+			'ocr_endpoint'           => '',
+			'ocr_key'                => '',
+			'ai_mode'                => 'off',
+			'ai_provider'            => 'openai',
+			'ai_key'                 => '',
+			'ai_model'               => '',
+			'ai_dims'                => 0,
+			'ai_managed_endpoint'    => '',
+			'ai_chat_provider'       => 'anthropic',
+			'ai_chat_key'            => '',
+			'ai_chat_model'          => '',
+			'ai_redact'              => 0,
+			'ai_ask_enabled'         => 0,
+			'subscriptions'          => 0,
+			'digest_frequency'       => 'daily',
+			'approval_gate'          => 0,
+			'log_retention_days'     => 0,
+			'log_anonymize_ip'       => 0,
+			'verify_downloads'       => 0,
+			'turnstile_site_key'     => '',
+			'turnstile_secret'       => '',
+			'notify_downloads'       => 0,
+			'notify_email'           => '',
+			'notify_webhook'         => '',
+			'quota_visitor'          => 0,
+			'quota_roles'            => array(),
+			'watermark_downloads'    => 0,
+		);
+	}
+
+	/**
+	 * Get merged settings.
+	 *
+	 * @return array
+	 */
+	public static function get() {
+		static $migrated = false;
+		if ( ! $migrated ) {
+			$migrated = true;
+			self::migrate_secrets();
+		}
+		$saved = get_option( self::OPTION, array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+		$merged = wp_parse_args( $saved, self::defaults() );
+		// Overlay provider keys from the non-autoloaded secrets store so callers
+		// keep reading $s['ai_key'] etc. transparently. Only overlay when a secret
+		// is actually stored — migrate_secrets() has already lifted any legacy
+		// in-settings key into the store, so a remaining settings value is only
+		// present in edge/test setups and is used as-is.
+		foreach ( self::SECRET_KEYS as $key ) {
+			$secret = self::secret( $key );
+			if ( '' !== $secret ) {
+				$merged[ $key ] = $secret;
+			}
+		}
+		// A managed/hardened deployment can pin the OCR endpoint and key from the
+		// server (constant or env). When set they override the stored value, so the
+		// URL isn't an editable SSRF surface and the key never lives in the DB.
+		$ocr_ep = self::env_const( 'FILEDECK_OCR_ENDPOINT' );
+		if ( '' !== $ocr_ep ) {
+			$merged['ocr_endpoint'] = $ocr_ep;
+		}
+		$ocr_key = self::env_const( 'FILEDECK_OCR_KEY' );
+		if ( '' !== $ocr_key ) {
+			$merged['ocr_key'] = $ocr_key;
+		}
+		return $merged;
+	}
+
+	/**
+	 * The settings page hook suffix, captured so assets load only on this screen.
+	 *
+	 * @var string
+	 */
+	protected static $page_hook = '';
+
+	/**
+	 * Add submenu under the Documents CPT menu.
+	 */
+	public static function menu() {
+		self::$page_hook = (string) add_submenu_page(
+			'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE,
+			__( 'FileDeck Settings', 'filedeck' ),
+			__( 'Settings', 'filedeck' ),
+			'manage_options',
+			'filedeck-settings',
+			array( __CLASS__, 'render_page' )
+		);
+	}
+
+	/**
+	 * Load the column-builder script on the settings screen only.
+	 *
+	 * @param string $hook Current admin page hook.
+	 */
+	public static function enqueue( $hook ) {
+		if ( '' === self::$page_hook || $hook !== self::$page_hook ) {
+			return;
+		}
+		wp_enqueue_script(
+			'filedeck-settings',
+			FILEDECK_URL . 'assets/js/filedeck-settings.js',
+			array(),
+			FILEDECK_VERSION,
+			true
+		);
+		wp_register_style( 'filedeck-settings-inline', false, array(), FILEDECK_VERSION );
+		wp_enqueue_style( 'filedeck-settings-inline' );
+		wp_add_inline_style( 'filedeck-settings-inline', self::screen_css() );
+		wp_add_inline_script( 'filedeck-settings', self::screen_js() );
+		wp_localize_script(
+			'filedeck-settings',
+			'filedeckColumns',
+			array(
+				'choices' => self::column_choices(),
+				'i18n'    => array(
+					'add'      => __( 'Add a column…', 'filedeck' ),
+					'remove'   => __( 'Remove', 'filedeck' ),
+					'moveUp'   => __( 'Move up', 'filedeck' ),
+					'moveDown' => __( 'Move down', 'filedeck' ),
+					'advanced' => __( 'Edit as text', 'filedeck' ),
+					'done'     => __( 'Done', 'filedeck' ),
+					'empty'    => __( 'No columns yet — add one below.', 'filedeck' ),
+					'reorder'  => __( 'Drag to reorder, or use the arrows.', 'filedeck' ),
+					'groups'   => array(
+						'standard' => __( 'Standard columns', 'filedeck' ),
+						'taxonomy' => __( 'Taxonomies', 'filedeck' ),
+						'custom'   => __( 'Custom fields', 'filedeck' ),
+						'other'    => __( 'Custom', 'filedeck' ),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * The columns a user can add, for the settings column builder: the built-in
+	 * columns, taxonomies attached to documents (beyond the built-in category/tag,
+	 * which have their own columns), and non-private custom-field keys actually
+	 * present on documents. Each entry is { token, label, group }.
+	 *
+	 * @return array<int,array<string,string>>
+	 */
+	public static function column_choices() {
+		$choices = array();
+
+		foreach ( FileDeck_Render::standard_columns() as $token => $label ) {
+			$choices[] = array(
+				'token' => $token,
+				'label' => $label,
+				'group' => 'standard',
+			);
+		}
+
+		$taxes = get_object_taxonomies( FileDeck_Post_Type::POST_TYPE, 'objects' );
+		foreach ( $taxes as $tax ) {
+			if ( in_array( $tax->name, array( FileDeck_Post_Type::TAX_CAT, FileDeck_Post_Type::TAX_TAG ), true ) || empty( $tax->show_ui ) ) {
+				continue;
+			}
+			$name      = ! empty( $tax->labels->singular_name ) ? $tax->labels->singular_name : $tax->labels->name;
+			$choices[] = array(
+				'token' => 'tax:' . $tax->name,
+				'label' => $name,
+				'group' => 'taxonomy',
+			);
+		}
+
+		foreach ( self::document_meta_keys() as $key ) {
+			$choices[] = array(
+				'token' => 'cf:' . $key,
+				'label' => ucwords( str_replace( array( '_', '-' ), ' ', $key ) ),
+				'group' => 'custom',
+			);
+		}
+
+		/**
+		 * Filter the column-builder choices. The Pro custom-fields builder adds a
+		 * cf:<key> choice for every DEFINED field (so a field appears as a column
+		 * option before any document has a value) and de-dupes against the live
+		 * meta-key introspection above.
+		 *
+		 * @param array $choices Array of { token, label, group }.
+		 */
+		return apply_filters( 'filedeck_column_choices', $choices );
+	}
+
+	/**
+	 * Distinct non-private meta keys used on documents (for custom-field columns).
+	 * Capped and read live — the settings page is low-traffic.
+	 *
+	 * @return string[]
+	 */
+	protected static function document_meta_keys() {
+		global $wpdb;
+		$keys = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prepared query; no core API returns distinct meta keys; admin-only and capped at 100 rows.
+			$wpdb->prepare(
+				"SELECT DISTINCT pm.meta_key
+				 FROM {$wpdb->postmeta} pm
+				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				 WHERE p.post_type = %s
+				 ORDER BY pm.meta_key ASC
+				 LIMIT 100",
+				FileDeck_Post_Type::POST_TYPE
+			)
+		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		if ( ! is_array( $keys ) ) {
+			return array();
+		}
+		// Drop private/internal meta (underscore-prefixed) in PHP — portable across
+		// MySQL and the SQLite test runtime, which escape LIKE differently.
+		$keys = array_values(
+			array_filter(
+				$keys,
+				static function ( $k ) {
+					return '' !== $k && '_' !== $k[0];
+				}
+			)
+		);
+		return array_slice( $keys, 0, 50 );
+	}
+
+	/**
+	 * Register setting + sanitizer.
+	 */
+	public static function register() {
+		register_setting(
+			'filedeck',
+			self::OPTION,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( __CLASS__, 'sanitize' ),
+				'default'           => self::defaults(),
+			)
+		);
+	}
+
+	/**
+	 * Sanitize settings input.
+	 *
+	 * @param array $input Raw input.
+	 * @return array
+	 */
+	public static function sanitize( $input ) {
+		$defaults = self::defaults();
+		$clean    = array();
+		// Current stored settings. Read once, up front: several fields below use a
+		// "blank submission keeps the stored secret" rule and every one of them
+		// needs this. It used to be read inside an `if ( ! ocr_locked() )` branch,
+		// so on a site pinning FILEDECK_OCR_KEY the AI and chat keys were silently
+		// wiped on every save.
+		$existing = self::get();
+
+		if ( ! is_array( $input ) ) {
+			return $defaults;
+		}
+
+		$clean['layout'] = ( isset( $input['layout'] ) && in_array( $input['layout'], array( 'table', 'grid', 'folders' ), true ) )
+			? $input['layout']
+			: $defaults['layout'];
+
+		// Columns: allow known keys plus cf:* and tax:* dynamic columns.
+		$allowed = array( 'id', 'image', 'title', 'excerpt', 'content', 'categories', 'tags', 'date', 'modified', 'author', 'size', 'type', 'filename', 'downloads', 'preview', 'link' );
+		$columns = isset( $input['columns'] ) ? array_map( 'trim', explode( ',', (string) $input['columns'] ) ) : array();
+		$columns = array_values(
+			array_filter(
+				$columns,
+				function ( $col ) use ( $allowed ) {
+					return in_array( $col, $allowed, true )
+						|| preg_match( '/^cf:[a-zA-Z0-9_\-]+$/', $col )
+						|| preg_match( '/^tax:[a-zA-Z0-9_\-]+$/', $col );
+				}
+			)
+		);
+		$clean['columns'] = $columns ? implode( ',', $columns ) : $defaults['columns'];
+
+		$clean['per_page'] = isset( $input['per_page'] ) ? max( 1, min( 500, absint( $input['per_page'] ) ) ) : $defaults['per_page'];
+
+		$clean['link_style'] = ( isset( $input['link_style'] ) && in_array( $input['link_style'], array( 'button', 'button_icon', 'icon', 'text' ), true ) )
+			? $input['link_style']
+			: $defaults['link_style'];
+
+		$clean['sort_by'] = ( isset( $input['sort_by'] ) && in_array( $input['sort_by'], array( 'title', 'date', 'modified', 'menu_order' ), true ) )
+			? $input['sort_by']
+			: $defaults['sort_by'];
+
+		$clean['sort_order'] = ( isset( $input['sort_order'] ) && in_array( $input['sort_order'], array( 'asc', 'desc' ), true ) )
+			? $input['sort_order']
+			: $defaults['sort_order'];
+
+		$clean['pagination_mode'] = ( isset( $input['pagination_mode'] ) && in_array( $input['pagination_mode'], array( 'numbers', 'loadmore' ), true ) )
+			? $input['pagination_mode']
+			: $defaults['pagination_mode'];
+
+		$clean['accent_color']           = isset( $input['accent_color'] ) ? (string) sanitize_hex_color( $input['accent_color'] ) : '';
+		$clean['empty_message']          = isset( $input['empty_message'] ) ? sanitize_text_field( $input['empty_message'] ) : '';
+		$clean['empty_filtered_message'] = isset( $input['empty_filtered_message'] ) ? sanitize_text_field( $input['empty_filtered_message'] ) : '';
+
+		$clean['grid_columns'] = isset( $input['grid_columns'] ) ? min( 6, absint( $input['grid_columns'] ) ) : 0;
+
+		$clean['title_link'] = ( isset( $input['title_link'] ) && in_array( $input['title_link'], array( 'single', 'download', 'none' ), true ) )
+			? $input['title_link']
+			: $defaults['title_link'];
+
+		$clean['filename_link'] = ( isset( $input['filename_link'] ) && in_array( $input['filename_link'], array( 'none', 'download' ), true ) )
+			? $input['filename_link']
+			: $defaults['filename_link'];
+
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads' ) as $flag ) {
+			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
+		}
+
+		// Lead webhook: POST target for captured leads. Require https so lead
+		// data (name/email) is never sent in cleartext. Filterable for testing.
+		$webhook = isset( $input['lead_webhook'] ) ? esc_url_raw( trim( (string) $input['lead_webhook'] ) ) : '';
+		if ( $webhook && 0 !== strpos( $webhook, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_lead_webhook', false ) ) {
+			$webhook = '';
+		}
+		$clean['lead_webhook'] = $webhook;
+
+		// Download-notification recipients: keep only valid addresses.
+		$emails = array();
+		foreach ( explode( ',', isset( $input['notify_email'] ) ? (string) $input['notify_email'] : '' ) as $addr ) {
+			$addr = sanitize_email( trim( $addr ) );
+			if ( is_email( $addr ) ) {
+				$emails[] = $addr;
+			}
+		}
+		$clean['notify_email'] = implode( ', ', $emails );
+
+		// Download-notification webhook: same https rule as the lead webhook —
+		// the payload names the downloader, so it never travels in cleartext.
+		$notify_hook = isset( $input['notify_webhook'] ) ? esc_url_raw( trim( (string) $input['notify_webhook'] ) ) : '';
+		if ( $notify_hook && 0 !== strpos( $notify_hook, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_lead_webhook', false ) ) {
+			$notify_hook = '';
+		}
+		$clean['notify_webhook'] = $notify_hook;
+
+		// Download quotas: per-day ceilings, 0/blank = unlimited. Role keys are
+		// validated against the roles that actually exist on this site.
+		$clean['quota_visitor'] = isset( $input['quota_visitor'] ) ? min( 100000, absint( $input['quota_visitor'] ) ) : 0;
+		$clean['quota_roles']   = array();
+		if ( isset( $input['quota_roles'] ) && is_array( $input['quota_roles'] ) ) {
+			$known = array_keys( wp_roles()->roles );
+			foreach ( $input['quota_roles'] as $role => $limit ) {
+				$role  = sanitize_key( $role );
+				$limit = min( 100000, absint( $limit ) );
+				if ( $limit > 0 && in_array( $role, $known, true ) ) {
+					$clean['quota_roles'][ $role ] = $limit;
+				}
+			}
+		}
+
+		// Cloudflare Turnstile keys for front-end submissions (Pro). Plain keys,
+		// not secrets in the crypto sense — the secret only verifies server-side.
+		$clean['turnstile_site_key'] = isset( $input['turnstile_site_key'] ) ? sanitize_text_field( trim( (string) $input['turnstile_site_key'] ) ) : '';
+		// Turnstile secret: blank submission keeps the stored value, so the field
+		// can render empty and the secret never appears in admin page source.
+		$submitted_turnstile       = isset( $input['turnstile_secret'] ) ? sanitize_text_field( trim( (string) $input['turnstile_secret'] ) ) : '';
+		$clean['turnstile_secret'] = '' !== $submitted_turnstile ? $submitted_turnstile : (string) $existing['turnstile_secret'];
+
+		// OCR service connection (Pro). Endpoint is the service base URL —
+		// require https so documents are never sent in cleartext (and to blunt
+		// SSRF to internal http services). Filterable for advanced setups.
+		$prev_endpoint = (string) ( get_option( self::OPTION )['ocr_endpoint'] ?? '' );
+		if ( self::ocr_locked( 'endpoint' ) ) {
+			// Pinned by the server — ignore any submitted value entirely.
+			$endpoint = '';
+		} else {
+			$endpoint = isset( $input['ocr_endpoint'] ) ? esc_url_raw( trim( (string) $input['ocr_endpoint'] ) ) : '';
+			if ( $endpoint && 0 !== strpos( $endpoint, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_ocr_endpoint', false ) ) {
+				$endpoint = $prev_endpoint;
+			}
+			// SSRF guard: never store an endpoint that resolves to an internal or
+			// reserved host — otherwise a document (and the OCR key) could be POSTed
+			// to loopback, link-local metadata, or a private-network service.
+			if ( $endpoint && ! self::endpoint_public( $endpoint ) && ! apply_filters( 'filedeck_allow_private_ocr_endpoint', false ) ) {
+				$endpoint = $prev_endpoint;
+			}
+		}
+		$clean['ocr_endpoint'] = $endpoint;
+
+		// Key is a secret: a blank submission keeps the stored value (the field
+		// is never rendered back), so it isn't exposed in page source. Ignored
+		// entirely when the key is pinned from the server.
+		if ( ! self::ocr_locked( 'key' ) ) {
+			$submitted_key    = isset( $input['ocr_key'] ) ? sanitize_text_field( $input['ocr_key'] ) : '';
+			self::set_secret( 'ocr_key', '' !== $submitted_key ? $submitted_key : (string) $existing['ocr_key'] );
+		}
+		$clean['ocr_key'] = ''; // Stored in the non-autoloaded secrets option (or pinned).
+
+		// AI tier (semantic embeddings). Off by default; opt-in.
+		$ai_mode          = isset( $input['ai_mode'] ) ? (string) $input['ai_mode'] : 'off';
+		$clean['ai_mode'] = in_array( $ai_mode, array( 'off', 'byok', 'managed' ), true ) ? $ai_mode : 'off';
+
+		$ai_provider          = isset( $input['ai_provider'] ) ? sanitize_key( $input['ai_provider'] ) : 'openai';
+		$clean['ai_provider'] = in_array( $ai_provider, array( 'openai', 'voyage' ), true ) ? $ai_provider : 'openai';
+
+		$clean['ai_model'] = isset( $input['ai_model'] ) ? sanitize_text_field( $input['ai_model'] ) : '';
+		$clean['ai_dims']  = isset( $input['ai_dims'] ) ? max( 0, min( 4096, (int) $input['ai_dims'] ) ) : 0;
+
+		// Managed endpoint: https only (blunts SSRF + cleartext). Dark until set.
+		$ai_endpoint = isset( $input['ai_managed_endpoint'] ) ? esc_url_raw( trim( (string) $input['ai_managed_endpoint'] ) ) : '';
+		if ( $ai_endpoint && 0 !== strpos( $ai_endpoint, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_ai_endpoint', false ) ) {
+			$ai_endpoint = '';
+		}
+		$clean['ai_managed_endpoint'] = $ai_endpoint;
+
+		// AI key is a secret: blank submission keeps the stored value.
+		$submitted_ai_key = isset( $input['ai_key'] ) ? sanitize_text_field( $input['ai_key'] ) : '';
+		self::set_secret( 'ai_key', '' !== $submitted_ai_key ? $submitted_ai_key : (string) $existing['ai_key'] );
+		$clean['ai_key']  = '';
+
+		// AI chat (Ask this library + enrichment).
+		$chat_provider          = isset( $input['ai_chat_provider'] ) ? sanitize_key( $input['ai_chat_provider'] ) : 'anthropic';
+		$clean['ai_chat_provider'] = in_array( $chat_provider, array( 'anthropic', 'openai' ), true ) ? $chat_provider : 'anthropic';
+		$clean['ai_chat_model']  = isset( $input['ai_chat_model'] ) ? sanitize_text_field( $input['ai_chat_model'] ) : '';
+		$clean['ai_redact']      = ! empty( $input['ai_redact'] ) ? 1 : 0;
+		$clean['ai_ask_enabled'] = ! empty( $input['ai_ask_enabled'] ) ? 1 : 0;
+
+		$submitted_chat_key   = isset( $input['ai_chat_key'] ) ? sanitize_text_field( $input['ai_chat_key'] ) : '';
+		self::set_secret( 'ai_chat_key', '' !== $submitted_chat_key ? $submitted_chat_key : (string) $existing['ai_chat_key'] );
+		$clean['ai_chat_key'] = '';
+
+		// Lifecycle (R6): subscriptions + approval gate.
+		$clean['subscriptions'] = ! empty( $input['subscriptions'] ) ? 1 : 0;
+		$clean['approval_gate'] = ! empty( $input['approval_gate'] ) ? 1 : 0;
+		$freq                   = isset( $input['digest_frequency'] ) ? sanitize_key( $input['digest_frequency'] ) : 'daily';
+		$clean['digest_frequency'] = in_array( $freq, array( 'daily', 'weekly' ), true ) ? $freq : 'daily';
+
+		// Privacy & integrity (R6.5): activity-log retention + IP anonymization,
+		// and optional per-download checksum verification.
+		$retention                    = isset( $input['log_retention_days'] ) ? (int) $input['log_retention_days'] : 0;
+		$clean['log_retention_days']  = in_array( $retention, array( 0, 30, 90, 365 ), true ) ? $retention : 0;
+		$clean['log_anonymize_ip']    = ! empty( $input['log_anonymize_ip'] ) ? 1 : 0;
+		$clean['verify_downloads']    = ! empty( $input['verify_downloads'] ) ? 1 : 0;
+
+		return $clean;
+	}
+
+	/**
+	 * A "this key is stored" confirmation for a secret password field, so the
+	 * (intentionally blank) field doesn't read as "my key didn't save".
+	 *
+	 * @param bool $has_key Whether a key is currently stored.
+	 * @return string HTML (empty when no key).
+	 */
+	public static function key_saved_note( $has_key ) {
+		if ( ! $has_key ) {
+			return '';
+		}
+		return '<p class="description" style="color:#166534;margin-top:4px;font-weight:600;">'
+			. esc_html__( '✓ A key is saved. Leave this blank to keep it, or paste a new one to replace it.', 'filedeck' )
+			. '</p>';
+	}
+
+	/**
+	 * A live readiness checklist for "Ask this library": it only works once AI
+	 * semantic search, a chat key, and the enable toggle are all in place, so
+	 * spell out exactly what is still missing rather than failing silently.
+	 *
+	 * @return string HTML.
+	 */
+	public static function ask_status_html() {
+		$embeddings = class_exists( 'FileDeck_Embeddings' ) && FileDeck_Embeddings::is_enabled();
+		$chat       = class_exists( 'FileDeck_Chat' ) && FileDeck_Chat::is_enabled();
+		$enabled    = ! empty( self::get()['ai_ask_enabled'] );
+		$live       = class_exists( 'FileDeck_Ask' ) && FileDeck_Ask::is_enabled();
+
+		$tick  = '<span aria-hidden="true" style="color:#16a34a;font-weight:700;">✓</span>';
+		$cross = '<span aria-hidden="true" style="color:#dc2626;font-weight:700;">✗</span>';
+		$mark  = function ( $ok ) use ( $tick, $cross ) {
+			return $ok ? $tick : $cross;
+		};
+
+		ob_start();
+		if ( $live ) {
+			echo '<div class="notice notice-success inline" style="margin:.5em 0;"><p>';
+			echo esc_html__( 'Ask this library is live. Add the “Ask this library” block, or the [filedeck_ask] shortcode, to a page.', 'filedeck' );
+			echo '</p></div>';
+		} else {
+			echo '<div class="notice notice-info inline" style="margin:.5em 0;"><p style="margin-bottom:.4em;"><strong>';
+			echo esc_html__( 'To go live, Ask this library needs all three of these — save after each change and this list updates:', 'filedeck' );
+			echo '</strong></p><ul style="margin:.2em 0 .2em 1.4em;list-style:disc;">';
+			printf( '<li>%s %s</li>', wp_kses_post( $mark( $embeddings ) ), esc_html__( 'AI semantic search configured — on the “AI search” tab, set “AI mode” to “Use my own API key” and add an embedding API key.', 'filedeck' ) );
+			printf( '<li>%s %s</li>', wp_kses_post( $mark( $chat ) ), esc_html__( 'A chat provider API key added (Chat API key, below).', 'filedeck' ) );
+			printf( '<li>%s %s</li>', wp_kses_post( $mark( $enabled ) ), esc_html__( '“Allow the widget on the front end” turned on (above).', 'filedeck' ) );
+			echo '</ul></div>';
+		}
+		return ob_get_clean();
+	}
+
+	/**
+	 * Render the settings page.
+	 */
+	public static function render_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$s = self::get();
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'FileDeck Settings', 'filedeck' ); ?></h1>
+			<?php settings_errors(); // Re-show the "Settings saved" confirmation (notices hook is stripped on this screen). ?>
+			<?php
+			$fdk_tabs = array(
+				'display'  => __( 'Display', 'filedeck' ),
+				'features' => __( 'Features', 'filedeck' ),
+			);
+			/** Extra tabs (premium build) slot in before Data. */
+			$fdk_tabs         = (array) apply_filters( 'filedeck_settings_tabs', $fdk_tabs );
+			$fdk_tabs['data'] = __( 'Data', 'filedeck' );
+			?>
+			<div class="fdk-settings">
+				<nav class="nav-tab-wrapper fdk-tab-nav" role="tablist" aria-label="<?php esc_attr_e( 'FileDeck settings sections', 'filedeck' ); ?>">
+					<?php $fdk_first = true; foreach ( $fdk_tabs as $fdk_slug => $fdk_label ) : ?>
+						<a href="#fdk-panel-<?php echo esc_attr( $fdk_slug ); ?>" class="nav-tab<?php echo $fdk_first ? ' nav-tab-active' : ''; ?>" role="tab" data-fdk-tab="<?php echo esc_attr( $fdk_slug ); ?>" aria-selected="<?php echo $fdk_first ? 'true' : 'false'; ?>"><?php echo esc_html( $fdk_label ); ?></a>
+					<?php $fdk_first = false; endforeach; ?>
+				</nav>
+
+				<form method="post" action="options.php">
+					<?php settings_fields( 'filedeck' ); ?>
+
+					<div class="fdk-settings-panel is-active" id="fdk-panel-display" data-fdk-panel="display" role="tabpanel">
+				<h2><?php esc_html_e( 'Display', 'filedeck' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="fdk-layout"><?php esc_html_e( 'Default layout', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-layout" name="<?php echo esc_attr( self::OPTION ); ?>[layout]">
+								<option value="table" <?php selected( $s['layout'], 'table' ); ?>><?php esc_html_e( 'Table', 'filedeck' ); ?></option>
+								<option value="grid" <?php selected( $s['layout'], 'grid' ); ?>><?php esc_html_e( 'Grid', 'filedeck' ); ?></option>
+								<option value="folders" <?php selected( $s['layout'], 'folders' ); ?>><?php esc_html_e( 'Folders', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-columns"><?php esc_html_e( 'Columns', 'filedeck' ); ?></label></th>
+						<td>
+							<div class="fdk-col-builder" data-input="fdk-columns"></div>
+							<input type="text" class="large-text fdk-col-input" id="fdk-columns"
+								name="<?php echo esc_attr( self::OPTION ); ?>[columns]"
+								value="<?php echo esc_attr( $s['columns'] ); ?>" />
+							<p class="description fdk-col-desc">
+								<?php esc_html_e( 'Comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, preview, link. Custom fields: cf:field_name. Custom taxonomies: tax:taxonomy_slug.', 'filedeck' ); ?>
+								<br /><?php esc_html_e( 'Any name not in this list is ignored, so a typo simply won’t appear as a column.', 'filedeck' ); ?>
+							</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-per-page"><?php esc_html_e( 'Documents per page', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="number" min="1" max="500" id="fdk-per-page"
+								name="<?php echo esc_attr( self::OPTION ); ?>[per_page]"
+								value="<?php echo esc_attr( (string) $s['per_page'] ); ?>" />
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Pagination', 'filedeck' ); ?></th>
+						<td>
+							<select name="<?php echo esc_attr( self::OPTION ); ?>[pagination_mode]">
+								<option value="numbers" <?php selected( $s['pagination_mode'], 'numbers' ); ?>><?php esc_html_e( 'Page numbers', 'filedeck' ); ?></option>
+								<option value="loadmore" <?php selected( $s['pagination_mode'], 'loadmore' ); ?>><?php esc_html_e( 'Load more button', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-accent"><?php esc_html_e( 'Accent color', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-accent" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[accent_color]"
+								value="<?php echo esc_attr( $s['accent_color'] ); ?>" placeholder="#2271b1" />
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-empty"><?php esc_html_e( '“No documents” message', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-empty" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[empty_message]"
+								value="<?php echo esc_attr( $s['empty_message'] ); ?>" />
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-empty-filtered"><?php esc_html_e( '“No search results” message', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-empty-filtered" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[empty_filtered_message]"
+								value="<?php echo esc_attr( $s['empty_filtered_message'] ); ?>" />
+							<p class="description"><?php esc_html_e( 'Shown when a search or filter matches nothing. Falls back to the message above.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-grid-columns"><?php esc_html_e( 'Grid columns', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-grid-columns" name="<?php echo esc_attr( self::OPTION ); ?>[grid_columns]">
+								<option value="0" <?php selected( $s['grid_columns'], 0 ); ?>><?php esc_html_e( 'Automatic', 'filedeck' ); ?></option>
+								<?php foreach ( range( 1, 6 ) as $n ) : ?>
+									<option value="<?php echo esc_attr( (string) $n ); ?>" <?php selected( $s['grid_columns'], $n ); ?>><?php echo esc_html( (string) $n ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-title-link"><?php esc_html_e( 'Title links to', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-title-link" name="<?php echo esc_attr( self::OPTION ); ?>[title_link]">
+								<option value="single" <?php selected( $s['title_link'], 'single' ); ?>><?php esc_html_e( 'Document page', 'filedeck' ); ?></option>
+								<option value="download" <?php selected( $s['title_link'], 'download' ); ?>><?php esc_html_e( 'Direct download', 'filedeck' ); ?></option>
+								<option value="none" <?php selected( $s['title_link'], 'none' ); ?>><?php esc_html_e( 'Nothing (plain text)', 'filedeck' ); ?></option>
+							</select>
+							<select name="<?php echo esc_attr( self::OPTION ); ?>[filename_link]" aria-label="<?php esc_attr_e( 'Filename links to', 'filedeck' ); ?>">
+								<option value="none" <?php selected( $s['filename_link'], 'none' ); ?>><?php esc_html_e( 'Filename: plain text', 'filedeck' ); ?></option>
+								<option value="download" <?php selected( $s['filename_link'], 'download' ); ?>><?php esc_html_e( 'Filename: direct download', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-link-style"><?php esc_html_e( 'Download link style', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-link-style" name="<?php echo esc_attr( self::OPTION ); ?>[link_style]">
+								<option value="button" <?php selected( $s['link_style'], 'button' ); ?>><?php esc_html_e( 'Button', 'filedeck' ); ?></option>
+								<option value="button_icon" <?php selected( $s['link_style'], 'button_icon' ); ?>><?php esc_html_e( 'Button with icon', 'filedeck' ); ?></option>
+								<option value="icon" <?php selected( $s['link_style'], 'icon' ); ?>><?php esc_html_e( 'Icon only', 'filedeck' ); ?></option>
+								<option value="text" <?php selected( $s['link_style'], 'text' ); ?>><?php esc_html_e( 'Text link', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-sort-by"><?php esc_html_e( 'Sort by', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-sort-by" name="<?php echo esc_attr( self::OPTION ); ?>[sort_by]">
+								<option value="title" <?php selected( $s['sort_by'], 'title' ); ?>><?php esc_html_e( 'Title', 'filedeck' ); ?></option>
+								<option value="date" <?php selected( $s['sort_by'], 'date' ); ?>><?php esc_html_e( 'Date added', 'filedeck' ); ?></option>
+								<option value="modified" <?php selected( $s['sort_by'], 'modified' ); ?>><?php esc_html_e( 'Last modified', 'filedeck' ); ?></option>
+								<option value="menu_order" <?php selected( $s['sort_by'], 'menu_order' ); ?>><?php esc_html_e( 'Custom order', 'filedeck' ); ?></option>
+							</select>
+							<select name="<?php echo esc_attr( self::OPTION ); ?>[sort_order]">
+								<option value="asc" <?php selected( $s['sort_order'], 'asc' ); ?>><?php esc_html_e( 'Ascending', 'filedeck' ); ?></option>
+								<option value="desc" <?php selected( $s['sort_order'], 'desc' ); ?>><?php esc_html_e( 'Descending', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+				</table>
+					</div><!-- /fdk-panel-display -->
+
+					<div class="fdk-settings-panel" id="fdk-panel-features" data-fdk-panel="features" role="tabpanel">
+				<h2><?php esc_html_e( 'Features', 'filedeck' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Frontend features', 'filedeck' ); ?></th>
+						<td>
+							<fieldset>
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[enable_preview]" value="1" <?php checked( $s['enable_preview'], 1 ); ?> /> <?php echo esc_html( apply_filters( 'filedeck_preview_feature_label', __( 'Document preview lightbox (PDF and images)', 'filedeck' ) ) ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[enable_hovercard]" value="1" <?php checked( $s['enable_hovercard'], 1 ); ?> /> <?php esc_html_e( 'Hover preview cards (show a thumbnail + details card when hovering a document)', 'filedeck' ); ?></label><br />
+								<?php
+								/** Extra feature checkboxes (premium build) render here. */
+								do_action( 'filedeck_settings_features_checkboxes', $s );
+								?>
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[search_on_click]" value="1" <?php checked( $s['search_on_click'], 1 ); ?> /> <?php esc_html_e( 'Clicking a category in the table filters by it', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[command_palette]" value="1" <?php checked( $s['command_palette'], 1 ); ?> /> <?php esc_html_e( 'Site-wide ⌘K / Ctrl-K quick search overlay', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[new_tab]" value="1" <?php checked( $s['new_tab'], 1 ); ?> /> <?php esc_html_e( 'Open downloads in a new tab', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_page_length]" value="1" <?php checked( $s['show_page_length'], 1 ); ?> /> <?php esc_html_e( 'Show a “documents per page” dropdown above libraries', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[folders_open]" value="1" <?php checked( $s['folders_open'], 1 ); ?> /> <?php esc_html_e( 'Folders layout: folders start open', 'filedeck' ); ?></label>
+							</fieldset>
+						</td>
+					</tr>
+					<?php
+					/** Extra Features-tab rows (premium build) render here. */
+					do_action( 'filedeck_settings_features_rows', $s );
+					?>
+				</table>
+					</div><!-- /fdk-panel-features -->
+
+				<?php
+				/** Extra settings panels (premium build) render here. */
+				do_action( 'filedeck_settings_panels', $s );
+				?>
+
+
+					<div class="fdk-settings-panel" id="fdk-panel-data" data-fdk-panel="data" role="tabpanel">
+				<h2><?php esc_html_e( 'Data', 'filedeck' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'On uninstall', 'filedeck' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[delete_data]" value="1" <?php checked( $s['delete_data'], 1 ); ?> /> <?php esc_html_e( 'Delete all documents, categories, tags, and leads when the plugin is uninstalled', 'filedeck' ); ?></label>
+							<p class="description"><?php esc_html_e( 'Off by default — your documents are kept if you remove the plugin. Uploaded files always stay in the Media Library.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+				</table>
+					</div><!-- /fdk-panel-data -->
+
+					<p class="submit fdk-settings-save"><?php submit_button( '', 'primary', 'submit', false ); ?></p>
+				</form>
+
+				<?php
+				/**
+				 * Standalone panels that carry their own <form> (e.g. index
+				 * management) render here — outside the options.php form so their
+				 * forms aren't illegally nested, but inside .fdk-settings so the
+				 * tab nav and JS still drive them.
+				 *
+				 * @param array $s Current settings.
+				 */
+				do_action( 'filedeck_settings_standalone_panels', $s );
+				?>
+			</div><!-- /fdk-settings -->
+
+		</div>
+		<?php
+	}
+
+	/**
+	 * Settings-screen CSS (tab chrome), attached via wp_add_inline_style().
+	 *
+	 * @return string
+	 */
+	public static function screen_css() {
+		return <<<'CSS'
+.fdk-settings .fdk-tab-nav { display: none; }
+.fdk-settings.fdk-has-tabs .fdk-tab-nav { display: block; margin-bottom: 1.5em; }
+.fdk-settings.fdk-has-tabs .fdk-settings-panel { display: none; }
+.fdk-settings.fdk-has-tabs .fdk-settings-panel.is-active { display: block; }
+.fdk-settings.fdk-has-tabs .fdk-settings-panel > h2:first-child { margin-top: .4em; }
+CSS;
+	}
+
+	/**
+	 * Settings-screen tab behaviour, attached via wp_add_inline_script().
+	 *
+	 * @return string
+	 */
+	public static function screen_js() {
+		return <<<'JS'
+( function () {
+	var root = document.querySelector( '.fdk-settings' );
+	if ( ! root ) { return; }
+	var tabs   = Array.prototype.slice.call( root.querySelectorAll( '.fdk-tab-nav .nav-tab' ) );
+	var panels = Array.prototype.slice.call( root.querySelectorAll( '.fdk-settings-panel' ) );
+	var save   = root.querySelector( '.fdk-settings-save' );
+	if ( ! tabs.length ) { return; }
+	root.classList.add( 'fdk-has-tabs' );
+
+	function activate( slug, store ) {
+		var found = false, standalone = false;
+		panels.forEach( function ( p ) {
+			var on = p.getAttribute( 'data-fdk-panel' ) === slug;
+			p.classList.toggle( 'is-active', on );
+			if ( on ) { found = true; standalone = p.hasAttribute( 'data-fdk-standalone' ); }
+		} );
+		if ( ! found ) { return false; }
+		// Standalone panels (index management) have their own forms; the
+		// settings "Save Changes" button doesn't apply to them.
+		if ( save ) { save.style.display = standalone ? 'none' : ''; }
+		tabs.forEach( function ( t ) {
+			var on = t.getAttribute( 'data-fdk-tab' ) === slug;
+			t.classList.toggle( 'nav-tab-active', on );
+			t.setAttribute( 'aria-selected', on ? 'true' : 'false' );
+		} );
+		if ( store ) {
+			try { window.localStorage.setItem( 'fdkSettingsTab', slug ); } catch ( e ) {}
+		}
+		return true;
+	}
+
+	tabs.forEach( function ( t ) {
+		t.addEventListener( 'click', function ( e ) {
+			e.preventDefault();
+			activate( t.getAttribute( 'data-fdk-tab' ), true );
+		} );
+	} );
+
+	// Restore the last-used tab after a save reload, or honor a #hash deep link.
+	var initial = ( window.location.hash || '' ).replace( '#fdk-panel-', '' );
+	if ( ! initial ) {
+		try { initial = window.localStorage.getItem( 'fdkSettingsTab' ) || ''; } catch ( e ) {}
+	}
+	if ( initial ) { activate( initial, false ); }
+} )();
+JS;
+	}
+}

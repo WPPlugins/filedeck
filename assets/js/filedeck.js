@@ -1,0 +1,1215 @@
+/**
+ * FileDeck frontend: instant search, sort, filters, pagination/load-more,
+ * preview lightbox, lead capture, multi-select zip download.
+ * Vanilla JS, no dependencies.
+ */
+( function () {
+	'use strict';
+
+	function param( name ) {
+		var m = new RegExp( '[?&]' + name + '=([^&]*)' ).exec( window.location.search );
+		return m ? decodeURIComponent( m[ 1 ].replace( /\+/g, ' ' ) ) : '';
+	}
+
+	// Accent-insensitive matching: strip combining marks (é → e).
+	function deaccent( s ) {
+		return s.normalize ? s.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ) : s;
+	}
+
+	function initLibrary( root ) {
+		var perPage = parseInt( root.getAttribute( 'data-per-page' ), 10 ) || 25;
+		var layout = root.getAttribute( 'data-layout' ) || 'table';
+		var loadMore = root.getAttribute( 'data-loadmore' ) === '1';
+		// Server mode: past-threshold libraries render page 1 only; search,
+		// filters, sorting and pagination fetch rows from filedeck/v1/library
+		// instead of showing/hiding pre-rendered DOM rows.
+		var serverMode = root.getAttribute( 'data-server' ) === '1';
+		var libraryUrl = root.getAttribute( 'data-library-url' ) || '';
+		var ctxToken = root.getAttribute( 'data-ctx' ) || '';
+		var restNonce = root.getAttribute( 'data-rest-nonce' ) || '';
+		var libraryTotal = parseInt( root.getAttribute( 'data-total' ), 10 ) || 0;
+		var leadsOn = root.getAttribute( 'data-leads' ) === '1';
+		var searchInput = root.querySelector( '.fdk-search' );
+		var searchField = searchInput ? searchInput.closest( '.fdk-search-field' ) : null;
+
+		// Toggle the in-flight spinner: the instant local filter has already
+		// painted, but a deeper fetch (content/semantic, or the server-mode
+		// library request) is still resolving.
+		function setSearching( on ) {
+			if ( searchField ) {
+				searchField.classList.toggle( 'is-searching', !! on );
+			}
+			if ( searchInput ) {
+				searchInput.setAttribute( 'aria-busy', on ? 'true' : 'false' );
+			}
+		}
+		var catSelect = root.querySelector( '.fdk-filter-cat' );
+		var tagSelect = root.querySelector( '.fdk-filter-tag' );
+		// Custom-field facet dropdowns (Pro, inline mode). Each carries its field
+		// key in data-facet-key; matching + live counts run off the inline index.
+		var facetSelects = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet' ) );
+		// Range facets (number/date): a min + max input pair per field.
+		var rangeFacets = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet-range' ) );
+		var rangeType = {};
+		rangeFacets.forEach( function ( el ) {
+			rangeType[ el.getAttribute( 'data-facet-key' ) ] = el.getAttribute( 'data-facet-type' );
+		} );
+		var lenSelect = root.querySelector( '.fdk-page-length' );
+		var countEl = root.querySelector( '.fdk-count' );
+
+		// "66 documents" when nothing is filtered, "12 of 66" when it is —
+		// friendlier than the old raw "66 / 66". Templates come localized from
+		// PHP via data attributes.
+		function setCount( visible, total ) {
+			if ( ! countEl ) {
+				return;
+			}
+			if ( visible >= total ) {
+				countEl.textContent = ( total === 1 )
+					? ( root.getAttribute( 'data-count-one' ) || '1 document' )
+					: ( root.getAttribute( 'data-count-all' ) || '%d documents' ).replace( '%d', total );
+			} else {
+				countEl.textContent = ( root.getAttribute( 'data-count-some' ) || '%1$s of %2$s' )
+					.replace( '%1$s', visible ).replace( '%2$s', total );
+			}
+		}
+		var pagEl = root.querySelector( '.fdk-pagination' );
+		var isFolders = layout === 'folders';
+		var emptyFilteredMsg = root.getAttribute( 'data-empty-filtered' ) || '';
+
+		var rowSelector = layout === 'grid' ? '.fdk-card' : 'tbody tr';
+		var rows = Array.prototype.slice.call( root.querySelectorAll( rowSelector ) );
+
+		// Card overflow mode: default is a horizontal scrollbar (safe for
+		// many-column tables); when the table fits, .fdk-fits switches the card
+		// to overflow: clip so the sticky column header can engage (a scroll
+		// container would otherwise swallow it). See filedeck.css.
+		var tableEl = layout === 'table' ? root.querySelector( '.fdk-table' ) : null;
+		if ( tableEl ) {
+			var fitCheck = function () {
+				root.classList.toggle( 'fdk-fits', tableEl.scrollWidth <= root.clientWidth + 1 );
+			};
+			fitCheck();
+			if ( window.ResizeObserver ) {
+				var fitObserver = new ResizeObserver( fitCheck );
+				fitObserver.observe( root );
+				fitObserver.observe( tableEl );
+			} else {
+				window.addEventListener( 'resize', fitCheck );
+			}
+		}
+
+		// Build search index: prefer inline JSON, fall back to DOM text.
+		var index = {};
+		var indexEl = root.querySelector( '.fdk-index' );
+		if ( indexEl ) {
+			try {
+				JSON.parse( indexEl.textContent ).forEach( function ( item ) {
+					index[ String( item.id ) ] = item;
+				} );
+			} catch ( e ) {
+				index = {};
+			}
+		}
+		rows.forEach( function ( row ) {
+			var id = row.getAttribute( 'data-id' );
+			if ( ! index[ id ] ) {
+				index[ id ] = {
+					id: id,
+					text: deaccent( row.textContent.toLowerCase() ),
+					cats: ( row.getAttribute( 'data-cats' ) || '' ).split( ' ' ).filter( Boolean ),
+					tags: ( row.getAttribute( 'data-tags' ) || '' ).split( ' ' ).filter( Boolean )
+				};
+			}
+		} );
+
+		var state = {
+			query: deaccent( param( 'filedeck_s' ).toLowerCase() ),
+			cat: param( 'filedeck_cat' ),
+			tag: param( 'filedeck_tag' ),
+			page: 1,
+			shown: perPage,
+			visible: rows.slice(),
+			total: libraryTotal,
+			orderby: '',
+			order: 'asc',
+			// { fieldKey: selectedValue } for active custom-field facets.
+			facets: {},
+			// { fieldKey: { min, max } } for active range facets.
+			ranges: {}
+		};
+
+		// Multi-select state lives here, not in the DOM: server mode replaces
+		// rows on every fetch, and a selection must survive paging/filtering.
+		var selected = {};
+
+		if ( searchInput && param( 'filedeck_s' ) ) {
+			searchInput.value = param( 'filedeck_s' );
+		}
+		if ( catSelect && state.cat ) {
+			catSelect.value = state.cat;
+		}
+		if ( tagSelect && state.tag ) {
+			tagSelect.value = state.tag;
+		}
+		facetSelects.forEach( function ( sel ) {
+			var key = sel.getAttribute( 'data-facet-key' );
+			var v = param( 'filedeck_cf_' + key );
+			if ( v ) {
+				state.facets[ key ] = v;
+				sel.value = v;
+			}
+		} );
+		rangeFacets.forEach( function ( el ) {
+			var key = el.getAttribute( 'data-facet-key' );
+			var mn = param( 'filedeck_cfmin_' + key );
+			var mx = param( 'filedeck_cfmax_' + key );
+			if ( mn || mx ) {
+				state.ranges[ key ] = { min: mn, max: mx };
+				var minEl = el.querySelector( '.fdk-facet-min' );
+				var maxEl = el.querySelector( '.fdk-facet-max' );
+				if ( minEl ) { minEl.value = mn; }
+				if ( maxEl ) { maxEl.value = mx; }
+			}
+		} );
+
+		function anyFacetActive() {
+			var k;
+			for ( k in state.facets ) {
+				if ( state.facets.hasOwnProperty( k ) && state.facets[ k ] ) {
+					return true;
+				}
+			}
+			for ( k in state.ranges ) {
+				if ( state.ranges.hasOwnProperty( k ) && ( state.ranges[ k ].min || state.ranges[ k ].max ) ) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// Shareable views: reflect the current search/filter state into the URL
+		// so it can be copied/bookmarked, and restored on load (above).
+		function syncUrl() {
+			if ( ! window.history || ! window.history.replaceState || typeof URL === 'undefined' ) {
+				return;
+			}
+			var url = new URL( window.location.href );
+			var p = url.searchParams;
+			var q = searchInput ? searchInput.value.trim() : '';
+			q ? p.set( 'filedeck_s', q ) : p.delete( 'filedeck_s' );
+			state.cat ? p.set( 'filedeck_cat', state.cat ) : p.delete( 'filedeck_cat' );
+			state.tag ? p.set( 'filedeck_tag', state.tag ) : p.delete( 'filedeck_tag' );
+			facetSelects.forEach( function ( sel ) {
+				var key = sel.getAttribute( 'data-facet-key' );
+				state.facets[ key ] ? p.set( 'filedeck_cf_' + key, state.facets[ key ] ) : p.delete( 'filedeck_cf_' + key );
+			} );
+			rangeFacets.forEach( function ( el ) {
+				var key = el.getAttribute( 'data-facet-key' );
+				var r = state.ranges[ key ] || {};
+				r.min ? p.set( 'filedeck_cfmin_' + key, r.min ) : p.delete( 'filedeck_cfmin_' + key );
+				r.max ? p.set( 'filedeck_cfmax_' + key, r.max ) : p.delete( 'filedeck_cfmax_' + key );
+			} );
+			var qs = p.toString();
+			window.history.replaceState( null, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
+		}
+
+		// Pro: search inside document contents via the server. contentIds is
+		// a map of ids whose file contents match the current query (or null
+		// when content search is inactive), merged with the metadata match.
+		var searchUrl = root.getAttribute( 'data-search-url' );
+		// Pro AI: semantic (meaning-based) search, OR'd with keyword/content.
+		var semanticUrl = root.getAttribute( 'data-semantic-url' );
+		var contentIds = null;
+		var contentSeq = 0;
+		var allIds = rows.map( function ( r ) {
+			return parseInt( r.getAttribute( 'data-id' ), 10 );
+		} ).filter( Boolean );
+
+		function fetchContent() {
+			// Server mode: content search runs inside filedeck/v1/library.
+			if ( serverMode || ! searchUrl ) {
+				return;
+			}
+			var q = searchInput ? searchInput.value.trim() : '';
+			if ( q.length < 2 ) {
+				contentIds = null;
+				setSearching( false );
+				apply();
+				return;
+			}
+			var seq = ++contentSeq;
+			setSearching( true );
+			var body = JSON.stringify( { q: q, ids: allIds } );
+			var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body };
+
+			// Query keyword-content and (when enabled) semantic in parallel,
+			// then union their ids so meaning-matches surface alongside
+			// literal ones.
+			var calls = [ fetch( searchUrl, opts ).then( okJson ) ];
+			if ( semanticUrl ) {
+				calls.push( fetch( semanticUrl, opts ).then( okJson ) );
+			}
+			Promise.all( calls )
+				.then( function ( results ) {
+					if ( seq !== contentSeq ) {
+						return; // A newer query superseded this one; it owns the spinner.
+					}
+					setSearching( false );
+					contentIds = {};
+					results.forEach( function ( data ) {
+						( ( data && data.ids ) || [] ).forEach( function ( id ) {
+							contentIds[ id ] = true;
+						} );
+					} );
+					apply();
+				} )
+				.catch( function () {
+					if ( seq === contentSeq ) {
+						setSearching( false );
+					}
+				} );
+		}
+
+		function okJson( r ) {
+			return r.ok ? r.json() : { ids: [] };
+		}
+
+		// skipFacet: when re-counting a facet, ignore that facet's own selection so
+		// its option counts reflect "what you'd get if you picked this instead".
+		function matches( row, skipFacet ) {
+			var item = index[ row.getAttribute( 'data-id' ) ];
+			if ( ! item ) {
+				return true;
+			}
+			if ( state.query ) {
+				var metaHit = item.text.indexOf( state.query ) !== -1;
+				var contentHit = contentIds && contentIds[ row.getAttribute( 'data-id' ) ];
+				if ( ! metaHit && ! contentHit ) {
+					return false;
+				}
+			}
+			if ( state.cat && item.cats.indexOf( state.cat ) === -1 ) {
+				return false;
+			}
+			if ( state.tag && ( ! item.tags || item.tags.indexOf( state.tag ) === -1 ) ) {
+				return false;
+			}
+			for ( var fk in state.facets ) {
+				if ( ! state.facets.hasOwnProperty( fk ) || ! state.facets[ fk ] || fk === skipFacet ) {
+					continue;
+				}
+				var have = item.facets && item.facets[ fk ];
+				if ( ! have || have.indexOf( state.facets[ fk ] ) === -1 ) {
+					return false;
+				}
+			}
+			for ( var rk in state.ranges ) {
+				if ( ! state.ranges.hasOwnProperty( rk ) || rk === skipFacet ) {
+					continue;
+				}
+				var r = state.ranges[ rk ];
+				if ( ! r.min && ! r.max ) {
+					continue;
+				}
+				var rv = item.facets && item.facets[ rk ];
+				rv = rv && rv.length ? rv[ 0 ] : null;
+				if ( rv === null ) {
+					return false; // Active range excludes docs with no value.
+				}
+				var numeric = rangeType[ rk ] === 'number';
+				var val = numeric ? parseFloat( rv ) : rv;
+				if ( r.min && ( numeric ? val < parseFloat( r.min ) : val < r.min ) ) {
+					return false;
+				}
+				if ( r.max && ( numeric ? val > parseFloat( r.max ) : val > r.max ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Recompute facet-option counts against the current filters (excluding each
+		// facet's own selection) and hide options that would return nothing.
+		function recountFacets() {
+			facetSelects.forEach( function ( sel ) {
+				var key = sel.getAttribute( 'data-facet-key' );
+				var counts = {};
+				rows.forEach( function ( row ) {
+					if ( ! matches( row, key ) ) {
+						return;
+					}
+					var item = index[ row.getAttribute( 'data-id' ) ];
+					var vals = item && item.facets && item.facets[ key ];
+					if ( ! vals ) {
+						return;
+					}
+					vals.forEach( function ( v ) {
+						counts[ v ] = ( counts[ v ] || 0 ) + 1;
+					} );
+				} );
+				Array.prototype.forEach.call( sel.options, function ( opt ) {
+					if ( ! opt.value ) {
+						return; // The "All …" option.
+					}
+					var base = opt.getAttribute( 'data-label' ) || opt.textContent;
+					var n = counts[ opt.value ] || 0;
+					opt.textContent = base + ' (' + n + ')';
+					// Keep the currently-selected option visible even at zero.
+					opt.hidden = ( n === 0 && sel.value !== opt.value );
+				} );
+			} );
+		}
+
+		// Shared empty-state message toggle (inline + server modes).
+		function updateEmpty( isEmpty, filtering ) {
+			root.querySelectorAll( '.fdk-empty' ).forEach( function ( el ) {
+				el.hidden = ! isEmpty;
+				if ( ! el.hidden ) {
+					if ( ! el.getAttribute( 'data-default-msg' ) ) {
+						el.setAttribute( 'data-default-msg', el.textContent );
+					}
+					el.textContent = ( filtering && emptyFilteredMsg ) ? emptyFilteredMsg : el.getAttribute( 'data-default-msg' );
+				}
+			} );
+		}
+
+		var serverSeq = 0;
+
+		function applyServer( append ) {
+			var seq = ++serverSeq;
+			var q = searchInput ? searchInput.value.trim() : '';
+			var params = [ 'ctx=' + encodeURIComponent( ctxToken ), 'page=' + state.page, 'per_page=' + perPage ];
+			if ( q ) {
+				params.push( 'q=' + encodeURIComponent( q ) );
+			}
+			if ( state.cat ) {
+				params.push( 'cat=' + encodeURIComponent( state.cat ) );
+			}
+			if ( state.tag ) {
+				params.push( 'tag=' + encodeURIComponent( state.tag ) );
+			}
+			if ( state.orderby ) {
+				params.push( 'orderby=' + encodeURIComponent( state.orderby ) );
+				params.push( 'order=' + state.order );
+			}
+			var fk;
+			for ( fk in state.facets ) {
+				if ( state.facets.hasOwnProperty( fk ) && state.facets[ fk ] ) {
+					params.push( 'cf_' + encodeURIComponent( fk ) + '=' + encodeURIComponent( state.facets[ fk ] ) );
+				}
+			}
+			for ( fk in state.ranges ) {
+				if ( ! state.ranges.hasOwnProperty( fk ) ) {
+					continue;
+				}
+				if ( state.ranges[ fk ].min ) {
+					params.push( 'cfmin_' + encodeURIComponent( fk ) + '=' + encodeURIComponent( state.ranges[ fk ].min ) );
+				}
+				if ( state.ranges[ fk ].max ) {
+					params.push( 'cfmax_' + encodeURIComponent( fk ) + '=' + encodeURIComponent( state.ranges[ fk ].max ) );
+				}
+			}
+			var url = libraryUrl + ( libraryUrl.indexOf( '?' ) === -1 ? '?' : '&' ) + params.join( '&' );
+			var opts = restNonce ? { headers: { 'X-WP-Nonce': restNonce } } : {};
+
+			setSearching( true );
+			fetch( url, opts )
+				.then( function ( r ) {
+					if ( r.status === 403 && restNonce ) {
+						// Stale nonce (long-cached page): retry once, anonymously.
+						restNonce = '';
+						return fetch( url ).then( function ( r2 ) {
+							return r2.ok ? r2.json() : null;
+						} );
+					}
+					return r.ok ? r.json() : null;
+				} )
+				.then( function ( data ) {
+					if ( seq !== serverSeq ) {
+						return; // A newer request superseded this one; it owns the spinner.
+					}
+					setSearching( false );
+					if ( ! data ) {
+						return;
+					}
+					renderServer( data, append );
+				} )
+				.catch( function () {
+					if ( seq === serverSeq ) {
+						setSearching( false );
+					}
+				} );
+		}
+
+		function renderServer( data, append ) {
+			var container = layout === 'grid' ? root.querySelector( '.fdk-grid' ) : root.querySelector( 'tbody' );
+			if ( ! container ) {
+				return;
+			}
+			var tmp = document.createElement( layout === 'grid' ? 'div' : 'tbody' );
+			tmp.innerHTML = data.html;
+			if ( ! append ) {
+				container.innerHTML = '';
+			}
+			while ( tmp.firstChild ) {
+				container.appendChild( tmp.firstChild );
+			}
+
+			// Merge hover-card/GA index entries for the fetched rows.
+			( data.index || [] ).forEach( function ( item ) {
+				index[ String( item.id ) ] = item;
+			} );
+
+			state.total = parseInt( data.total, 10 ) || 0;
+
+			// Restore multi-select state onto the fresh checkboxes.
+			Array.prototype.forEach.call( root.querySelectorAll( '.fdk-select' ), function ( cb ) {
+				cb.checked = !! selected[ cb.value ];
+			} );
+
+			applyServerFacetCounts( data.facets );
+
+			var q = searchInput ? searchInput.value.trim() : '';
+			updateEmpty( state.total === 0, !! ( q || state.cat || state.tag || anyFacetActive() ) );
+			setCount( state.total, libraryTotal );
+			renderPagination();
+			updateBulkBar();
+			syncUrl();
+		}
+
+		// Server mode: refresh facet-dropdown counts from the fragment response
+		// (the server computed them over the scoped, cross-facet set).
+		function applyServerFacetCounts( facets ) {
+			( facets || [] ).forEach( function ( f ) {
+				if ( f.range ) {
+					return; // Range facets have no discrete counts.
+				}
+				var sel = root.querySelector( '.fdk-facet[data-facet-key="' + f.key + '"]' );
+				if ( ! sel ) {
+					return;
+				}
+				var counts = {};
+				( f.options || [] ).forEach( function ( o ) {
+					counts[ o.value ] = o.count;
+				} );
+				Array.prototype.forEach.call( sel.options, function ( opt ) {
+					if ( ! opt.value ) {
+						return;
+					}
+					var base = opt.getAttribute( 'data-label' ) || opt.textContent;
+					var n = counts[ opt.value ] || 0;
+					opt.textContent = base + ' (' + n + ')';
+					opt.hidden = ( n === 0 && sel.value !== opt.value );
+				} );
+			} );
+		}
+
+		function apply() {
+			if ( serverMode ) {
+				applyServer( false );
+				return;
+			}
+			state.visible = rows.filter( function ( row ) {
+				return matches( row );
+			} );
+			recountFacets();
+
+			var filtering = !! ( state.query || state.cat || state.tag || anyFacetActive() );
+
+			var start;
+			var end;
+			if ( loadMore ) {
+				start = 0;
+				end = state.shown;
+			} else {
+				var totalPages = Math.max( 1, Math.ceil( state.visible.length / perPage ) );
+				if ( state.page > totalPages ) {
+					state.page = totalPages;
+				}
+				start = ( state.page - 1 ) * perPage;
+				end = start + perPage;
+			}
+
+			// In folders layout we never paginate; show all matches.
+			if ( isFolders ) {
+				start = 0;
+				end = Infinity;
+			}
+
+			rows.forEach( function ( row ) {
+				row.hidden = true;
+			} );
+			state.visible.slice( start, end ).forEach( function ( row ) {
+				row.hidden = false;
+			} );
+
+			// Folder sections: hide empty folders; auto-open on active search.
+			if ( isFolders ) {
+				root.querySelectorAll( '.fdk-folder' ).forEach( function ( folder ) {
+					var anyVisible = Array.prototype.some.call(
+						folder.querySelectorAll( 'tbody tr' ),
+						function ( r ) {
+							return ! r.hidden;
+						}
+					);
+					folder.hidden = ! anyVisible;
+					if ( filtering && anyVisible ) {
+						folder.open = true;
+					}
+				} );
+			}
+
+			updateEmpty( state.visible.length === 0, filtering );
+			setCount( state.visible.length, rows.length );
+			renderPagination();
+			updateBulkBar();
+			syncUrl();
+		}
+
+		function renderPagination() {
+			if ( ! pagEl || isFolders ) {
+				return;
+			}
+			pagEl.innerHTML = '';
+
+			// Server mode paginates against the server-reported match total;
+			// inline mode against the filtered DOM rows.
+			var matchTotal = serverMode ? state.total : state.visible.length;
+
+			if ( loadMore ) {
+				var shown = serverMode ? Math.min( state.page * perPage, matchTotal ) : state.shown;
+				if ( matchTotal > shown ) {
+					var more = document.createElement( 'button' );
+					more.type = 'button';
+					more.className = 'fdk-page fdk-loadmore';
+					more.textContent = 'Load more (' + ( matchTotal - shown ) + ')';
+					more.addEventListener( 'click', function () {
+						if ( serverMode ) {
+							state.page += 1;
+							applyServer( true ); // Append the next page's rows.
+						} else {
+							state.shown += perPage;
+							apply();
+						}
+					} );
+					pagEl.appendChild( more );
+				}
+				return;
+			}
+
+			var totalPages = Math.max( 1, Math.ceil( matchTotal / perPage ) );
+			if ( totalPages <= 1 ) {
+				return;
+			}
+			for ( var i = 1; i <= totalPages; i++ ) {
+				var btn = document.createElement( 'button' );
+				btn.type = 'button';
+				btn.textContent = String( i );
+				btn.className = i === state.page ? 'fdk-page is-active' : 'fdk-page';
+				btn.setAttribute( 'data-page', String( i ) );
+				if ( i === state.page ) {
+					btn.setAttribute( 'aria-current', 'page' );
+				}
+				pagEl.appendChild( btn );
+			}
+		}
+
+		var debounceTimer = null;
+		if ( searchInput ) {
+			searchInput.addEventListener( 'input', function () {
+				window.clearTimeout( debounceTimer );
+				// Server mode debounces longer: every settled keystroke is a
+				// network request, not a local filter.
+				debounceTimer = window.setTimeout( function () {
+					state.query = deaccent( searchInput.value.trim().toLowerCase() );
+					state.page = 1;
+					state.shown = perPage;
+					apply();
+					fetchContent();
+				}, serverMode ? 300 : 120 );
+			} );
+		}
+
+		if ( catSelect ) {
+			catSelect.addEventListener( 'change', function () {
+				state.cat = catSelect.value;
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+			} );
+		}
+
+		if ( tagSelect ) {
+			tagSelect.addEventListener( 'change', function () {
+				state.tag = tagSelect.value;
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+			} );
+		}
+
+		facetSelects.forEach( function ( sel ) {
+			sel.addEventListener( 'change', function () {
+				state.facets[ sel.getAttribute( 'data-facet-key' ) ] = sel.value;
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+			} );
+		} );
+
+		rangeFacets.forEach( function ( el ) {
+			var key = el.getAttribute( 'data-facet-key' );
+			var minEl = el.querySelector( '.fdk-facet-min' );
+			var maxEl = el.querySelector( '.fdk-facet-max' );
+			var rangeTimer;
+			function onRange() {
+				window.clearTimeout( rangeTimer );
+				rangeTimer = window.setTimeout( function () {
+					state.ranges[ key ] = { min: minEl ? minEl.value : '', max: maxEl ? maxEl.value : '' };
+					state.page = 1;
+					state.shown = perPage;
+					apply();
+				}, 250 );
+			}
+			if ( minEl ) { minEl.addEventListener( 'input', onRange ); }
+			if ( maxEl ) { maxEl.addEventListener( 'input', onRange ); }
+		} );
+
+		if ( lenSelect ) {
+			lenSelect.addEventListener( 'change', function () {
+				var len = parseInt( lenSelect.value, 10 );
+				perPage = ( len === -1 ) ? Infinity : ( len || 25 );
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+			} );
+		}
+
+		if ( pagEl ) {
+			pagEl.addEventListener( 'click', function ( e ) {
+				var target = e.target;
+				if ( target && target.classList.contains( 'fdk-page' ) && target.getAttribute( 'data-page' ) ) {
+					state.page = parseInt( target.getAttribute( 'data-page' ), 10 ) || 1;
+					apply();
+					root.scrollIntoView( { behavior: 'smooth', block: 'start' } );
+				}
+			} );
+		}
+
+		// Search-on-click category links.
+		root.addEventListener( 'click', function ( e ) {
+			var link = e.target.closest ? e.target.closest( '.fdk-cat-link' ) : null;
+			if ( link ) {
+				e.preventDefault();
+				state.cat = link.getAttribute( 'data-cat' ) || '';
+				if ( catSelect ) {
+					catSelect.value = state.cat;
+				}
+				state.page = 1;
+				apply();
+			}
+		} );
+
+		// Column sorting, server mode: the server orders the query; a header
+		// click refetches page 1. (Only server-sortable columns get the
+		// fdk-sortable class in this mode — see FileDeck_Render.)
+		if ( serverMode ) {
+			root.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
+				function serverSort() {
+					var dir = th.getAttribute( 'aria-sort' ) === 'ascending' ? 'desc' : 'asc';
+					root.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( other ) {
+						other.setAttribute( 'aria-sort', 'none' );
+					} );
+					th.setAttribute( 'aria-sort', dir === 'asc' ? 'ascending' : 'descending' );
+					state.orderby = th.getAttribute( 'data-col' );
+					state.order = dir;
+					state.page = 1;
+					applyServer( false );
+				}
+				th.addEventListener( 'click', serverSort );
+				th.addEventListener( 'keydown', function ( e ) {
+					if ( e.key === 'Enter' || e.key === ' ' ) {
+						e.preventDefault();
+						serverSort();
+					}
+				} );
+			} );
+		}
+
+		// Column sorting, inline mode (table + folders layouts): reorder the
+		// pre-rendered DOM rows.
+		root.querySelectorAll( 'table.fdk-table' ).forEach( function ( table ) {
+			if ( serverMode ) {
+				return;
+			}
+			var tbody = table.querySelector( 'tbody' );
+			var tableRows = Array.prototype.slice.call( tbody.querySelectorAll( 'tr' ) );
+
+			table.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
+				function toggleSort() {
+					var col = th.getAttribute( 'data-col' );
+					var current = th.getAttribute( 'aria-sort' );
+					var dir = current === 'ascending' ? -1 : 1;
+
+					table.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( other ) {
+						other.setAttribute( 'aria-sort', 'none' );
+					} );
+					th.setAttribute( 'aria-sort', dir === 1 ? 'ascending' : 'descending' );
+
+					var sel = 'td[data-col="' + col + '"]';
+					var numeric = [ 'size', 'downloads', 'id' ].indexOf( col ) !== -1;
+
+					tableRows.sort( function ( a, b ) {
+						var ac = a.querySelector( sel );
+						var bc = b.querySelector( sel );
+						var av = ac ? ac.getAttribute( 'data-sort' ) || '' : '';
+						var bv = bc ? bc.getAttribute( 'data-sort' ) || '' : '';
+						if ( numeric ) {
+							return ( parseFloat( av || '0' ) - parseFloat( bv || '0' ) ) * dir;
+						}
+						return av.localeCompare( bv ) * dir;
+					} );
+
+					tableRows.forEach( function ( row ) {
+						tbody.appendChild( row );
+					} );
+					// Re-sync the master row list to the new DOM order so
+					// pagination slices the sorted order, not the load order.
+					rows.sort( function ( a, b ) {
+						/* eslint-disable no-bitwise */
+						return ( a.compareDocumentPosition( b ) & Node.DOCUMENT_POSITION_FOLLOWING ) ? -1 : 1;
+					} );
+					apply();
+				}
+
+				th.addEventListener( 'click', toggleSort );
+				th.addEventListener( 'keydown', function ( e ) {
+					if ( e.key === 'Enter' || e.key === ' ' ) {
+						e.preventDefault();
+						toggleSort();
+					}
+				} );
+			} );
+		} );
+
+		// ---- Preview lightbox ----
+		var previewModal = root.querySelector( '.fdk-preview-modal' );
+		if ( previewModal ) {
+			root.addEventListener( 'click', function ( e ) {
+				var btn = e.target.closest ? e.target.closest( '.fdk-preview-btn' ) : null;
+				if ( ! btn ) {
+					return;
+				}
+				var src = btn.getAttribute( 'data-src' );
+				var kind = btn.getAttribute( 'data-kind' );
+				var body = previewModal.querySelector( '.fdk-preview-body' );
+				body.innerHTML = '';
+
+				var node;
+				if ( kind === 'image' ) {
+					node = document.createElement( 'img' );
+					node.src = src;
+					node.alt = '';
+				} else if ( kind === 'audio' ) {
+					node = document.createElement( 'audio' );
+					node.controls = true;
+					node.src = src;
+				} else if ( kind === 'video' ) {
+					node = document.createElement( 'video' );
+					node.controls = true;
+					node.src = src;
+				} else {
+					node = document.createElement( 'iframe' );
+					node.src = src;
+					node.setAttribute( 'title', 'Document preview' );
+				}
+				body.appendChild( node );
+				previewModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+			} );
+		}
+
+		// ---- Lead capture ----
+		var leadModal = root.querySelector( '.fdk-lead-modal' );
+		var pendingDoc = null;
+		var pendingZip = false;
+		if ( leadsOn && leadModal ) {
+			root.addEventListener( 'click', function ( e ) {
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				if ( ! link ) {
+					return;
+				}
+				e.preventDefault();
+				pendingDoc = link.getAttribute( 'data-doc' );
+				pendingZip = false;
+				leadModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+				var first = leadModal.querySelector( 'input' );
+				if ( first ) {
+					first.focus();
+				}
+			} );
+
+			var form = leadModal.querySelector( '.fdk-lead-form' );
+			form.addEventListener( 'submit', function ( e ) {
+				e.preventDefault();
+				if ( ! pendingDoc && ! pendingZip ) {
+					return;
+				}
+				var payload = {
+					// doc_id 0 = a bulk lead covering the whole zip selection.
+					doc_id: pendingZip ? 0 : parseInt( pendingDoc, 10 ),
+					name: form.querySelector( '[name="name"]' ).value,
+					email: form.querySelector( '[name="email"]' ).value
+				};
+				fetch( root.getAttribute( 'data-lead-url' ), {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify( payload )
+				} )
+					.then( function ( r ) {
+						return r.json();
+					} )
+					.then( function ( data ) {
+						var wasZip = pendingZip;
+						pendingZip = false;
+						closeModals();
+						if ( wasZip && data && data.token ) {
+							requestZip( data.token );
+						} else if ( data && data.url ) {
+							window.location.href = data.url;
+						}
+					} )
+					.catch( function () {
+						pendingZip = false;
+						closeModals();
+					} );
+			} );
+		}
+
+		// ---- Multi-select zip ----
+		var bulkBar = root.querySelector( '.fdk-bulkbar' );
+
+		function selectedIds() {
+			return Object.keys( selected ).map( function ( id ) {
+				return parseInt( id, 10 );
+			} ).filter( Boolean );
+		}
+
+		function updateBulkBar() {
+			if ( ! bulkBar ) {
+				return;
+			}
+			var ids = selectedIds();
+			bulkBar.hidden = ids.length === 0;
+			var label = bulkBar.querySelector( '.fdk-bulk-count' );
+			if ( label ) {
+				label.textContent = ids.length + ' selected';
+			}
+		}
+
+		root.addEventListener( 'change', function ( e ) {
+			if ( e.target && e.target.classList.contains( 'fdk-select' ) ) {
+				if ( e.target.checked ) {
+					selected[ e.target.value ] = true;
+				} else {
+					delete selected[ e.target.value ];
+				}
+				updateBulkBar();
+			}
+		} );
+
+		// Build and download the zip. Hoisted so the lead-capture form handler
+		// above can call it once a bulk lead token has been issued.
+		function requestZip( leadToken ) {
+			var ids = selectedIds();
+			var zb = bulkBar ? bulkBar.querySelector( '.fdk-zip-btn' ) : null;
+			if ( ! ids.length || ! zb ) {
+				return;
+			}
+			var label = zb.textContent;
+			zb.disabled = true;
+			fetch( root.getAttribute( 'data-zip-url' ), {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify( leadToken ? { ids: ids, fdk_lt: leadToken } : { ids: ids } )
+			} )
+				.then( function ( r ) {
+					if ( ! r.ok ) {
+						throw new Error( 'zip failed' );
+					}
+					return r.blob();
+				} )
+				.then( function ( blob ) {
+					var a = document.createElement( 'a' );
+					a.href = URL.createObjectURL( blob );
+					a.download = 'documents.zip';
+					document.body.appendChild( a );
+					a.click();
+					a.remove();
+					zb.disabled = false;
+				} )
+				.catch( function () {
+					// Never fail silently: say so on the button, briefly.
+					zb.disabled = false;
+					zb.textContent = zb.getAttribute( 'data-error-label' ) || 'Download failed — try again';
+					window.setTimeout( function () {
+						zb.textContent = label;
+					}, 4000 );
+				} );
+		}
+
+		if ( bulkBar ) {
+			var zipBtn = bulkBar.querySelector( '.fdk-zip-btn' );
+			zipBtn.addEventListener( 'click', function () {
+				if ( ! selectedIds().length ) {
+					return;
+				}
+				// A zip must pass the same "leave your details" gate as a single
+				// download — open the lead modal first; its submit handler calls
+				// requestZip with the issued bulk token.
+				if ( leadsOn && leadModal ) {
+					pendingZip = true;
+					pendingDoc = null;
+					leadModal.hidden = false;
+					document.body.classList.add( 'fdk-modal-open' );
+					var first = leadModal.querySelector( 'input' );
+					if ( first ) {
+						first.focus();
+					}
+					return;
+				}
+				requestZip( '' );
+			} );
+		}
+
+		// ---- Modal close handling ----
+		function closeModals() {
+			root.querySelectorAll( '.fdk-modal' ).forEach( function ( m ) {
+				m.hidden = true;
+				var body = m.querySelector( '.fdk-preview-body' );
+				if ( body ) {
+					body.innerHTML = '';
+				}
+			} );
+			document.body.classList.remove( 'fdk-modal-open' );
+		}
+
+		root.addEventListener( 'click', function ( e ) {
+			if ( e.target.classList && ( e.target.classList.contains( 'fdk-modal' ) || e.target.classList.contains( 'fdk-modal-close' ) ) ) {
+				closeModals();
+			}
+		} );
+		document.addEventListener( 'keydown', function ( e ) {
+			if ( e.key === 'Escape' ) {
+				closeModals();
+			}
+		} );
+
+		// ---- Shareable view: "copy link" button ----
+		var controls = root.querySelector( '.fdk-controls' );
+		if ( controls && window.history && window.history.replaceState && typeof URL !== 'undefined' ) {
+			var copyBtn = document.createElement( 'button' );
+			copyBtn.type = 'button';
+			copyBtn.className = 'fdk-copy-link';
+			copyBtn.textContent = 'Copy link';
+			copyBtn.setAttribute( 'aria-label', 'Copy a link to this filtered view' );
+			copyBtn.addEventListener( 'click', function () {
+				syncUrl();
+				var text = window.location.href;
+				var done = function () {
+					var prev = copyBtn.textContent;
+					copyBtn.textContent = 'Copied!';
+					window.setTimeout( function () {
+						copyBtn.textContent = prev;
+					}, 1500 );
+				};
+				if ( navigator.clipboard && navigator.clipboard.writeText ) {
+					navigator.clipboard.writeText( text ).then( done, done );
+				} else {
+					var ta = document.createElement( 'textarea' );
+					ta.value = text;
+					ta.setAttribute( 'readonly', '' );
+					ta.style.position = 'absolute';
+					ta.style.left = '-9999px';
+					document.body.appendChild( ta );
+					ta.select();
+					try {
+						document.execCommand( 'copy' );
+					} catch ( err ) {}
+					document.body.removeChild( ta );
+					done();
+				}
+			} );
+			controls.appendChild( copyBtn );
+		}
+
+		// ---- Hover preview cards ----
+		var hoverCard = null;
+		var hoverTimer = null;
+
+		function ensureCard() {
+			if ( ! hoverCard ) {
+				hoverCard = document.createElement( 'div' );
+				hoverCard.className = 'fdk-hovercard';
+				hoverCard.hidden = true;
+				document.body.appendChild( hoverCard );
+			}
+			return hoverCard;
+		}
+
+		function positionCard( card, x, y ) {
+			var pad = 14;
+			var w = card.offsetWidth;
+			var h = card.offsetHeight;
+			var left = x + pad;
+			var top = y + pad;
+			if ( left + w > window.innerWidth - 8 ) {
+				left = x - w - pad;
+			}
+			if ( top + h > window.innerHeight - 8 ) {
+				top = y - h - pad;
+			}
+			card.style.left = Math.max( 8, left ) + 'px';
+			card.style.top = Math.max( 8, top ) + 'px';
+		}
+
+		function showCard( row, x, y ) {
+			var item = index[ row.getAttribute( 'data-id' ) ];
+			if ( ! item || ! item.title ) {
+				return;
+			}
+			var card = ensureCard();
+			var meta = [ item.cat, item.type, item.size, item.date ].filter( Boolean ).join( ' · ' );
+			card.innerHTML =
+				( item.thumb ? '<div class="fdk-hc-thumb"><img alt="" /></div>' : '' ) +
+				'<div class="fdk-hc-body"><div class="fdk-hc-title"></div><div class="fdk-hc-meta"></div></div>';
+			if ( item.thumb ) {
+				card.querySelector( '.fdk-hc-thumb img' ).src = item.thumb;
+			}
+			card.querySelector( '.fdk-hc-title' ).textContent = item.title;
+			card.querySelector( '.fdk-hc-meta' ).textContent = meta;
+			card.hidden = false;
+			positionCard( card, x, y );
+		}
+
+		var activeRow = null;
+
+		function hideCard() {
+			window.clearTimeout( hoverTimer );
+			activeRow = null;
+			if ( hoverCard ) {
+				hoverCard.hidden = true;
+			}
+		}
+
+		// Hover preview cards are an opt-in setting (Display → Hover preview
+		// cards). When off, no listeners are bound, so nothing renders.
+		if ( '1' === root.getAttribute( 'data-hovercard' ) ) {
+			root.addEventListener( 'mouseover', function ( e ) {
+				var row = e.target.closest ? e.target.closest( rowSelector ) : null;
+				if ( ! row ) {
+					return;
+				}
+				activeRow = row;
+				window.clearTimeout( hoverTimer );
+				var mx = e.clientX;
+				var my = e.clientY;
+				hoverTimer = window.setTimeout( function () {
+					// Only show if the cursor is genuinely still on that row — guards
+					// against a missed mouseout during the delay leaving a stuck card.
+					if ( activeRow === row && row.matches( ':hover' ) ) {
+						showCard( row, mx, my );
+					}
+				}, 220 );
+			} );
+			root.addEventListener( 'mousemove', function ( e ) {
+				if ( hoverCard && ! hoverCard.hidden ) {
+					positionCard( hoverCard, e.clientX, e.clientY );
+				}
+			} );
+			root.addEventListener( 'mouseout', function ( e ) {
+				var to = e.relatedTarget;
+				if ( to && to.closest && to.closest( rowSelector ) ) {
+					return;
+				}
+				hideCard();
+			} );
+			// The card is anchored to the cursor, so anything that moves the cursor
+			// away from the row without a mouseout — leaving the library, scrolling
+			// (in the window or any ancestor), or clicking — must dismiss it, or it
+			// gets stuck floating on screen.
+			root.addEventListener( 'mouseleave', hideCard );
+			window.addEventListener( 'scroll', hideCard, true );
+			window.addEventListener( 'wheel', hideCard, { passive: true } );
+		}
+
+		// ---- Google Analytics 4 events (Pro, opt-in) ----
+		// Fires standard GA4 events through the site's own gtag when enabled.
+		// No-ops silently if GA isn't installed; no data goes to FileDeck.
+		if ( '1' === root.getAttribute( 'data-fdk-ga' ) ) {
+			var gaEvent = function ( name, params ) {
+				if ( typeof window.gtag === 'function' ) {
+					try {
+						window.gtag( 'event', name, params || {} );
+					} catch ( e ) {}
+				}
+			};
+
+			root.addEventListener( 'click', function ( e ) {
+				var dl = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				if ( dl ) {
+					var id = dl.getAttribute( 'data-doc' ) || '';
+					var item = id ? index[ id ] : null;
+					gaEvent( 'file_download', {
+						file_name: dl.getAttribute( 'data-title' ) || '',
+						file_extension: ( item && item.type ) ? String( item.type ).toLowerCase() : '',
+						link_url: dl.getAttribute( 'href' ) || '',
+						item_id: id
+					} );
+					return;
+				}
+				var pv = e.target.closest ? e.target.closest( '.fdk-preview-btn' ) : null;
+				if ( pv ) {
+					gaEvent( 'select_content', { content_type: 'filedeck_preview' } );
+				}
+			} );
+
+			var gaSearchEl = root.querySelector( '.fdk-search' );
+			if ( gaSearchEl ) {
+				var gaSearchTimer;
+				gaSearchEl.addEventListener( 'input', function () {
+					window.clearTimeout( gaSearchTimer );
+					var q = gaSearchEl.value.trim();
+					if ( q.length < 2 ) {
+						return;
+					}
+					// Debounced so a settled query counts once, not every keystroke.
+					gaSearchTimer = window.setTimeout( function () {
+						gaEvent( 'search', { search_term: q } );
+					}, 900 );
+				} );
+			}
+		}
+
+		if ( serverMode && ! ( ( searchInput && searchInput.value.trim() ) || state.cat || state.tag || anyFacetActive() || state.orderby ) ) {
+			// Page 1 is already server-rendered; no fetch needed until the
+			// visitor searches, filters, sorts or pages.
+			setCount( libraryTotal, libraryTotal );
+			renderPagination();
+		} else {
+			apply();
+		}
+	}
+
+	function boot() {
+		document.querySelectorAll( '.filedeck' ).forEach( initLibrary );
+	}
+
+	if ( document.readyState === 'loading' ) {
+		document.addEventListener( 'DOMContentLoaded', boot );
+	} else {
+		boot();
+	}
+} )();

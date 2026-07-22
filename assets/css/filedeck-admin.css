@@ -1,0 +1,260 @@
+/*
+ * FileDeck admin theme.
+ *
+ * Scoped entirely to `.fdk-admin` (added to <body> on FileDeck screens) so it
+ * never touches the rest of wp-admin. The accent colour is injected as
+ * --fdk-admin-accent (the site's FileDeck accent, or brand blue as a fallback).
+ */
+
+.fdk-admin {
+	--fdk-a: var(--fdk-admin-accent, #1e40af);
+	--fdk-ink: #0f172a;
+	--fdk-tint: #f5f7fc;
+	--fdk-line: #e2e8f0;
+	/* FileDeck admin screens are light-surfaced (uploader dropzone, settings
+	   tabs, list filters). Pin the scheme so their native <select> popups and
+	   checkboxes render light on dark-mode devices. Scoped to FileDeck screens,
+	   so a user's chosen admin colour scheme elsewhere is untouched. */
+	color-scheme: light;
+}
+
+/* Page + section headings ---------------------------------------------------*/
+
+.fdk-admin .wrap > h1 {
+	display: inline-block;
+	margin: 4px 0 18px;
+	padding-bottom: 10px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	border-bottom: 3px solid var(--fdk-a);
+}
+
+.fdk-admin .wrap h2 {
+	margin-top: 1.8em;
+	padding-left: 12px;
+	font-size: 1.14em;
+	border-left: 4px solid var(--fdk-a);
+	line-height: 1.3;
+}
+
+/* The page-title-action (e.g. "Export CSV" next to a heading) shouldn't pick
+   up the section-heading border. */
+.fdk-admin .wrap h2 .page-title-action {
+	border-left: 0;
+	padding-left: 0;
+}
+
+/* Form tables ---------------------------------------------------------------*/
+
+.fdk-admin .form-table th {
+	color: var(--fdk-ink);
+	font-weight: 600;
+}
+
+.fdk-admin .form-table td .description,
+.fdk-admin .wrap p.description {
+	color: #64748b;
+}
+
+/* List / data tables --------------------------------------------------------*/
+
+.fdk-admin .widefat thead th,
+.fdk-admin .widefat thead td {
+	background: var(--fdk-tint);
+	color: var(--fdk-ink);
+	font-weight: 600;
+	border-bottom: 1px solid var(--fdk-line);
+}
+
+.fdk-admin table.widefat {
+	border-radius: 8px;
+	overflow: hidden;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* Primary buttons take the brand accent ------------------------------------*/
+
+.fdk-admin .button-primary,
+.fdk-admin .button-primary:visited {
+	background: var(--fdk-a);
+	border-color: var(--fdk-a);
+	box-shadow: none;
+	text-shadow: none;
+}
+
+.fdk-admin .button-primary:hover,
+.fdk-admin .button-primary:focus {
+	background: #17318c;
+	border-color: #17318c;
+	box-shadow: none;
+}
+
+.fdk-admin .button-primary:focus {
+	outline: 2px solid var(--fdk-a);
+	outline-offset: 1px;
+}
+
+/* Stat cards on the Activity Log — give the inline cards a lift + accent the
+   figure. (Targets the inline markup those screens already output.) */
+.fdk-admin .wrap > div[style*="flex"] > div[style*="border"] {
+	border-radius: 10px !important;
+	border-color: var(--fdk-line) !important;
+	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+/* FileDeck-specific components ---------------------------------------------*/
+
+.fdk-admin .fdk-integrity summary {
+	cursor: pointer;
+	color: var(--fdk-a);
+	font-weight: 600;
+}
+
+.fdk-admin .fdk-supersede-field .ui-autocomplete-loading {
+	background: #fff url(data:image/gif;base64,R0lGODlhEAAQAPIAAP///wAAAMLCwkJCQgAAAGJiYoKCgpKSkiH/C05FVFNDQVBFMi4wAwEAAAAh/hpDcmVhdGVkIHdpdGggYWpheGxvYWQuaW5mbwAh+QQJCgAAACwAAAAAEAAQAAADMwi63P4wyklrE2MIOggZnAdOmGYJRbExwroUmcG2LmDEwnHQLVsYOd2mBzkYDAdKa+dIAAAh+QQJCgAAACwAAAAAEAAQAAADNAi63P5OjCEgG4QMu7DmikRxQlFUYDEZIGBMRVsaqHwctXXf7WEYB4Ag1xjihkMSCn2v0KAoyKB7ndVLIUnn5AjPkuAoAAAADs=) no-repeat right 8px center;
+}
+
+/* Column builder on the Settings → Display tab ----------------------------*/
+
+.fdk-col-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 10px;
+	padding: 8px;
+	min-height: 44px;
+	border: 1px solid var(--fdk-line, #dcdcde);
+	border-radius: 8px;
+	background: #fff;
+	align-items: flex-start;
+}
+
+.fdk-col-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	margin: 0;
+	padding: 3px 4px 3px 10px;
+	background: var(--fdk-blue-50, #eff6ff);
+	border: 1px solid var(--fdk-blue-100, #dbeafe);
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 1.6;
+	cursor: grab;
+	user-select: none;
+}
+
+.fdk-col-chip.is-dragging {
+	opacity: 0.45;
+}
+
+.fdk-col-chip.is-custom {
+	background: #f6f7f7;
+	border-color: #dcdcde;
+}
+
+.fdk-col-chip-label {
+	font-weight: 600;
+	color: var(--fdk-ink, #1d2327);
+}
+
+.fdk-col-mini {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: #50575e;
+	font-size: 14px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.fdk-col-mini:hover,
+.fdk-col-mini:focus {
+	background: rgba(0, 0, 0, 0.08);
+	color: #1d2327;
+	outline: none;
+}
+
+.fdk-col-empty {
+	margin: 0;
+	color: #646970;
+	font-style: italic;
+}
+
+.fdk-col-controls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.fdk-col-add {
+	max-width: 320px;
+}
+
+.fdk-col-hint {
+	margin: 6px 0 0;
+}
+
+/* Upload Documents screen -------------------------------------------------*/
+
+.fdk-uploader .fdk-up-shared {
+	display: flex;
+	gap: 2rem;
+	flex-wrap: wrap;
+	margin: 1.25em 0;
+}
+
+.fdk-uploader .fdk-up-shared label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-weight: 600;
+}
+
+.fdk-dropzone {
+	border: 2px dashed var(--fdk-line, #c3c4c7);
+	border-radius: 12px;
+	background: #fff;
+	padding: 2.5rem 1rem;
+	text-align: center;
+	cursor: pointer;
+	transition: border-color .15s, background .15s;
+}
+
+.fdk-dropzone.is-dragover {
+	border-color: var(--fdk-admin-accent, #1e40af);
+	background: var(--fdk-blue-50, #eff6ff);
+}
+
+.fdk-dropzone-primary {
+	font-size: 1.15rem;
+	font-weight: 700;
+	margin: 0 0 .35em;
+	color: var(--fdk-ink, #1d2327);
+}
+
+.fdk-dropzone-secondary {
+	margin: 0;
+	color: #646970;
+}
+
+.fdk-up-list {
+	margin-top: 1.5em;
+}
+
+.fdk-up-list .fdk-up-file {
+	font-family: var(--fdk-mono, monospace);
+	font-size: 12px;
+	color: #50575e;
+	word-break: break-all;
+}
+
+.fdk-up-status.is-done { color: var(--fdk-green-600, #16a34a); font-weight: 600; }
+.fdk-up-status.is-error { color: var(--fdk-red-600, #dc2626); font-weight: 600; }

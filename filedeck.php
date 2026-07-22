@@ -1,0 +1,298 @@
+<?php
+/**
+ * Plugin Name:       FileDeck – Document Library & Download Manager
+ * Plugin URI:        https://www.getfiledeck.com
+ * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
+ * Version:           2.12.2
+ * Requires at least: 6.1
+ * Requires PHP:      7.4
+ * Author:            FileDeck
+ * License:           GPL v2 or later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:       filedeck
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+define( 'FILEDECK_VERSION', '2.12.2' );
+define( 'FILEDECK_FILE', __FILE__ );
+define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
+define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
+
+/**
+ * Freemius SDK bootstrap (licensing + updates + the free/Pro two-build model).
+ *
+ * The SDK ships in BOTH builds (free and Pro) — it is what recognises a
+ * licence and powers the upgrade UI. is_premium is false in source; Freemius
+ * flips it to true when it builds the premium zip. Only the PUBLIC key is here
+ * (never the secret key). See docs/free-pro-split-plan.md for the config.
+ */
+if ( ! function_exists( 'filedeck_fs' ) ) {
+	function filedeck_fs() { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- Freemius accessor follows the SDK's <slug>_fs convention; renaming breaks the licensing wiring throughout the plugin.
+		global $filedeck_fs;
+
+		if ( ! isset( $filedeck_fs ) ) {
+			require_once FILEDECK_DIR . 'vendor/freemius/start.php';
+
+			$filedeck_fs = fs_dynamic_init( // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Freemius SDK global, part of the <slug>_fs accessor convention.
+				array(
+					'id'                  => '34372',
+					'slug'                => 'filedeck',
+					'type'                => 'plugin',
+					'public_key'          => 'pk_709bbc2703fb39b37efd190ce03d4',
+					'is_premium'          => false,
+					'premium_suffix'      => 'Pro',
+					'has_premium_version' => true,
+					'has_addons'          => false,
+					'has_paid_plans'      => true,
+					'menu'                => array(
+						'slug'    => 'edit.php?post_type=filedeck_document',
+						'contact' => false,
+						'support' => false,
+					),
+				)
+			);
+		}
+
+		return $filedeck_fs;
+	}
+
+	// Init Freemius.
+	filedeck_fs();
+	// Pricing page: show plan prices as annual totals ($59/year) rather than
+	// monthly equivalents — annual-only billing is the honest framing.
+	filedeck_fs()->add_filter( 'pricing/show_annual_in_monthly', '__return_false' );
+	// Signal that the SDK was initiated.
+	do_action( 'filedeck_fs_loaded' );
+}
+
+/**
+ * Data cleanup on uninstall.
+ *
+ * Wired through Freemius's `after_uninstall` action rather than a bundled
+ * uninstall.php: Freemius rejects a plugin whose main folder ships
+ * uninstall.php (it breaks Freemius's uninstall-event tracking). This runs
+ * in the same isolated uninstall context, with the plugin loaded.
+ *
+ * Documents and their files are preserved by default — deleting user content
+ * on uninstall is hostile. Only when the site owner enabled "Delete all data
+ * on uninstall" are documents, leads, and taxonomy terms removed too (uploaded
+ * files stay in the Media Library).
+ */
+function filedeck_uninstall_cleanup() {
+	$fdk_settings = get_option( 'filedeck_settings' );
+
+	if ( is_array( $fdk_settings ) && ! empty( $fdk_settings['delete_data'] ) ) {
+		// Documents + leads.
+		$fdk_posts = get_posts(
+			array(
+				'post_type'      => array( 'filedeck_document', 'filedeck_lead' ),
+				'post_status'    => 'any',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+			)
+		);
+		foreach ( $fdk_posts as $fdk_post_id ) {
+			wp_delete_post( $fdk_post_id, true );
+		}
+
+		// Taxonomy terms. The taxonomies are NOT registered during uninstall, so
+		// get_terms() returns a WP_Error and wp_delete_term() won't work — delete
+		// the rows directly. (Post meta is removed with the posts above.)
+		global $wpdb;
+		$fdk_tt = $wpdb->get_results( "SELECT term_taxonomy_id, term_id FROM {$wpdb->term_taxonomy} WHERE taxonomy IN ('filedeck_category','filedeck_tag')" ); // phpcs:ignore WordPress.DB
+		if ( $fdk_tt ) {
+			$fdk_tt_in   = implode( ',', array_map( 'intval', wp_list_pluck( $fdk_tt, 'term_taxonomy_id' ) ) );
+			$fdk_term_in = implode( ',', array_map( 'intval', wp_list_pluck( $fdk_tt, 'term_id' ) ) );
+			$wpdb->query( "DELETE FROM {$wpdb->term_relationships} WHERE term_taxonomy_id IN ($fdk_tt_in)" ); // phpcs:ignore WordPress.DB
+			$wpdb->query( "DELETE FROM {$wpdb->term_taxonomy} WHERE term_taxonomy_id IN ($fdk_tt_in)" ); // phpcs:ignore WordPress.DB
+			$wpdb->query( "DELETE FROM {$wpdb->termmeta} WHERE term_id IN ($fdk_term_in)" ); // phpcs:ignore WordPress.DB
+			$wpdb->query( "DELETE FROM {$wpdb->terms} WHERE term_id IN ($fdk_term_in)" ); // phpcs:ignore WordPress.DB
+		}
+
+		// Pro full-text search index + its options (holds extracted doc content).
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}filedeck_search_index" ); // phpcs:ignore WordPress.DB
+		delete_option( 'filedeck_search_db_version' );
+		delete_option( 'filedeck_search_fulltext' );
+		delete_option( 'filedeck_search_rebuild' );
+
+		// Pro download log.
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}filedeck_download_log" ); // phpcs:ignore WordPress.DB
+		delete_option( 'filedeck_log_db_version' );
+
+		// Pro AI-tier vector index (holds embedded chunk text).
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}filedeck_vectors" ); // phpcs:ignore WordPress.DB
+		delete_option( 'filedeck_vectors_db_version' );
+
+		// Pro change-subscriptions (holds subscriber emails).
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}filedeck_subscriptions" ); // phpcs:ignore WordPress.DB
+		delete_option( 'filedeck_subs_db_version' );
+
+		// AI-tier acknowledgment evidence.
+		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}filedeck_acks" ); // phpcs:ignore WordPress.DB
+		delete_option( 'filedeck_acks_db_version' );
+
+		// Pro lifecycle options.
+		delete_option( 'filedeck_health_report' );
+		delete_option( 'filedeck_rewrite_v' );
+	}
+
+	delete_option( 'filedeck_settings' );
+	delete_option( 'filedeck_secrets' );
+	delete_option( 'filedeck_library_page_id' );
+	delete_option( 'filedeck_onboarding_done' );
+}
+if ( function_exists( 'filedeck_fs' ) ) {
+	filedeck_fs()->add_action( 'after_uninstall', 'filedeck_uninstall_cleanup' );
+}
+
+// Free core — always present.
+require_once FILEDECK_DIR . 'includes/class-filedeck-upgrade.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-license.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-post-type.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-admin.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-settings.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-access.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-render.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-shortcode.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-block.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-rest.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-assets.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-single.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-upload.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-onboarding.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-qr.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-telemetry.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-elementor.php';
+
+// Premium build only: the separate pro tree attaches to the free core's hooks
+// from its own bootstrap. The free wordpress.org build ships without this
+// directory and the core below is complete and fully functional on its own.
+if ( file_exists( FILEDECK_DIR . 'includes/pro/bootstrap.php' ) ) {
+	require_once FILEDECK_DIR . 'includes/pro/bootstrap.php';
+}
+
+/**
+ * Boot the plugin.
+ */
+function filedeck_init() {
+	FileDeck_Upgrade::init();
+	FileDeck_Post_Type::init();
+	FileDeck_Settings::init();
+	FileDeck_Access::init();
+	FileDeck_Shortcode::init();
+	FileDeck_Block::init();
+	FileDeck_REST::init();
+	FileDeck_Assets::init();
+	FileDeck_Single::init();
+	FileDeck_Upload::init();
+	FileDeck_QR::init();
+	FileDeck_Telemetry::init();
+	FileDeck_Elementor::init();
+
+	/**
+	 * Modules from the separate premium build attach here (no-op when the
+	 * plugin ships without them — the free build is complete on its own).
+	 */
+	do_action( 'filedeck_init_modules' );
+
+	if ( is_admin() ) {
+		FileDeck_Admin::init();
+		FileDeck_Onboarding::init();
+
+		/** Admin surfaces of the separate premium build attach here. */
+		do_action( 'filedeck_init_admin_modules' );
+	}
+}
+add_action( 'plugins_loaded', 'filedeck_init' );
+
+/**
+ * Activation: register CPT, flush rewrites, create the library page, seed defaults.
+ */
+function filedeck_activate() {
+	FileDeck_Post_Type::register();
+	flush_rewrite_rules();
+
+	// Create the Document Library page once.
+	if ( ! get_option( 'filedeck_library_page_id' ) ) {
+		$page_id = wp_insert_post(
+			array(
+				'post_title'   => __( 'Document Library', 'filedeck' ),
+				'post_content' => '<!-- wp:shortcode -->[filedeck]<!-- /wp:shortcode -->',
+				'post_status'  => 'publish',
+				'post_type'    => 'page',
+			)
+		);
+		if ( $page_id && ! is_wp_error( $page_id ) ) {
+			update_option( 'filedeck_library_page_id', (int) $page_id );
+		}
+	}
+
+	// Seed default settings.
+	if ( ! get_option( 'filedeck_settings' ) ) {
+		update_option( 'filedeck_settings', FileDeck_Settings::defaults() );
+	}
+
+	// Pro: create the search index table.
+	if ( FileDeck_License::is_pro() && class_exists( 'FileDeck_Search' ) ) {
+		FileDeck_Search::create_table();
+	}
+
+	// Pro: create the deny-all protected-file directory.
+	if ( FileDeck_License::is_pro() && class_exists( 'FileDeck_Files' ) ) {
+		FileDeck_Files::ensure_dir();
+	}
+
+	// Pro: create the download-log table.
+	if ( FileDeck_License::is_pro() && class_exists( 'FileDeck_Log' ) ) {
+		FileDeck_Log::create_table();
+	}
+
+	// Pro (AI tier): create the vector table.
+	if ( FileDeck_License::is_pro() && class_exists( 'FileDeck_Vectors' ) ) {
+		FileDeck_Vectors::create_table();
+	}
+
+	// Pro: create the subscriptions table.
+	if ( FileDeck_License::is_pro() && class_exists( 'FileDeck_Subscribe' ) ) {
+		FileDeck_Subscribe::create_table();
+	}
+
+	// Open the first-run onboarding wizard on the next admin load.
+	if ( class_exists( 'FileDeck_Onboarding' ) ) {
+		FileDeck_Onboarding::flag_activation();
+	}
+}
+register_activation_hook( __FILE__, 'filedeck_activate' );
+
+/**
+ * Deactivation: clear scheduled crons and flush rewrites.
+ */
+function filedeck_deactivate() {
+	if ( class_exists( 'FileDeck_Reviews' ) ) {
+		FileDeck_Reviews::clear_cron();
+	}
+	if ( class_exists( 'FileDeck_Health' ) ) {
+		FileDeck_Health::clear_cron();
+	}
+	if ( class_exists( 'FileDeck_Subscribe' ) ) {
+		FileDeck_Subscribe::clear_cron();
+	}
+	if ( class_exists( 'FileDeck_Telemetry' ) ) {
+		FileDeck_Telemetry::clear_cron();
+	}
+	if ( class_exists( 'FileDeck_Cloud' ) ) {
+		FileDeck_Cloud::clear_cron();
+	}
+	wp_clear_scheduled_hook( FileDeck_Post_Type::SEARCH_BLOB_CRON );
+	if ( class_exists( 'FileDeck_Acks' ) ) {
+		FileDeck_Acks::clear_cron();
+	}
+	if ( class_exists( 'FileDeck_Search' ) ) {
+		wp_clear_scheduled_hook( FileDeck_Search::REBUILD_HOOK );
+	}
+	flush_rewrite_rules();
+}
+register_deactivation_hook( __FILE__, 'filedeck_deactivate' );

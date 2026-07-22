@@ -1,0 +1,538 @@
+<?php
+/**
+ * REST routes: download (with access/expiry checks), multi-download zip,
+ * lead capture.
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * REST API.
+ */
+class FileDeck_REST {
+
+	/**
+	 * Hook registrations.
+	 */
+	public static function init() {
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+	}
+
+	/**
+	 * Register routes.
+	 */
+	public static function routes() {
+		register_rest_route(
+			'filedeck/v1',
+			'/download/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( __CLASS__, 'download' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+
+		// Command-palette search (free): title/excerpt lookup for the ⌘K overlay.
+		register_rest_route(
+			'filedeck/v1',
+			'/palette',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( __CLASS__, 'palette' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'q' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+				),
+			)
+		);
+
+		// Server-mode library pages (free): past-threshold libraries fetch
+		// search/filter/sort/pagination results here instead of shipping every
+		// row in the page HTML.
+		register_rest_route(
+			'filedeck/v1',
+			'/library',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( __CLASS__, 'library' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'ctx'      => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+					'page'     => array( 'type' => 'integer' ),
+					'per_page' => array( 'type' => 'integer' ),
+					'orderby'  => array( 'type' => 'string' ),
+					'order'    => array( 'type' => 'string' ),
+					'q'        => array( 'type' => 'string' ),
+					'cat'      => array( 'type' => 'string' ),
+					'tag'      => array( 'type' => 'string' ),
+				),
+			)
+		);
+
+	}
+
+	/**
+	 * Command-palette search: fast title/excerpt lookup for the ⌘K overlay.
+	 *
+	 * Free, unauthenticated, rate-limited. Restricted documents are filtered
+	 * out for anyone who can't view them, so the palette never leaks titles.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function palette( $request ) {
+		if ( self::rate_limited( 'palette', 60, MINUTE_IN_SECONDS ) ) {
+			return self::too_many();
+		}
+
+		$q = trim( (string) $request->get_param( 'q' ) );
+		if ( strlen( $q ) < 2 ) {
+			return new WP_REST_Response( array( 'results' => array() ) );
+		}
+
+		$query = new WP_Query(
+			array(
+				'post_type'           => FileDeck_Post_Type::POST_TYPE,
+				'post_status'         => 'publish',
+				's'                   => $q,
+				'posts_per_page'      => 8,
+				'no_found_rows'       => true,
+				'ignore_sticky_posts' => true,
+			)
+		);
+
+		$results = array();
+		foreach ( $query->posts as $post ) {
+			// Never surface a document the requester can't view — FileDeck access
+			// rules, and WordPress's own native post password (parity with every
+			// other surface: download/search/semantic/library all check this).
+			if ( post_password_required( $post ) ) {
+				continue;
+			}
+			if ( class_exists( 'FileDeck_Access' ) && ! FileDeck_Access::can_view( $post->ID ) ) {
+				continue;
+			}
+			$cats = get_the_terms( $post->ID, FileDeck_Post_Type::TAX_CAT );
+			$results[] = array(
+				'id'    => $post->ID,
+				'title' => get_the_title( $post ),
+				'url'   => get_permalink( $post ),
+				'type'  => FileDeck_Post_Type::type_label( (string) get_post_meta( $post->ID, '_filedeck_file_type', true ) ),
+				'cat'   => ( is_array( $cats ) && $cats ) ? $cats[0]->name : '',
+			);
+		}
+
+		return new WP_REST_Response( array( 'results' => $results ) );
+	}
+
+	/**
+	 * One page of library rows for server mode. The signed ctx token pins the
+	 * query and markup options to exactly what the shortcode/block configured;
+	 * the visitor only steers page/sort/search/filter within it. Row access
+	 * rules are the same code path as the page render (docs_from_query →
+	 * can_view), so nothing renders here that wouldn't render there.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function library( $request ) {
+		if ( self::rate_limited( 'library', 120, MINUTE_IN_SECONDS ) ) {
+			return self::too_many();
+		}
+
+		$ctx = FileDeck_Render::verify_ctx( (string) $request->get_param( 'ctx' ) );
+		if ( null === $ctx ) {
+			return new WP_Error( 'filedeck_bad_ctx', __( 'Invalid library context.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+
+		$params = array(
+			'orderby' => (string) $request->get_param( 'orderby' ),
+			'order'   => (string) $request->get_param( 'order' ),
+			'q'       => substr( (string) $request->get_param( 'q' ), 0, 100 ),
+			'cat'     => (string) $request->get_param( 'cat' ),
+			'tag'     => (string) $request->get_param( 'tag' ),
+		);
+		// Absent numeric params must fall back to the ctx defaults, not to 0.
+		if ( (int) $request->get_param( 'page' ) > 0 ) {
+			$params['page'] = (int) $request->get_param( 'page' );
+		}
+		if ( (int) $request->get_param( 'per_page' ) > 0 ) {
+			$params['per_page'] = (int) $request->get_param( 'per_page' );
+		}
+
+		// Custom-field facet selections (Pro): cf_<key>=value, cfmin_/cfmax_<key>
+		// for ranges. Keys are validated against defined fields when applied, so
+		// unknown params are inert — this only collects and sanitizes them.
+		$facets = array();
+		$ranges = array();
+		foreach ( (array) $request->get_query_params() as $pkey => $pval ) {
+			if ( ! is_string( $pkey ) || ! is_scalar( $pval ) ) {
+				continue;
+			}
+			$val = sanitize_text_field( (string) $pval );
+			if ( 0 === strpos( $pkey, 'cf_' ) ) {
+				$fkey = sanitize_key( substr( $pkey, 3 ) );
+				if ( '' !== $fkey ) {
+					$facets[ $fkey ] = $val;
+				}
+			} elseif ( 0 === strpos( $pkey, 'cfmin_' ) ) {
+				$fkey = sanitize_key( substr( $pkey, 6 ) );
+				if ( '' !== $fkey ) {
+					$ranges[ $fkey ]['min'] = $val;
+				}
+			} elseif ( 0 === strpos( $pkey, 'cfmax_' ) ) {
+				$fkey = sanitize_key( substr( $pkey, 6 ) );
+				if ( '' !== $fkey ) {
+					$ranges[ $fkey ]['max'] = $val;
+				}
+			}
+		}
+		$params['facets'] = $facets;
+		$params['ranges'] = $ranges;
+
+		// Deliberately no Cache-Control: two "anonymous" visitors can differ
+		// (category-password unlock cookies), so a shared cache must not serve
+		// one visitor's rows to another.
+		return new WP_REST_Response( FileDeck_Render::render_fragment( $ctx, $params ) );
+	}
+
+	/**
+	 * Validate a document is downloadable by the current visitor.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return true|WP_Error
+	 */
+	public static function validate( $post_id, $signed = false ) {
+		$post = get_post( $post_id );
+
+		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
+			return new WP_Error( 'filedeck_not_found', __( 'Document not found.', 'filedeck' ), array( 'status' => 404 ) );
+		}
+
+		// Expiry.
+		$expiry = (string) get_post_meta( $post_id, '_filedeck_expiry', true );
+		if ( $expiry && $expiry < current_time( 'Y-m-d' ) ) {
+			return new WP_Error( 'filedeck_expired', __( 'This document has expired.', 'filedeck' ), array( 'status' => 410 ) );
+		}
+
+		// A validly signed share link is itself the authorization, so it skips
+		// the per-visitor password/access checks (the doc must still exist and
+		// not be expired, checked above).
+		if ( $signed ) {
+			return true;
+		}
+
+		// Native post password.
+		if ( post_password_required( $post ) ) {
+			return new WP_Error( 'filedeck_protected', __( 'This document is password protected.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+
+		// FileDeck access rules.
+		if ( class_exists( 'FileDeck_Access' ) && ! FileDeck_Access::can_view( $post_id ) ) {
+			return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to download this document.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Increment a document's download counter and log the access.
+	 *
+	 * @param int    $post_id Document ID.
+	 * @param string $context Log context: download|zip.
+	 */
+	public static function count_download( $post_id, $context = 'download' ) {
+		$count = (int) get_post_meta( $post_id, '_filedeck_downloads', true );
+		update_post_meta( $post_id, '_filedeck_downloads', $count + 1 );
+		if ( class_exists( 'FileDeck_Log' ) ) {
+			FileDeck_Log::record( $post_id, $context );
+		}
+
+		/**
+		 * Fires once per counted download, just before the file is handed out.
+		 * The premium build's per-download notifications and quota counters
+		 * hook this; free core attaches nothing.
+		 *
+		 * @param int    $post_id Document ID.
+		 * @param string $context 'download' (single) or 'zip' (part of a bulk zip).
+		 */
+		do_action( 'filedeck_downloaded', $post_id, $context );
+	}
+
+	/**
+	 * A document's delivery mode: '' (browser default — redirect to the file
+	 * URL and let the server/browser decide), 'download' (force save), or
+	 * 'inline' (open in the browser). Per-document meta with a filterable
+	 * site-wide default.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return string
+	 */
+	public static function delivery( $post_id ) {
+		$mode = (string) get_post_meta( $post_id, '_filedeck_delivery', true );
+		if ( ! in_array( $mode, array( 'download', 'inline' ), true ) ) {
+			/**
+			 * Filter the site-wide default delivery mode used when a document
+			 * has no explicit setting. '' keeps the historical redirect.
+			 *
+			 * @param string $default '' | 'download' | 'inline'.
+			 * @param int    $post_id Document ID.
+			 */
+			$mode = (string) apply_filters( 'filedeck_default_delivery', '', $post_id );
+			if ( ! in_array( $mode, array( 'download', 'inline' ), true ) ) {
+				$mode = '';
+			}
+		}
+		return $mode;
+	}
+
+	/**
+	 * Stream a local file with an explicit Content-Disposition (free-build
+	 * counterpart of FileDeck_Files::serve, used when a delivery mode is set
+	 * on an unrestricted document). The caller has already checked access and
+	 * that the path exists. Exits.
+	 *
+	 * @param string $path        Absolute file path.
+	 * @param string $disposition 'attachment' or 'inline'.
+	 */
+	public static function stream( $path, $disposition = 'attachment' ) {
+		$disposition = 'inline' === $disposition ? 'inline' : 'attachment';
+		$type        = wp_check_filetype( $path );
+		$mime        = $type['type'] ? $type['type'] : 'application/octet-stream';
+
+		nocache_headers();
+		header( 'Content-Type: ' . $mime );
+		header( 'Content-Disposition: ' . $disposition . '; filename="' . wp_basename( $path ) . '"' );
+		header( 'Content-Length: ' . (string) filesize( $path ) );
+		header( 'X-Content-Type-Options: nosniff' );
+		header( 'X-Robots-Tag: noindex' );
+		readfile( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		exit;
+	}
+
+	/**
+	 * Count the download and redirect to the file.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function download( $request ) {
+		if ( self::rate_limited( 'download', 60, MINUTE_IN_SECONDS ) ) {
+			return self::too_many();
+		}
+		$post_id = (int) $request['id'];
+
+		// Signed, time-limited share link: the signature is the authorization,
+		// so a valid one bypasses the per-visitor access + lead checks below
+		// (but not existence/expiry). A genuine-but-stale link returns 410.
+		$signed = false;
+		$sig    = (string) $request->get_param( 'fdk_sig' );
+		if ( '' !== $sig && class_exists( 'FileDeck_Files' ) ) {
+			$state = FileDeck_Files::verify( $post_id, (int) $request->get_param( 'fdk_exp' ), $sig );
+			if ( 'expired' === $state ) {
+				return new WP_Error( 'filedeck_link_expired', __( 'This download link has expired.', 'filedeck' ), array( 'status' => 410 ) );
+			}
+			$signed = ( 'valid' === $state );
+		}
+
+		$valid = self::validate( $post_id, $signed );
+
+		if ( true !== $valid ) {
+			return $valid;
+		}
+
+		// Lead capture gate: when enabled, the direct URL must not bypass the
+		// form — require a token issued by the /lead endpoint. A signed share
+		// link is exempt (it already carries authorization).
+		if ( ! $signed && class_exists( 'FileDeck_Leads' ) && FileDeck_Leads::enabled()
+			&& ! FileDeck_Leads::token_valid( isset( $request['fdk_lt'] ) ? $request['fdk_lt'] : '', $post_id ) ) {
+			return new WP_Error( 'filedeck_lead_required', __( 'Please provide your details before downloading.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+
+		/**
+		 * Final allow/deny gate for a download the visitor is otherwise entitled
+		 * to. The premium build's per-role download quotas hook this; free core
+		 * never denies (the default stays true, so free behaviour is unchanged).
+		 * Return true to allow, or a WP_Error to deny with a specific message.
+		 *
+		 * @param true|WP_Error $allowed Whether the download may proceed.
+		 * @param int           $post_id Document ID.
+		 * @param bool          $signed  Whether a valid signed share link authorised this request.
+		 */
+		$allowed = apply_filters( 'filedeck_download_allowed', true, $post_id, $signed );
+		if ( true !== $allowed ) {
+			return ( $allowed instanceof WP_Error )
+				? $allowed
+				: new WP_Error( 'filedeck_download_denied', __( 'Downloads are limited right now. Please try again later.', 'filedeck' ), array( 'status' => 429 ) );
+		}
+
+		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );
+		$external_url = (string) get_post_meta( $post_id, '_filedeck_external_url', true );
+
+		// A restricted document's local file must NEVER be handed out as a public
+		// uploads URL — that would be an ungated second door to a file the access
+		// check just guarded. Stream it through PHP instead, and opportunistically
+		// move it into the deny-all vault so its raw URL stops resolving too.
+		if ( $file_id && class_exists( 'FileDeck_Files' ) ) {
+			$protected = FileDeck_Files::is_protected_doc( $post_id );
+			if ( ! $protected && class_exists( 'FileDeck_Access' ) && FileDeck_Access::is_restricted( $post_id ) ) {
+				FileDeck_Files::sync( $post_id );
+				$protected = FileDeck_Files::is_protected_doc( $post_id );
+				$restricted = true;
+			} else {
+				$restricted = class_exists( 'FileDeck_Access' ) && FileDeck_Access::is_restricted( $post_id );
+			}
+			if ( $protected || $restricted ) {
+				self::count_download( $post_id );
+				FileDeck_Files::serve( $file_id, 'inline' === self::delivery( $post_id ) ? 'inline' : 'attachment' );
+				return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
+			}
+		}
+
+		// Per-document delivery override (free): a document set to "force
+		// download" or "open in browser" needs a Content-Disposition header,
+		// which a redirect to the uploads URL can't set — so stream it instead.
+		// Only applies to local files; external URLs keep redirecting (the
+		// target server decides), and a missing local path falls through to the
+		// redirect flow below.
+		/**
+		 * Whether this download must be streamed through PHP even with no
+		 * delivery override — a module that transforms the served bytes (the
+		 * AI tier's PDF watermarking) cannot work across a redirect. Free
+		 * core attaches nothing, so the redirect behaviour is unchanged.
+		 *
+		 * @param bool $force   Default false.
+		 * @param int  $post_id Document ID.
+		 */
+		$force_stream = (bool) apply_filters( 'filedeck_force_stream', false, $post_id );
+
+		$delivery = self::delivery( $post_id );
+		if ( ( '' !== $delivery || $force_stream ) && $file_id ) {
+			$path = get_attached_file( $file_id );
+			if ( $path && file_exists( $path ) ) {
+				$disposition = 'inline' === $delivery ? 'inline' : 'attachment';
+				self::count_download( $post_id );
+				if ( class_exists( 'FileDeck_Files' ) ) {
+					// Premium build: serve via FileDeck_Files so the optional
+					// integrity check applies. Exits on success.
+					FileDeck_Files::serve( $file_id, $disposition );
+					return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
+				}
+				self::stream( $path, $disposition );
+			}
+			// Missing local path: fall through to the redirect flow below.
+		}
+
+		$url = '';
+		if ( $file_id ) {
+			$url = wp_get_attachment_url( $file_id );
+		} elseif ( $external_url ) {
+			$url = $external_url;
+		}
+
+		if ( ! $url ) {
+			return new WP_Error( 'filedeck_no_file', __( 'No file attached to this document.', 'filedeck' ), array( 'status' => 404 ) );
+		}
+
+		/**
+		 * Filter the resolved download URL just before redirect. Lets cloud
+		 * storage (e.g. S3) mint a fresh short-lived signed URL per download for
+		 * a document it backs, instead of storing one that would expire.
+		 *
+		 * @param string $url     Resolved file URL.
+		 * @param int    $post_id Document ID.
+		 */
+		$url = (string) apply_filters( 'filedeck_download_url', $url, $post_id );
+
+		self::count_download( $post_id );
+
+		/**
+		 * Fires after the download is counted, before the redirect. A cloud
+		 * provider that cannot hand out a redirectable URL (Google Drive) hooks
+		 * this to stream the file through PHP and exit. Redirect-capable providers
+		 * (S3, Dropbox) do nothing here — they resolved a URL via the filter above.
+		 *
+		 * @param int $post_id Document ID.
+		 */
+		do_action( 'filedeck_pre_download', $post_id );
+
+		$response = new WP_REST_Response( null, 302 );
+		$response->header( 'Location', esc_url_raw( $url ) );
+		$response->header( 'X-Robots-Tag', 'noindex' );
+		return $response;
+	}
+
+	/**
+	 * The requesting IP (best-effort; used for abuse throttling keys and the
+	 * Pro download log).
+	 *
+	 * @return string
+	 */
+	public static function client_ip() {
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		return $ip ? $ip : 'unknown';
+	}
+
+	/**
+	 * Per-IP abuse throttle. Returns true when the caller is over the limit.
+	 *
+	 * @param string $bucket Named bucket.
+	 * @param int    $max    Max requests per window.
+	 * @param int    $window Window in seconds.
+	 * @return bool
+	 */
+	public static function rate_limited( $bucket, $max, $window ) {
+		/** Allow trusted contexts (logged-in editors, tests) to opt out. */
+		if ( (bool) apply_filters( 'filedeck_skip_rate_limit', false, $bucket ) ) {
+			return false;
+		}
+		$key   = 'filedeck_rl_' . $bucket . '_' . md5( self::client_ip() );
+		$count = (int) get_transient( $key );
+		if ( $count >= (int) $max ) {
+			return true;
+		}
+		set_transient( $key, $count + 1, (int) $window );
+		return false;
+	}
+
+	/**
+	 * Site-wide daily ceiling for a named bucket. Unlike rate_limited() (per-IP),
+	 * this is a single global counter per calendar day — the brake for paid
+	 * outbound work (AI provider calls on the owner's key) that an attacker could
+	 * otherwise run up from rotating IPs. Returns true when the day's cap is hit;
+	 * increments only when under it.
+	 *
+	 * @param string $bucket Named bucket.
+	 * @param int    $max    Max operations per day.
+	 * @return bool
+	 */
+	public static function daily_capped( $bucket, $max ) {
+		if ( (bool) apply_filters( 'filedeck_skip_rate_limit', false, $bucket ) ) {
+			return false;
+		}
+		$key   = 'filedeck_cap_' . $bucket . '_' . gmdate( 'Ymd' );
+		$count = (int) get_transient( $key );
+		if ( $count >= (int) $max ) {
+			return true;
+		}
+		set_transient( $key, $count + 1, DAY_IN_SECONDS );
+		return false;
+	}
+
+	/**
+	 * Standard 429 response.
+	 *
+	 * @return WP_Error
+	 */
+	public static function too_many() {
+		return new WP_Error( 'filedeck_rate_limited', __( 'Too many requests. Please slow down and try again shortly.', 'filedeck' ), array( 'status' => 429 ) );
+	}
+}

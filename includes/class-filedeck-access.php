@@ -1,0 +1,662 @@
+<?php
+/**
+ * Access control: per-document visibility, per-category role restriction
+ * and password protection.
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Access control.
+ */
+class FileDeck_Access {
+
+	const TERM_ROLES    = 'filedeck_allowed_roles';
+	const TERM_PASSWORD = 'filedeck_password';
+	// Client areas: one row per assigned user (multiple term-meta rows with
+	// this key, each an int user ID) — exact-match queries in both directions,
+	// no serialized-array LIKE fragility. Written by the premium build's
+	// FileDeck_Clients UI; enforced here regardless of licence.
+	const TERM_USER     = 'filedeck_allowed_user';
+	const COOKIE_PREFIX = 'filedeck_cat_';
+
+	/**
+	 * Hook registrations.
+	 */
+	public static function init() {
+		// ENFORCEMENT runs regardless of edition/licence — a lapsed licence must
+		// never silently expose restricted documents, and restricted documents
+		// must not leak through WordPress's own surfaces (core search, feeds,
+		// the wp/v2 REST API, single pages) which don't know about FileDeck.
+		add_action( 'init', array( __CLASS__, 'handle_password_unlock' ) );
+		add_action( 'pre_get_posts', array( __CLASS__, 'filter_core_query' ) );
+		add_filter( 'rest_' . FileDeck_Post_Type::POST_TYPE . '_query', array( __CLASS__, 'filter_rest_query' ), 10, 2 );
+		add_filter( 'rest_pre_dispatch', array( __CLASS__, 'guard_rest' ), 10, 3 );
+		add_action( 'template_redirect', array( __CLASS__, 'gate_single' ) );
+
+		// Core surfaces that reach documents WITHOUT going through the hooks above.
+		// Each of these builds its own WP_Query (so pre_get_posts' is_main_query()
+		// guard never fires) or reads attachments rather than documents:
+		//   - wp/v2/search    — its own WP_Query; permission_callback returns true
+		//   - wp/v2/media     — attachments, so rest_{cpt}_query never applies
+		//   - wp-sitemap.xml  — public CPT is enumerated by default
+		// Anything added later that lists documents must be added here too; see
+		// the note on query_exclusions().
+		add_filter( 'rest_post_search_query', array( __CLASS__, 'filter_rest_search_query' ), 10, 2 );
+		add_filter( 'rest_attachment_query', array( __CLASS__, 'filter_rest_attachment_query' ), 10, 2 );
+		add_filter( 'wp_sitemaps_posts_query_args', array( __CLASS__, 'filter_sitemap_query' ), 10, 2 );
+
+		// The authoring UI for these rules ships in the separate premium build
+		// (FileDeck_Access_UI); this class always enforces whatever rules exist.
+	}
+
+	/**
+	 * Request cache for restricted_category_ids(). Reset via
+	 * reset_restriction_cache() when restriction meta changes mid-request
+	 * (term saves, importers, CLI) so enforcement never runs on stale data.
+	 *
+	 * @var int[]|null
+	 */
+	protected static $restricted_ids = null;
+
+	/**
+	 * Clear the restriction-id request cache. Writers of restriction term
+	 * meta (the premium build's access/clients UIs) call this after saving.
+	 */
+	public static function reset_restriction_cache() {
+		self::$restricted_ids = null;
+	}
+
+	/**
+	 * Category term IDs that carry a role, password or client-area restriction.
+	 *
+	 * @return int[]
+	 */
+	protected static function restricted_category_ids() {
+		if ( null !== self::$restricted_ids ) {
+			return self::$restricted_ids;
+		}
+		global $wpdb;
+		$rows = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT DISTINCT tm.term_id FROM {$wpdb->termmeta} tm
+				 INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = tm.term_id
+				 WHERE tt.taxonomy = %s AND tm.meta_key IN ( %s, %s, %s ) AND tm.meta_value <> ''",
+				FileDeck_Post_Type::TAX_CAT,
+				self::TERM_ROLES,
+				self::TERM_PASSWORD,
+				self::TERM_USER
+			)
+		);
+		self::$restricted_ids = array_map( 'intval', (array) $rows );
+		return self::$restricted_ids;
+	}
+
+	/**
+	 * Query args that exclude every restricted document. Fail-closed: on the
+	 * WordPress-core discovery surfaces (search/feed/REST) restricted documents
+	 * are hidden from non-managers entirely — the FileDeck library render is
+	 * where nuanced can_view() (padlock vs hidden) applies.
+	 *
+	 * @return array{meta_query?:array,tax_query?:array}
+	 */
+	public static function query_exclusions() {
+		$ex                 = array();
+		$ex['meta_query']   = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from core query surfaces.
+			array(
+				'key'     => '_filedeck_visibility',
+				'compare' => 'NOT EXISTS',
+			),
+		);
+		$restricted_terms = self::restricted_category_ids();
+		if ( $restricted_terms ) {
+			$ex['tax_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents.
+				array(
+					'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+					'field'    => 'term_id',
+					'terms'    => $restricted_terms,
+					'operator' => 'NOT IN',
+				),
+			);
+		}
+		return $ex;
+	}
+
+	/**
+	 * Query exclusions matching what THIS visitor cannot view — the SQL
+	 * counterpart of can_view(), for server-mode pagination with
+	 * hide_protected (page totals must be computable in the query, so rows
+	 * can't be dropped in PHP afterwards).
+	 *
+	 * Unlike query_exclusions() (fail-closed: hides every restricted doc from
+	 * core surfaces), this evaluates each restriction against the current
+	 * visitor: role-restricted categories they belong to and password
+	 * categories they've unlocked stay visible.
+	 *
+	 * One documented approximation: 'author'-visibility documents are excluded
+	 * for every non-manager, including their own author ("author's own" can't
+	 * be expressed inside a meta OR in one WP_Query). They remain reachable via
+	 * their single page and the palette.
+	 *
+	 * @return array{meta_query?:array,tax_query?:array}
+	 */
+	public static function visitor_query_exclusions() {
+		if ( current_user_can( 'manage_options' ) ) {
+			return array();
+		}
+
+		$ex = array();
+
+		// Per-document visibility. NOT IN (rather than NOT EXISTS alone) keeps
+		// docs whose meta exists but is empty visible.
+		$hidden           = is_user_logged_in() ? array( 'author' ) : array( 'logged_in', 'author' );
+		$ex['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required for server-mode pagination.
+			'relation' => 'OR',
+			array(
+				'key'     => '_filedeck_visibility',
+				'compare' => 'NOT EXISTS',
+			),
+			array(
+				'key'     => '_filedeck_visibility',
+				'value'   => $hidden,
+				'compare' => 'NOT IN',
+			),
+		);
+
+		// Category restrictions the visitor fails (wrong/no role, a locked
+		// password category, or a client area they're not assigned to).
+		$failing = array();
+		foreach ( self::restricted_category_ids() as $term_id ) {
+			$roles = get_term_meta( $term_id, self::TERM_ROLES, true );
+			if ( is_array( $roles ) && $roles ) {
+				$user = wp_get_current_user();
+				if ( ! $user->exists() || ! array_intersect( $roles, (array) $user->roles ) ) {
+					$failing[] = $term_id;
+					continue;
+				}
+			}
+			if ( ! self::user_assigned( $term_id ) ) {
+				$failing[] = $term_id;
+				continue;
+			}
+			if ( ! self::category_unlocked( $term_id ) ) {
+				$failing[] = $term_id;
+			}
+		}
+		if ( $failing ) {
+			$ex['tax_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required for server-mode pagination.
+				array(
+					'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+					'field'    => 'term_id',
+					'terms'    => $failing,
+					'operator' => 'NOT IN',
+				),
+			);
+		}
+
+		return $ex;
+	}
+
+	/**
+	 * Hide restricted documents from WordPress core search, feeds and archives.
+	 *
+	 * @param WP_Query $query Query.
+	 */
+	public static function filter_core_query( $query ) {
+		if ( is_admin() || ! $query->is_main_query() || current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		if ( ! ( $query->is_search() || $query->is_feed() || $query->is_post_type_archive( FileDeck_Post_Type::POST_TYPE ) || $query->is_tax( array( FileDeck_Post_Type::TAX_CAT, FileDeck_Post_Type::TAX_TAG ) ) ) ) {
+			return;
+		}
+		// A specific post-type query that doesn't include our CPT is irrelevant.
+		$pt = $query->get( 'post_type' );
+		if ( $pt && ! in_array( FileDeck_Post_Type::POST_TYPE, (array) $pt, true ) ) {
+			return;
+		}
+		$ex = self::query_exclusions();
+		$query->set( 'meta_query', array_merge( (array) $query->get( 'meta_query' ), $ex['meta_query'] ) );
+		if ( isset( $ex['tax_query'] ) ) {
+			$query->set( 'tax_query', array_merge( (array) $query->get( 'tax_query' ), $ex['tax_query'] ) );
+		}
+	}
+
+	/**
+	 * Hide restricted documents from the core wp/v2 REST list endpoint.
+	 *
+	 * @param array           $args    WP_Query args.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function filter_rest_query( $args, $request ) {
+		unset( $request );
+		if ( current_user_can( 'manage_options' ) ) {
+			return $args;
+		}
+		$ex                 = self::query_exclusions();
+		$args['meta_query'] = array_merge( isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from the REST list.
+		if ( isset( $ex['tax_query'] ) ) {
+			$args['tax_query'] = array_merge( isset( $args['tax_query'] ) ? (array) $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents from the REST list.
+		}
+		return $args;
+	}
+
+	/**
+	 * Exclude restricted documents from WP core's /wp/v2/search.
+	 *
+	 * The core search controller has permission_callback => __return_true and
+	 * builds its OWN WP_Query, so neither filter_core_query() (main query only)
+	 * nor filter_rest_query() (rest_{cpt}_query) ever sees it. Without this,
+	 * `/wp-json/wp/v2/search?subtype=filedeck_document&search=…` returns the id,
+	 * title and URL of documents the visitor cannot open. The file stays
+	 * protected, but in a document library the TITLE is frequently the sensitive
+	 * part ("Q3 Redundancy List").
+	 *
+	 * @param array           $args    WP_Query args built by the search handler.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function filter_rest_search_query( $args, $request ) {
+		if ( current_user_can( 'manage_options' ) ) {
+			return $args;
+		}
+		// Only meddle when our CPT is actually in scope, so a site's other
+		// searches are not burdened with our meta/tax joins.
+		$subtypes = $request instanceof WP_REST_Request ? (array) $request->get_param( 'subtype' ) : array();
+		$subtypes = array_filter( $subtypes );
+		if ( $subtypes
+			&& ! in_array( FileDeck_Post_Type::POST_TYPE, $subtypes, true )
+			&& ! in_array( 'any', $subtypes, true ) ) {
+			return $args;
+		}
+		return self::merge_exclusions( $args );
+	}
+
+	/**
+	 * Exclude vaulted attachments from /wp/v2/media.
+	 *
+	 * Attachments are a different post type, so rest_{cpt}_query never applies to
+	 * them. Core exposes published attachments unauthenticated, including
+	 * `source_url` — which for a protected document is its real vault path. The
+	 * file itself 403s (the vault deny rule holds), but the listing still leaked
+	 * the filename, the vault path and the attachment title.
+	 *
+	 * @param array           $args    WP_Query args.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function filter_rest_attachment_query( $args, $request ) {
+		unset( $request );
+		if ( current_user_can( 'manage_options' ) ) {
+			return $args;
+		}
+		$dir = self::vault_dir_name();
+		if ( ! $dir ) {
+			return $args;
+		}
+		$args['meta_query'] = array_merge( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude vaulted attachments from the media list.
+			isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(),
+			array(
+				array(
+					'key'     => '_wp_attached_file',
+					'value'   => $dir . '/',
+					'compare' => 'NOT LIKE',
+				),
+			)
+		);
+		return $args;
+	}
+
+	/**
+	 * Keep restricted documents out of wp-sitemap.xml.
+	 *
+	 * URLs only (no titles), and each one 404s via gate_single() — but publishing
+	 * the URL of a restricted document still discloses its existence and slug,
+	 * and invites indexing attempts.
+	 *
+	 * @param array  $args      WP_Query args.
+	 * @param string $post_type Post type being enumerated.
+	 * @return array
+	 */
+	public static function filter_sitemap_query( $args, $post_type ) {
+		if ( FileDeck_Post_Type::POST_TYPE !== $post_type ) {
+			return $args;
+		}
+		return self::merge_exclusions( $args );
+	}
+
+	/**
+	 * Merge query_exclusions() into a WP_Query args array.
+	 *
+	 * @param array $args Query args.
+	 * @return array
+	 */
+	protected static function merge_exclusions( $args ) {
+		$ex                 = self::query_exclusions();
+		$args['meta_query'] = array_merge( isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents.
+		if ( isset( $ex['tax_query'] ) ) {
+			$args['tax_query'] = array_merge( isset( $args['tax_query'] ) ? (array) $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents.
+		}
+		return $args;
+	}
+
+	/**
+	 * Name of the protected-vault directory, or '' when this build has no vault.
+	 *
+	 * The vault is a premium feature (FileDeck_Files is stripped from the free
+	 * build), so this is guarded rather than referenced directly — free core must
+	 * never hard-depend on a premium class.
+	 *
+	 * @return string
+	 */
+	protected static function vault_dir_name() {
+		return class_exists( 'FileDeck_Files' ) ? (string) FileDeck_Files::DIR : '';
+	}
+
+	/**
+	 * Whether an attachment currently lives in the protected vault.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool
+	 */
+	public static function is_vaulted_attachment( $attachment_id ) {
+		$dir = self::vault_dir_name();
+		if ( ! $dir || ! $attachment_id ) {
+			return false;
+		}
+		$rel = (string) get_post_meta( (int) $attachment_id, '_wp_attached_file', true );
+		return '' !== $rel && 0 === strpos( ltrim( $rel, '/' ), $dir . '/' );
+	}
+
+	/**
+	 * Block the core wp/v2 single-item REST read of a restricted document.
+	 * Uses rest_pre_dispatch (short-circuits before the controller) — returning
+	 * a WP_Error from rest_prepare is unreliable.
+	 *
+	 * @param mixed           $result  Pre-dispatch result (WP_Error short-circuits).
+	 * @param WP_REST_Server  $server  Server.
+	 * @param WP_REST_Request $request Request.
+	 * @return mixed
+	 */
+	public static function guard_rest( $result, $server, $request ) {
+		unset( $server );
+		if ( is_wp_error( $result ) || ! ( $request instanceof WP_REST_Request ) ) {
+			return $result;
+		}
+		if ( 'GET' !== $request->get_method() || current_user_can( 'manage_options' ) ) {
+			return $result;
+		}
+		$route = (string) $request->get_route();
+		if ( preg_match( '#^/wp/v2/' . preg_quote( FileDeck_Post_Type::POST_TYPE, '#' ) . '/(\d+)$#', $route, $m )
+			&& ! self::can_view( (int) $m[1] ) ) {
+			return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to view this document.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+		// Single-item media read: the list is filtered by filter_rest_attachment_query,
+		// but /wp/v2/media/<id> bypasses the list query entirely.
+		if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && self::is_vaulted_attachment( (int) $m[1] ) ) {
+			return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to view this file.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+		return $result;
+	}
+
+	/**
+	 * 404 the single-document page for a visitor who can't view it (the theme
+	 * would otherwise render its title and description).
+	 */
+	public static function gate_single() {
+		if ( ! is_singular( FileDeck_Post_Type::POST_TYPE ) ) {
+			return;
+		}
+		$id = get_queried_object_id();
+		if ( $id && ! self::can_view( $id ) ) {
+			global $wp_query;
+			$wp_query->set_404();
+			status_header( 404 );
+			nocache_headers();
+		}
+	}
+
+	/**
+	 * Handle category password unlock form submission (before headers sent).
+	 */
+	public static function handle_password_unlock() {
+		if ( empty( $_POST['filedeck_cat_unlock'] ) || empty( $_POST['filedeck_cat_unlock_nonce'] ) ) {
+			return;
+		}
+		if ( ! wp_verify_nonce( sanitize_key( $_POST['filedeck_cat_unlock_nonce'] ), 'filedeck_cat_unlock' ) ) {
+			return;
+		}
+
+		$term_id = absint( $_POST['filedeck_cat_unlock'] );
+
+		// Throttle guesses. The anonymous unlock nonce is harvestable, so without
+		// this an attacker could replay unlimited attempts. Two layers: a per-IP
+		// window stops a single source, and a per-category daily FAILURE cap bounds
+		// a distributed (IP-rotating) brute force against one category's password.
+		// Counting only failures means legitimate unlocks never trip it and one
+		// category can't be used to lock out another (no global DoS).
+		$fail_key  = 'filedeck_unlockfail_' . $term_id . '_' . gmdate( 'Ymd' );
+		$fail_cap  = (int) apply_filters( 'filedeck_cat_unlock_daily_fail_cap', 200 );
+		$throttled = ( class_exists( 'FileDeck_REST' ) && FileDeck_REST::rate_limited( 'cat_unlock', 5, 5 * MINUTE_IN_SECONDS ) )
+			|| ( (int) get_transient( $fail_key ) >= $fail_cap );
+		if ( $throttled ) {
+			wp_safe_redirect( add_query_arg( 'filedeck_unlock_throttled', '1', wp_get_referer() ? wp_get_referer() : home_url() ) );
+			exit;
+		}
+
+		$password = isset( $_POST['filedeck_cat_password'] ) ? (string) wp_unslash( $_POST['filedeck_cat_password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- password is compared verbatim; sanitizing would corrupt valid passwords.
+
+		if ( self::verify_password( $term_id, $password ) ) {
+			$stored = (string) get_term_meta( $term_id, self::TERM_PASSWORD, true );
+			setcookie(
+				self::COOKIE_PREFIX . $term_id,
+				self::cookie_hash( $term_id, $stored ),
+				time() + DAY_IN_SECONDS,
+				COOKIEPATH ? COOKIEPATH : '/',
+				COOKIE_DOMAIN,
+				is_ssl(),
+				true
+			);
+			wp_safe_redirect( add_query_arg( 'filedeck_unlocked', '1', wp_get_referer() ? wp_get_referer() : home_url() ) );
+			exit;
+		}
+
+		// Failed attempt — count it toward the per-category daily failure cap.
+		set_transient( $fail_key, (int) get_transient( $fail_key ) + 1, DAY_IN_SECONDS );
+	}
+
+	/**
+	 * Whether a stored term-password value is already a hash.
+	 *
+	 * @param string $stored Stored value.
+	 * @return bool
+	 */
+	protected static function is_hashed( $stored ) {
+		return is_string( $stored ) && strlen( $stored ) >= 20 && '$' === $stored[0];
+	}
+
+	/**
+	 * Verify a submitted password against a category's stored (hashed) one.
+	 *
+	 * Category passwords are stored hashed (wp_hash_password). A legacy
+	 * plaintext value is verified once and transparently upgraded to a hash.
+	 *
+	 * @param int    $term_id  Category term ID.
+	 * @param string $password Submitted password.
+	 * @return bool
+	 */
+	public static function verify_password( $term_id, $password ) {
+		$stored = (string) get_term_meta( $term_id, self::TERM_PASSWORD, true );
+		if ( '' === $stored || '' === (string) $password ) {
+			return false;
+		}
+		if ( self::is_hashed( $stored ) ) {
+			return (bool) wp_check_password( $password, $stored );
+		}
+		// Legacy plaintext — verify, then upgrade to a hash in place.
+		if ( hash_equals( $stored, (string) $password ) ) {
+			update_term_meta( $term_id, self::TERM_PASSWORD, wp_hash_password( $password ) );
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Cookie hash for an unlocked category.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $password Stored password.
+	 * @return string
+	 */
+	protected static function cookie_hash( $term_id, $password ) {
+		return hash_hmac( 'sha256', $term_id . '|' . $password, wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * Is a password-protected category unlocked for this visitor?
+	 *
+	 * @param int $term_id Term ID.
+	 * @return bool
+	 */
+	public static function category_unlocked( $term_id ) {
+		$stored = (string) get_term_meta( $term_id, self::TERM_PASSWORD, true );
+		if ( ! $stored ) {
+			return true;
+		}
+		$cookie = isset( $_COOKIE[ self::COOKIE_PREFIX . $term_id ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE_PREFIX . $term_id ] ) ) : '';
+		return $cookie && hash_equals( self::cookie_hash( $term_id, $stored ), $cookie );
+	}
+
+	/**
+	 * Can the current user view a document?
+	 *
+	 * @param int $post_id Document ID.
+	 * @return bool
+	 */
+	public static function can_view( $post_id ) {
+		// Access restrictions are enforced regardless of edition/licence — a
+		// lapsed licence must never silently expose restricted documents. Only
+		// the authoring UI (below/elsewhere) is gated on Pro.
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
+		}
+
+		// Per-document visibility.
+		$visibility = (string) get_post_meta( $post_id, '_filedeck_visibility', true );
+		if ( 'logged_in' === $visibility && ! is_user_logged_in() ) {
+			return false;
+		}
+		if ( 'author' === $visibility ) {
+			$post = get_post( $post_id );
+			// Require an actual logged-in match — never let an anonymous visitor
+			// (user id 0) through on a document whose author is 0 (imports,
+			// deleted authors).
+			if ( ! is_user_logged_in() || ! $post || 0 === (int) $post->post_author || get_current_user_id() !== (int) $post->post_author ) {
+				return false;
+			}
+		}
+
+		// Category restrictions (roles + password + client-area assignment).
+		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
+		if ( $terms && ! is_wp_error( $terms ) ) {
+			foreach ( $terms as $term ) {
+				$roles = get_term_meta( $term->term_id, self::TERM_ROLES, true );
+				if ( is_array( $roles ) && $roles ) {
+					$user = wp_get_current_user();
+					if ( ! $user->exists() || ! array_intersect( $roles, (array) $user->roles ) ) {
+						return false;
+					}
+				}
+				if ( ! self::user_assigned( $term->term_id ) ) {
+					return false;
+				}
+				if ( ! self::category_unlocked( $term->term_id ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Client-area terms the current visitor is NOT assigned to. Used by the
+	 * library renderer to drop those documents from every render path
+	 * entirely — client areas are private portals, and unlike role/password
+	 * restrictions their document titles must not appear even padlocked.
+	 *
+	 * @return int[]
+	 */
+	public static function failing_client_area_ids() {
+		if ( current_user_can( 'manage_options' ) ) {
+			return array();
+		}
+		$failing = array();
+		foreach ( self::restricted_category_ids() as $term_id ) {
+			if ( ! self::user_assigned( $term_id ) ) {
+				$failing[] = $term_id;
+			}
+		}
+		return $failing;
+	}
+
+	/**
+	 * Client-area check: when a category has assigned users, only they pass.
+	 * A category with no assignments is not a client area — everyone passes.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return bool
+	 */
+	public static function user_assigned( $term_id ) {
+		$assigned = array_map( 'intval', (array) get_term_meta( $term_id, self::TERM_USER, false ) );
+		if ( ! $assigned ) {
+			return true;
+		}
+		return is_user_logged_in() && in_array( get_current_user_id(), $assigned, true );
+	}
+
+	/**
+	 * Whether a document is restricted at all (for padlock display).
+	 *
+	 * @param int $post_id Document ID.
+	 * @return bool
+	 */
+	public static function is_restricted( $post_id ) {
+		if ( get_post_meta( $post_id, '_filedeck_visibility', true ) ) {
+			return true;
+		}
+		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
+		if ( $terms && ! is_wp_error( $terms ) ) {
+			foreach ( $terms as $term ) {
+				if ( get_term_meta( $term->term_id, self::TERM_ROLES, true )
+					|| get_term_meta( $term->term_id, self::TERM_PASSWORD, true )
+					|| get_term_meta( $term->term_id, self::TERM_USER, true ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Render the unlock form for a password-protected category.
+	 *
+	 * @param WP_Term $term Category term.
+	 * @return string
+	 */
+	public static function unlock_form( $term ) {
+		ob_start();
+		?>
+		<form method="post" class="fdk-unlock-form">
+			<p><?php echo esc_html( sprintf( /* translators: %s category name */ __( 'The category “%s” is password protected.', 'filedeck' ), $term->name ) ); ?></p>
+			<input type="password" name="filedeck_cat_password" placeholder="<?php esc_attr_e( 'Password', 'filedeck' ); ?>" required />
+			<input type="hidden" name="filedeck_cat_unlock" value="<?php echo esc_attr( (string) $term->term_id ); ?>" />
+			<?php wp_nonce_field( 'filedeck_cat_unlock', 'filedeck_cat_unlock_nonce' ); ?>
+			<button type="submit" class="fdk-dl-button"><?php esc_html_e( 'Unlock', 'filedeck' ); ?></button>
+		</form>
+		<?php
+		return (string) ob_get_clean();
+	}
+}
