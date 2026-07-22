@@ -4,7 +4,7 @@ Tags: document library, download manager, file manager, document management, dow
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.12.2
+Stable tag: 2.12.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Searchable, sortable document library: table, grid, or folder layouts with insta
 
 FileDeck is a WordPress document library plugin that turns file collections into fast, searchable libraries with table, grid and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — with instant search that filters as you type — and have a professional document library on your site in minutes.
 
-**See it in action:** explore the [live demo](https://www.getfiledeck.com/demo/) — a real library with 66 sample documents, no signup — or browse the [documentation](https://www.getfiledeck.com/docs/).
+**See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
 **A free version that's actually usable.** Every layout, every filter, and the Gutenberg block are free, and you can list as many documents as you like. Nothing essential is locked away just to force an upgrade.
 
@@ -154,6 +154,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 4. Settings screen
 
 == Changelog ==
+
+= 2.12.3 =
+* Added: quick "Documentation" and "Live demo" links on the WordPress Plugins screen.
+* Housekeeping: set the plugin author link.
 
 = 2.12.2 =
 * Improved (Pro): a superseded document's page now declares the current version as its canonical URL, so search and answer engines consolidate ranking signal onto the live document instead of splitting it across old versions. The old page itself stays visible with its "superseded by" notice.

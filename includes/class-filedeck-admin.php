@@ -46,6 +46,26 @@ class FileDeck_Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_admin_style' ) );
 		add_filter( 'admin_body_class', array( __CLASS__, 'admin_body_class' ) );
 		add_filter( 'admin_footer_text', array( __CLASS__, 'footer_text' ) );
+
+		// Documentation + live-demo links on the Plugins screen.
+		add_filter( 'plugin_row_meta', array( __CLASS__, 'row_meta' ), 10, 2 );
+	}
+
+	/**
+	 * Append Documentation and Live demo links to FileDeck's row on the
+	 * Plugins screen.
+	 *
+	 * @param string[] $links Existing row-meta links.
+	 * @param string   $file  Plugin file this row is for.
+	 * @return string[]
+	 */
+	public static function row_meta( $links, $file ) {
+		if ( plugin_basename( FILEDECK_FILE ) !== $file ) {
+			return $links;
+		}
+		$links[] = '<a href="https://www.getfiledeck.com/docs/" target="_blank" rel="noopener">' . esc_html__( 'Documentation', 'filedeck' ) . '</a>';
+		$links[] = '<a href="https://www.getfiledeck.com/demo/" target="_blank" rel="noopener">' . esc_html__( 'Live demo', 'filedeck' ) . '</a>';
+		return $links;
 	}
 
 	/**
