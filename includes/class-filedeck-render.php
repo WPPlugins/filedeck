@@ -55,6 +55,8 @@ class FileDeck_Render {
 		'enable_multi_download',
 		'lead_capture',
 		'search_on_click',
+		'dl_text',
+		'image_lightbox',
 	);
 
 	/**
@@ -137,6 +139,7 @@ class FileDeck_Render {
 			'loadmore' => ( 'loadmore' === $args['pagination_mode'] ),
 			'clickcat' => ! empty( $args['search_on_click'] ),
 			'server'   => $server,
+			'lightbox' => ! empty( $args['image_lightbox'] ) && in_array( 'image', $columns, true ),
 		);
 
 		ob_start();
@@ -162,12 +165,23 @@ class FileDeck_Render {
 		if ( $grid_columns && 'grid' === $layout ) {
 			$styles[] = '--fdk-grid-cols: ' . $grid_columns . ';';
 		}
+		// scroll-margin makes the pagination scrollIntoView land below a sticky
+		// theme header (the JS needs no offset arithmetic of its own).
+		$scroll_offset = isset( $args['scroll_offset'] ) ? absint( $args['scroll_offset'] ) : 0;
+		if ( $scroll_offset ) {
+			$styles[] = 'scroll-margin-top: ' . $scroll_offset . 'px;';
+		}
+
+		$classes = 'filedeck';
+		if ( isset( $args['wrap'] ) && ! wp_validate_boolean( $args['wrap'] ) ) {
+			$classes .= ' fdk-nowrap';
+		}
 
 		$empty_filtered = ! empty( $args['empty_filtered_message'] )
 			? $args['empty_filtered_message']
 			: ( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents match your search.', 'filedeck' ) );
 		?>
-		<div class="filedeck" id="<?php echo esc_attr( $uid ); ?>"
+		<div class="<?php echo esc_attr( $classes ); ?>" id="<?php echo esc_attr( $uid ); ?>"
 			data-per-page="<?php echo esc_attr( (string) $per_page ); ?>"
 			data-layout="<?php echo esc_attr( $layout ); ?>"
 			data-fdk-ga="<?php echo esc_attr( ( apply_filters( 'filedeck_supports_ga_events', false ) && ! empty( FileDeck_Settings::get()['ga_events'] ) ) ? '1' : '0' ); ?>"
@@ -296,7 +310,8 @@ class FileDeck_Render {
 				</div>
 			<?php endif; ?>
 
-			<?php if ( $features['preview'] ) : ?>
+			<?php // The free featured-image lightbox reuses the preview modal shell. ?>
+			<?php if ( $features['preview'] || $features['lightbox'] ) : ?>
 				<div class="fdk-modal fdk-preview-modal" hidden>
 					<div class="fdk-modal-box fdk-modal-wide">
 						<button type="button" class="fdk-modal-close" aria-label="<?php esc_attr_e( 'Close', 'filedeck' ); ?>">&times;</button>
@@ -894,6 +909,11 @@ class FileDeck_Render {
 
 		$type = (string) get_post_meta( $post->ID, '_filedeck_file_type', true );
 
+		// Featured images are public media, so the full-size lightbox URL needs
+		// no access guard (file-derived thumbs already vanish for restricted
+		// docs in tile_image()).
+		$thumb_id = (int) get_post_thumbnail_id( $post );
+
 		$row = array(
 			'id'          => $post->ID,
 			'post'        => $post,
@@ -909,6 +929,7 @@ class FileDeck_Render {
 			'modified_iso' => get_the_modified_date( 'Y-m-d', $post ),
 			'author'      => get_the_author_meta( 'display_name', (int) $post->post_author ),
 			'image'       => self::tile_image( $post, $file_id, $type ),
+			'image_zoom'  => $thumb_id ? (string) wp_get_attachment_image_url( $thumb_id, 'full' ) : '',
 			'cats'        => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'name' ) : array(),
 			'cat_slugs'   => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'slug' ) : array(),
 			'cat_ids'     => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'term_id' ) : array(),
@@ -1618,6 +1639,16 @@ class FileDeck_Render {
 				echo esc_html( (string) $d['id'] );
 				break;
 			case 'image':
+				if ( ! empty( $args['image_lightbox'] ) && ! empty( $d['image_zoom'] ) && $d['image'] ) {
+					// No-JS fallback: the anchor opens the full-size image itself.
+					printf(
+						'<a class="fdk-img-zoom" href="%s" aria-label="%s">%s</a>',
+						esc_url( $d['image_zoom'] ),
+						esc_attr( sprintf( /* translators: %s: document title */ __( 'View image: %s', 'filedeck' ), $d['title'] ) ),
+						wp_kses_post( $d['image'] )
+					);
+					break;
+				}
 				echo wp_kses_post( $d['image'] );
 				break;
 			case 'title':
@@ -1764,7 +1795,8 @@ class FileDeck_Render {
 		$new_tab = ! empty( $args['new_tab'] ) || $inline;
 		$target  = $new_tab ? ' target="_blank" rel="noopener"' : '';
 		$style   = isset( $args['link_style'] ) ? $args['link_style'] : 'button';
-		$label   = $inline ? __( 'View', 'filedeck' ) : __( 'Download', 'filedeck' );
+		$dl_text = isset( $args['dl_text'] ) ? trim( (string) $args['dl_text'] ) : '';
+		$label   = $inline ? __( 'View', 'filedeck' ) : ( '' !== $dl_text ? $dl_text : __( 'Download', 'filedeck' ) );
 		/**
 		 * Filter the download-link icon markup (used by the "icon only" and
 		 * "button with icon" link styles). Pro swaps the generic download glyph

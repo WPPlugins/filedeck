@@ -170,6 +170,8 @@ class FileDeck_Settings {
 			'columns'                => 'title,excerpt,categories,date,size,type,link',
 			'per_page'               => 25,
 			'link_style'             => 'button',
+			'dl_text'                => '',
+			'image_lightbox'         => 1,
 			'sort_by'                => 'title',
 			'sort_order'             => 'asc',
 			'new_tab'                => 0,
@@ -491,6 +493,8 @@ class FileDeck_Settings {
 			? $input['pagination_mode']
 			: $defaults['pagination_mode'];
 
+		$clean['dl_text'] = isset( $input['dl_text'] ) ? sanitize_text_field( $input['dl_text'] ) : '';
+
 		$clean['accent_color']           = isset( $input['accent_color'] ) ? (string) sanitize_hex_color( $input['accent_color'] ) : '';
 		$clean['empty_message']          = isset( $input['empty_message'] ) ? sanitize_text_field( $input['empty_message'] ) : '';
 		$clean['empty_filtered_message'] = isset( $input['empty_filtered_message'] ) ? sanitize_text_field( $input['empty_filtered_message'] ) : '';
@@ -505,7 +509,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -825,6 +829,16 @@ class FileDeck_Settings {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="fdk-dl-text"><?php esc_html_e( 'Download link text', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-dl-text" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[dl_text]"
+								value="<?php echo esc_attr( $s['dl_text'] ); ?>"
+								placeholder="<?php esc_attr_e( 'Download', 'filedeck' ); ?>" />
+							<p class="description"><?php esc_html_e( 'Label on the download button/link. Leave blank for “Download”.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><label for="fdk-sort-by"><?php esc_html_e( 'Sort by', 'filedeck' ); ?></label></th>
 						<td>
 							<select id="fdk-sort-by" name="<?php echo esc_attr( self::OPTION ); ?>[sort_by]">
@@ -856,6 +870,7 @@ class FileDeck_Settings {
 								do_action( 'filedeck_settings_features_checkboxes', $s );
 								?>
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[search_on_click]" value="1" <?php checked( $s['search_on_click'], 1 ); ?> /> <?php esc_html_e( 'Clicking a category in the table filters by it', 'filedeck' ); ?></label><br />
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[image_lightbox]" value="1" <?php checked( $s['image_lightbox'], 1 ); ?> /> <?php esc_html_e( 'Open featured images in a lightbox when clicked', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[command_palette]" value="1" <?php checked( $s['command_palette'], 1 ); ?> /> <?php esc_html_e( 'Site-wide ⌘K / Ctrl-K quick search overlay', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[new_tab]" value="1" <?php checked( $s['new_tab'], 1 ); ?> /> <?php esc_html_e( 'Open downloads in a new tab', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_page_length]" value="1" <?php checked( $s['show_page_length'], 1 ); ?> /> <?php esc_html_e( 'Show a “documents per page” dropdown above libraries', 'filedeck' ); ?></label><br />

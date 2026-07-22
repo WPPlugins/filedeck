@@ -4,7 +4,7 @@ Tags: document library, download manager, file manager, document management, dow
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.12.3
+Stable tag: 2.13.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,10 +33,10 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Shareable filtered views** – search/filter state lives in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
 * **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL
 * **Custom fields & taxonomies** – add any post meta (cf:field) or taxonomy (tax:slug) as a column
-* **Document previews** – lightbox preview for PDFs and images
+* **Document previews** – lightbox preview for PDFs and images, and featured images open in a lightbox from the image column
 * **Single document pages** – a clean page with file details and a download button
 * **Standalone search & links** – `[filedeck_search]`, `[filedeck_login]`, and `[filedeck_download]` shortcodes
-* **Styling options** – accent color, link styles, custom empty message, page numbers or load-more
+* **Styling options** – accent color, link styles, custom download-button text, custom empty message, page numbers or load-more, single-row truncation
 * **Any file type** – PDF, Word, Excel, PowerPoint, images, audio, video, and more
 * **Lightweight** – no jQuery on the frontend; assets load only where a library appears
 * **Accessible** – keyboard-sortable columns, ARIA labels, screen-reader friendly
@@ -96,6 +96,10 @@ Use the **Document Library block** or the `[filedeck]` shortcode to place librar
 * `sort_by` – title, date, modified, menu_order
 * `sort_order` – asc or desc
 * `link_style` – button, button_icon, icon, text
+* `dl_text` – custom text for the download button/link (default "Download")
+* `image_lightbox` – set to 0 to stop featured images opening in a lightbox
+* `wrap` – set to 0 to keep every document on a single truncated row
+* `scroll_offset` – pixel offset for pagination jumps, for themes with a sticky header
 
 == Installation ==
 
@@ -154,6 +158,12 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 4. Settings screen
 
 == Changelog ==
+
+= 2.13.0 =
+* Added: featured images in the image column now open in a lightbox (free; turn off per library with `image_lightbox="0"`).
+* Added: customizable download button text — a new "Download link text" setting, or per library with `dl_text="..."`.
+* Added: `wrap="0"` shortcode option to keep each document on a single truncated row.
+* Added: `scroll_offset` shortcode option so pagination jumps land below sticky theme headers.
 
 = 2.12.3 =
 * Added: quick "Documentation" and "Live demo" links on the WordPress Plugins screen.

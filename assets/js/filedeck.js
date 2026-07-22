@@ -828,6 +828,25 @@
 				previewModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
 			} );
+
+			// ---- Featured-image lightbox (free) ----
+			// The anchor's href is the full-size image, so no-JS visitors still
+			// get the image; with JS we open it in the shared modal instead.
+			root.addEventListener( 'click', function ( e ) {
+				var zoom = e.target.closest ? e.target.closest( 'a.fdk-img-zoom' ) : null;
+				if ( ! zoom ) {
+					return;
+				}
+				e.preventDefault();
+				var body = previewModal.querySelector( '.fdk-preview-body' );
+				body.innerHTML = '';
+				var img = document.createElement( 'img' );
+				img.src = zoom.getAttribute( 'href' );
+				img.alt = '';
+				body.appendChild( img );
+				previewModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+			} );
 		}
 
 		// ---- Lead capture ----

@@ -57,6 +57,10 @@ class FileDeck_Shortcode {
 				'title_link'            => '',
 				'filename_link'         => '',
 				'empty_filtered_message' => '',
+				'dl_text'               => '',
+				'image_lightbox'        => '',
+				'wrap'                  => '',
+				'scroll_offset'         => '',
 			),
 			$atts,
 			'filedeck'

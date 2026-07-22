@@ -347,6 +347,21 @@ a.fdk-cat:hover {
 	background: #fff;
 }
 
+/* Featured-image lightbox link wrapping a tile thumb */
+.fdk-img-zoom {
+	display: inline-block;
+	line-height: 0;
+	cursor: zoom-in;
+}
+
+/* wrap="0": truncate every cell to a single line so each document is one row */
+.fdk-nowrap .fdk-table td {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 32ch;
+}
+
 .fdk-card-image {
 	margin: -1em -1em 0.25em;
 	aspect-ratio: 4 / 3;
