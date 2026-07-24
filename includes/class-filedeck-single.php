@@ -54,6 +54,9 @@ class FileDeck_Single {
 		if ( ! $post_id || ! FileDeck_Access::can_view( $post_id ) ) {
 			return null; // Never expose restricted documents in structured data.
 		}
+		if ( post_password_required( $post_id ) ) {
+			return null; // A password-protected document's title/excerpt is not public.
+		}
 
 		$type = (string) get_post_meta( $post_id, '_filedeck_file_type', true );
 		$size = (int) get_post_meta( $post_id, '_filedeck_file_size', true );
@@ -119,6 +122,15 @@ class FileDeck_Single {
 			return $content . '<p class="fdk-single-restricted"><span class="fdk-lock">&#128274;</span> ' . esc_html__( 'This document is restricted.', 'filedeck' ) . '</p>';
 		}
 
+		// Native WordPress post password. When it hasn't been entered the theme
+		// renders the password form as $content — do NOT append a download link
+		// below it: a protected doc's link is a SIGNED url, and FileDeck_REST::
+		// validate() skips the password check for signed links, so appending it
+		// here would hand out the file without the password ever being entered.
+		if ( post_password_required( $post_id ) ) {
+			return $content;
+		}
+
 		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );
 		$external_url = (string) get_post_meta( $post_id, '_filedeck_external_url', true );
 
@@ -173,6 +185,7 @@ class FileDeck_Single {
 				. '<input type="text" name="name" placeholder="' . esc_attr__( 'Name', 'filedeck' ) . '" required />'
 				. '<input type="email" name="email" placeholder="' . esc_attr__( 'Email', 'filedeck' ) . '" required />'
 				. '<button type="submit" class="fdk-dl-button">' . esc_html__( 'Download', 'filedeck' ) . '</button>'
+				. '<div class="fdk-lead-msg" aria-live="polite" hidden></div>'
 				. '</form></div></div>';
 		}
 		$html .= '</div>';

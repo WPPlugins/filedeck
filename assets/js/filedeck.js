@@ -375,9 +375,13 @@
 		}
 
 		var serverSeq = 0;
+		var loadingMore = false; // A "Load more" append is in flight.
 
 		function applyServer( append ) {
 			var seq = ++serverSeq;
+			if ( append ) {
+				loadingMore = true; // Block a second "Load more" until this settles.
+			}
 			var q = searchInput ? searchInput.value.trim() : '';
 			var params = [ 'ctx=' + encodeURIComponent( ctxToken ), 'page=' + state.page, 'per_page=' + perPage ];
 			if ( q ) {
@@ -426,6 +430,7 @@
 					return r.ok ? r.json() : null;
 				} )
 				.then( function ( data ) {
+					loadingMore = false;
 					if ( seq !== serverSeq ) {
 						return; // A newer request superseded this one; it owns the spinner.
 					}
@@ -436,6 +441,7 @@
 					renderServer( data, append );
 				} )
 				.catch( function () {
+					loadingMore = false;
 					if ( seq === serverSeq ) {
 						setSearching( false );
 					}
@@ -586,6 +592,10 @@
 					more.textContent = 'Load more (' + ( matchTotal - shown ) + ')';
 					more.addEventListener( 'click', function () {
 						if ( serverMode ) {
+							if ( loadingMore ) {
+								return; // A page is already loading — a second click would skip a page.
+							}
+							more.disabled = true;
 							state.page += 1;
 							applyServer( true ); // Append the next page's rows.
 						} else {
@@ -871,10 +881,32 @@
 			} );
 
 			var form = leadModal.querySelector( '.fdk-lead-form' );
+			var leadMsg = leadModal.querySelector( '.fdk-lead-msg' );
+			var leadBusy = false;
+			function showLeadError( text ) {
+				if ( leadMsg ) {
+					leadMsg.textContent = text || ( window.filedeckL10n && filedeckL10n.leadError ) || 'Something went wrong. Please try again.';
+					leadMsg.hidden = false;
+				}
+			}
 			form.addEventListener( 'submit', function ( e ) {
 				e.preventDefault();
-				if ( ! pendingDoc && ! pendingZip ) {
-					return;
+				if ( leadBusy || ( ! pendingDoc && ! pendingZip ) ) {
+					return; // Ignore a double-submit while a request is in flight.
+				}
+				leadBusy = true;
+				if ( leadMsg ) {
+					leadMsg.hidden = true;
+				}
+				var submitBtn = form.querySelector( '[type="submit"]' );
+				if ( submitBtn ) {
+					submitBtn.disabled = true;
+				}
+				function doneBusy() {
+					leadBusy = false;
+					if ( submitBtn ) {
+						submitBtn.disabled = false;
+					}
 				}
 				var payload = {
 					// doc_id 0 = a bulk lead covering the whole zip selection.
@@ -888,21 +920,33 @@
 					body: JSON.stringify( payload )
 				} )
 					.then( function ( r ) {
-						return r.json();
+						return r.json().catch( function () { return null; } ).then( function ( data ) {
+							return { ok: r.ok, data: data };
+						} );
 					} )
-					.then( function ( data ) {
+					.then( function ( res ) {
+						var data = res.data;
+						// A non-2xx (rate limit, expiry) or a body with no token/url is
+						// a failure — surface it and keep the modal open, never silently
+						// close and swallow the visitor's click.
+						if ( ! res.ok || ! data || ( ! data.token && ! data.url ) ) {
+							showLeadError( data && data.message );
+							doneBusy();
+							return;
+						}
 						var wasZip = pendingZip;
 						pendingZip = false;
 						closeModals();
-						if ( wasZip && data && data.token ) {
+						if ( wasZip && data.token ) {
 							requestZip( data.token );
-						} else if ( data && data.url ) {
+						} else if ( data.url ) {
 							window.location.href = data.url;
 						}
+						doneBusy();
 					} )
 					.catch( function () {
-						pendingZip = false;
-						closeModals();
+						showLeadError();
+						doneBusy();
 					} );
 			} );
 		}
@@ -962,11 +1006,17 @@
 				} )
 				.then( function ( blob ) {
 					var a = document.createElement( 'a' );
-					a.href = URL.createObjectURL( blob );
+					var objUrl = URL.createObjectURL( blob );
+					a.href = objUrl;
 					a.download = 'documents.zip';
 					document.body.appendChild( a );
 					a.click();
 					a.remove();
+					// Release the blob — otherwise each multi-MB zip stays pinned in
+					// memory for the page's lifetime. Defer past the click.
+					window.setTimeout( function () {
+						URL.revokeObjectURL( objUrl );
+					}, 0 );
 					zb.disabled = false;
 				} )
 				.catch( function () {

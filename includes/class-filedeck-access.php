@@ -48,6 +48,18 @@ class FileDeck_Access {
 		add_filter( 'rest_attachment_query', array( __CLASS__, 'filter_rest_attachment_query' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_query_args', array( __CLASS__, 'filter_sitemap_query' ), 10, 2 );
 
+		// A restricted category's NAME is itself sensitive — client-area names
+		// especially (see FileDeck_Render's "must not appear even padlocked"
+		// note). Core enumerates term names through three more surfaces that
+		// never touch the document gate above:
+		//   - wp/v2/filedeck_category   — rest_{taxonomy}_query
+		//   - wp/v2/search?type=term    — rest_term_search_query
+		//   - wp-sitemap.xml (terms)    — wp_sitemaps_taxonomies_query_args
+		// Fail-closed: hide every restricted-category term from non-managers.
+		add_filter( 'rest_' . FileDeck_Post_Type::TAX_CAT . '_query', array( __CLASS__, 'filter_rest_term_query' ), 10, 2 );
+		add_filter( 'rest_term_search_query', array( __CLASS__, 'filter_rest_term_search_query' ), 10, 2 );
+		add_filter( 'wp_sitemaps_taxonomies_query_args', array( __CLASS__, 'filter_sitemap_term_query' ), 10, 2 );
+
 		// The authoring UI for these rules ships in the separate premium build
 		// (FileDeck_Access_UI); this class always enforces whatever rules exist.
 	}
@@ -217,9 +229,9 @@ class FileDeck_Access {
 			return;
 		}
 		$ex = self::query_exclusions();
-		$query->set( 'meta_query', array_merge( (array) $query->get( 'meta_query' ), $ex['meta_query'] ) );
+		$query->set( 'meta_query', self::and_merge( $query->get( 'meta_query' ), $ex['meta_query'] ) );
 		if ( isset( $ex['tax_query'] ) ) {
-			$query->set( 'tax_query', array_merge( (array) $query->get( 'tax_query' ), $ex['tax_query'] ) );
+			$query->set( 'tax_query', self::and_merge( $query->get( 'tax_query' ), $ex['tax_query'] ) );
 		}
 	}
 
@@ -236,9 +248,9 @@ class FileDeck_Access {
 			return $args;
 		}
 		$ex                 = self::query_exclusions();
-		$args['meta_query'] = array_merge( isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from the REST list.
+		$args['meta_query'] = self::and_merge( isset( $args['meta_query'] ) ? $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from the REST list.
 		if ( isset( $ex['tax_query'] ) ) {
-			$args['tax_query'] = array_merge( isset( $args['tax_query'] ) ? (array) $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents from the REST list.
+			$args['tax_query'] = self::and_merge( isset( $args['tax_query'] ) ? $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents from the REST list.
 		}
 		return $args;
 	}
@@ -328,6 +340,71 @@ class FileDeck_Access {
 	}
 
 	/**
+	 * Hide restricted-category terms from the wp/v2/filedeck_category list.
+	 *
+	 * @param array           $args    WP_Term_Query args.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function filter_rest_term_query( $args, $request ) {
+		unset( $request );
+		if ( current_user_can( 'manage_options' ) ) {
+			return $args;
+		}
+		return self::exclude_restricted_terms( $args );
+	}
+
+	/**
+	 * Hide restricted-category terms from wp/v2/search?type=term. The search
+	 * handler builds its own WP_Term_Query across taxonomies, so neither the
+	 * per-taxonomy filter above nor the document gate ever sees it.
+	 *
+	 * @param array           $args    WP_Term_Query args.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function filter_rest_term_search_query( $args, $request ) {
+		unset( $request );
+		if ( current_user_can( 'manage_options' ) ) {
+			return $args;
+		}
+		return self::exclude_restricted_terms( $args );
+	}
+
+	/**
+	 * Keep restricted-category terms out of the taxonomy sitemap. The sitemap
+	 * is served anonymously, so there is no visitor to evaluate against — every
+	 * restricted term is excluded unconditionally.
+	 *
+	 * @param array  $args     WP_Term_Query args.
+	 * @param string $taxonomy Taxonomy being enumerated.
+	 * @return array
+	 */
+	public static function filter_sitemap_term_query( $args, $taxonomy ) {
+		if ( FileDeck_Post_Type::TAX_CAT !== $taxonomy ) {
+			return $args;
+		}
+		return self::exclude_restricted_terms( $args );
+	}
+
+	/**
+	 * Add every restricted-category term id to a WP_Term_Query's `exclude`,
+	 * preserving any exclude the caller already set.
+	 *
+	 * @param array $args WP_Term_Query args.
+	 * @return array
+	 */
+	protected static function exclude_restricted_terms( $args ) {
+		$restricted = self::restricted_category_ids();
+		if ( ! $restricted ) {
+			return $args;
+		}
+		$existing        = isset( $args['exclude'] ) ? wp_parse_id_list( $args['exclude'] ) : array();
+		$args['exclude'] = array_values( array_unique( array_merge( $existing, $restricted ) ) );
+		return $args;
+	}
+
+	/**
 	 * Merge query_exclusions() into a WP_Query args array.
 	 *
 	 * @param array $args Query args.
@@ -335,11 +412,33 @@ class FileDeck_Access {
 	 */
 	protected static function merge_exclusions( $args ) {
 		$ex                 = self::query_exclusions();
-		$args['meta_query'] = array_merge( isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents.
+		$args['meta_query'] = self::and_merge( isset( $args['meta_query'] ) ? $args['meta_query'] : array(), $ex['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents.
 		if ( isset( $ex['tax_query'] ) ) {
-			$args['tax_query'] = array_merge( isset( $args['tax_query'] ) ? (array) $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents.
+			$args['tax_query'] = self::and_merge( isset( $args['tax_query'] ) ? $args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- required to exclude restricted-category documents.
 		}
 		return $args;
+	}
+
+	/**
+	 * AND our exclusion clauses onto an existing meta_query/tax_query without
+	 * letting the caller's own top-level `relation => OR` demote our clause to
+	 * just another OR branch. The existing clause set is nested as one AND
+	 * operand so its internal relation is preserved.
+	 *
+	 * @param mixed $existing Existing meta_query/tax_query (may be empty).
+	 * @param array $added    Our exclusion clauses (a list of clause arrays).
+	 * @return array
+	 */
+	protected static function and_merge( $existing, $added ) {
+		$existing = array_filter( (array) $existing );
+		if ( ! $existing ) {
+			return $added;
+		}
+		$out = array( 'relation' => 'AND', $existing );
+		foreach ( $added as $clause ) {
+			$out[] = $clause;
+		}
+		return $out;
 	}
 
 	/**
@@ -385,7 +484,10 @@ class FileDeck_Access {
 		if ( is_wp_error( $result ) || ! ( $request instanceof WP_REST_Request ) ) {
 			return $result;
 		}
-		if ( 'GET' !== $request->get_method() || current_user_can( 'manage_options' ) ) {
+		// Core falls back to the GET handler for HEAD, so HEAD must be gated too
+		// — otherwise HEAD returns 200 (status/headers only) where GET returns
+		// 403, an existence oracle for sweeping restricted-document IDs.
+		if ( ! in_array( $request->get_method(), array( 'GET', 'HEAD' ), true ) || current_user_can( 'manage_options' ) ) {
 			return $result;
 		}
 		$route = (string) $request->get_route();

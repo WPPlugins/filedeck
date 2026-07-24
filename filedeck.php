@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.13.0
+ * Version:           2.19.0
  * Requires at least: 6.1
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.13.0' );
+define( 'FILEDECK_VERSION', '2.19.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -90,7 +90,10 @@ function filedeck_uninstall_cleanup() {
 		$fdk_posts = get_posts(
 			array(
 				'post_type'      => array( 'filedeck_document', 'filedeck_lead' ),
-				'post_status'    => 'any',
+				// EVERY status including 'trash'/'auto-draft' — 'any' omits those,
+				// leaving trashed documents and leads (and their meta) behind on a
+				// "delete all data" uninstall.
+				'post_status'    => array_keys( get_post_stati() ),
 				'posts_per_page' => -1,
 				'fields'         => 'ids',
 			)
@@ -138,6 +141,11 @@ function filedeck_uninstall_cleanup() {
 		// Pro lifecycle options.
 		delete_option( 'filedeck_health_report' );
 		delete_option( 'filedeck_rewrite_v' );
+
+		// One-time migration/backfill flags — otherwise they linger after a
+		// "delete all data" uninstall + reinstall and suppress a needed re-run.
+		delete_option( 'filedeck_prefix_migrated' );
+		delete_option( 'filedeck_search_blobs_built' );
 	}
 
 	delete_option( 'filedeck_settings' );

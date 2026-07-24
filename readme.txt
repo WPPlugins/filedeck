@@ -4,7 +4,7 @@ Tags: document library, download manager, file manager, document management, dow
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.13.0
+Stable tag: 2.19.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive, with a scheduled one-way pull that imports new files automatically
 * **Multi-select zip** – let visitors select documents and download them as a single archive
 * **Front-end submission & editing** – let visitors upload documents (one or many at once) through a `[filedeck_submit]` form with moderation, see their own documents with `[filedeck_my_submissions]`, and edit them with `[filedeck_edit]`; optional Cloudflare Turnstile anti-spam, blocks for all three
+* **One-click migration** – already using Download Monitor, WordPress Download Manager, Document Library Lite/Pro or Shared Files? FileDeck reads that library straight from your own database and brings it across — documents, nested categories, tags, files and (where the source records them) download counts and access rules. No export, no column mapping, runs in the background, safe to re-run
 * **Bulk add & CSV import** – create documents from Media Library files in bulk, or import a whole library from CSV
 * **Custom fields & filtering** – define your own document fields (department, policy number, date, owner…), show them as sortable columns, and let visitors filter by them with faceted counts and date/number ranges; CSV and ACF friendly
 * **Version history** – replaced files are archived automatically and can be restored
@@ -158,6 +159,27 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 4. Settings screen
 
 == Changelog ==
+
+= 2.19.0 =
+* Improved (Pro): migrating a library now copes with the awkward cases — files a source plugin kept in its own protected folder are copied into the Media Library instead of linked to a dead URL, "CSV UTF-8" exports from Excel import cleanly, re-running an import no longer resurrects trashed documents, and cancelling an import actually stops it.
+* Improved (AI): after switching embedding provider or dimensions, "Rebuild all" now re-embeds the whole library, and semantic search ignores stale vectors while the rebuild runs.
+* Fixed: "Load more" clicked twice quickly no longer skips a page; the embed-block document picker works on plain permalinks; "Ask this library" recovers instead of hanging on a slow provider; analytics date ranges respect the site timezone.
+* Housekeeping: security and reliability hardening across the plugin.
+
+= 2.18.0 =
+* Added (Pro): one-click import from Shared Files — files, categories, tags, download counters and password-protected items, straight from your own database with no export step.
+
+= 2.17.0 =
+* Added (Pro): one-click import from Document Library Lite/Pro — documents, categories (with nesting), tags and files.
+
+= 2.16.0 =
+* Added (Pro): one-click import from WordPress Download Manager — packages, categories, tags, files, download counts and restricted-package visibility.
+
+= 2.15.0 =
+* Added (Pro): one-click import from Download Monitor — reads your existing library in place and brings across documents, nested categories, tags, files, download counts and members-only visibility. No CSV export, runs in the background, safe to re-run.
+
+= 2.14.0 =
+* Added (Pro): inline document embed — show a document as an always-visible viewer inside page content, via the `[filedeck_embed]` shortcode, a block, or a new Elementor "Document Embed" widget.
 
 = 2.13.0 =
 * Added: featured images in the image column now open in a lightbox (free; turn off per library with `image_lightbox="0"`).

@@ -177,7 +177,7 @@ class FileDeck_Shortcode {
 		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
 			return '';
 		}
-		if ( ! FileDeck_Access::can_view( $post_id ) ) {
+		if ( ! FileDeck_Access::can_view( $post_id ) || post_password_required( $post ) ) {
 			return '<span class="fdk-lock" title="' . esc_attr__( 'Restricted', 'filedeck' ) . '">&#128274;</span>';
 		}
 

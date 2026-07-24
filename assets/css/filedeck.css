@@ -1147,3 +1147,29 @@ body.fdk-modal-open {
 .fdk-clients-upload { margin-top: 1em; }
 .fdk-clients-upload > summary { cursor: pointer; font-weight: 600; color: var(--fdk-accent); }
 .fdk-clients-upload[open] > summary { margin-bottom: .75em; }
+
+/* --- Inline document embed ([filedeck_embed] / filedeck/embed / Elementor) -- */
+.fdk-embed { margin: 0 0 1.5em; padding: 0; border: 0; }
+.fdk-embed-frame {
+	position: relative;
+	width: 100%;
+	overflow: hidden;
+	border: 1px solid var(--fdk-border);
+	border-radius: 6px;
+	background: #f8fafc;
+}
+.fdk-embed-media {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+.fdk-embed-image .fdk-embed-frame { display: flex; align-items: center; justify-content: center; }
+.fdk-embed-image .fdk-embed-media { width: auto; max-width: 100%; height: 100%; object-fit: contain; }
+.fdk-embed-audio .fdk-embed-frame { height: auto !important; padding: .75em; background: transparent; }
+.fdk-embed-audio .fdk-embed-media { height: auto; }
+.fdk-embed-video .fdk-embed-media { object-fit: contain; background: #000; }
+.fdk-embed-caption { margin: .5em 0 0; font-size: .9em; color: var(--fdk-muted); text-align: center; }
+.fdk-embed-locked,
+.fdk-embed-fallback { padding: 1em; border: 1px dashed var(--fdk-border); border-radius: 6px; }
+.fdk-embed-locked .fdk-lock { color: var(--fdk-muted); }

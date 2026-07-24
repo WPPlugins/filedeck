@@ -468,7 +468,7 @@ class FileDeck_Settings {
 				$columns,
 				function ( $col ) use ( $allowed ) {
 					return in_array( $col, $allowed, true )
-						|| preg_match( '/^cf:[a-zA-Z0-9_\-]+$/', $col )
+						|| preg_match( '/^cf:[a-zA-Z0-9][a-zA-Z0-9_\-]*$/', $col ) // first char alnum → no leading-underscore private meta keys (e.g. cf:_filedeck_external_url)
 						|| preg_match( '/^tax:[a-zA-Z0-9_\-]+$/', $col );
 				}
 			)

@@ -305,6 +305,7 @@ class FileDeck_Render {
 							<input type="text" name="name" placeholder="<?php esc_attr_e( 'Name', 'filedeck' ); ?>" required />
 							<input type="email" name="email" placeholder="<?php esc_attr_e( 'Email', 'filedeck' ); ?>" required />
 							<button type="submit" class="fdk-dl-button"><?php esc_html_e( 'Download', 'filedeck' ); ?></button>
+							<div class="fdk-lead-msg" aria-live="polite" hidden></div>
 						</form>
 					</div>
 				</div>
@@ -909,9 +910,12 @@ class FileDeck_Render {
 
 		$type = (string) get_post_meta( $post->ID, '_filedeck_file_type', true );
 
-		// Featured images are public media, so the full-size lightbox URL needs
-		// no access guard (file-derived thumbs already vanish for restricted
-		// docs in tile_image()).
+		// The tile image and full-size lightbox URL are blanked for non-viewers.
+		// A featured image is NOT necessarily innocuous: the Pro thumbnail module
+		// auto-generates the document's first page and sets it AS the featured
+		// image, so a doc that was thumbnailed while public and later restricted
+		// would otherwise keep exposing its real first page in the grid, hover
+		// card and lightbox. Gate on $can_view like every other body field.
 		$thumb_id = (int) get_post_thumbnail_id( $post );
 
 		$row = array(
@@ -928,8 +932,8 @@ class FileDeck_Render {
 			'modified'    => get_the_modified_date( '', $post ),
 			'modified_iso' => get_the_modified_date( 'Y-m-d', $post ),
 			'author'      => get_the_author_meta( 'display_name', (int) $post->post_author ),
-			'image'       => self::tile_image( $post, $file_id, $type ),
-			'image_zoom'  => $thumb_id ? (string) wp_get_attachment_image_url( $thumb_id, 'full' ) : '',
+			'image'       => $can_view ? self::tile_image( $post, $file_id, $type ) : '',
+			'image_zoom'  => ( $can_view && $thumb_id ) ? (string) wp_get_attachment_image_url( $thumb_id, 'full' ) : '',
 			'cats'        => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'name' ) : array(),
 			'cat_slugs'   => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'slug' ) : array(),
 			'cat_ids'     => ( $cats && ! is_wp_error( $cats ) ) ? wp_list_pluck( $cats, 'term_id' ) : array(),
@@ -1225,6 +1229,14 @@ class FileDeck_Render {
 		$term_args = array(
 			'taxonomy'   => $taxonomy,
 			'hide_empty' => true,
+			// Never list a client-area category the visitor can't access: inline
+			// mode strips those documents from the query so the term never
+			// surfaces, but server mode builds the dropdown straight from
+			// get_terms — without this exclusion the client-area NAME (private,
+			// see FileDeck_Access) would leak to anonymous visitors the moment a
+			// library crosses the server-mode threshold. (A no-op for the tag
+			// taxonomy, whose ids never match these category ids.)
+			'exclude'    => class_exists( 'FileDeck_Access' ) ? FileDeck_Access::failing_client_area_ids() : array(),
 		);
 
 		if ( '' !== trim( $pinned ) ) {
@@ -1746,9 +1758,35 @@ class FileDeck_Render {
 	 * @param array $d Doc row.
 	 */
 	protected static function render_preview_btn( $d ) {
-		$src  = $d['file_url'] ? $d['file_url'] : $d['external'];
+		$source = self::preview_source( $d );
+		$src    = $source['src'];
+		$kind   = $source['kind'];
+
+		// Inline SVG eye, not the eye emoji — emoji glyphs render differently on
+		// every platform and cheapen the row.
+		printf(
+			'<button type="button" class="fdk-preview-btn" data-src="%s" data-kind="%s" aria-label="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>%s</button>',
+			esc_url( $src ),
+			esc_attr( $kind ),
+			esc_attr( sprintf( /* translators: %s document title */ __( 'Preview %s', 'filedeck' ), $d['title'] ) ),
+			esc_html__( 'Preview', 'filedeck' )
+		);
+	}
+
+	/**
+	 * Resolve the (kind, src) pair used to render a document preview — both the
+	 * lightbox button and the inline embed go through here, so a document
+	 * previews identically however it is shown, with the same access-guarded
+	 * URL (doc_data already routes restricted files through the signed/streamed
+	 * path via the filedeck_doc_row filter).
+	 *
+	 * @param array $d Doc row (from doc_data()).
+	 * @return array{kind:string,src:string} 'kind' is image|audio|video|iframe.
+	 */
+	public static function preview_source( $d ) {
+		$src  = ! empty( $d['file_url'] ) ? $d['file_url'] : ( isset( $d['external'] ) ? $d['external'] : '' );
 		$kind = 'iframe';
-		$type = strtolower( $d['type'] );
+		$type = strtolower( isset( $d['type'] ) ? (string) $d['type'] : '' );
 
 		if ( in_array( $type, array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg' ), true ) ) {
 			$kind = 'image';
@@ -1762,15 +1800,120 @@ class FileDeck_Render {
 			$src  = 'https://view.officeapps.live.com/op/embed.aspx?src=' . rawurlencode( $src );
 		}
 
-		// Inline SVG eye, not the eye emoji — emoji glyphs render differently on
-		// every platform and cheapen the row.
-		printf(
-			'<button type="button" class="fdk-preview-btn" data-src="%s" data-kind="%s" aria-label="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>%s</button>',
-			esc_url( $src ),
-			esc_attr( $kind ),
-			esc_attr( sprintf( /* translators: %s document title */ __( 'Preview %s', 'filedeck' ), $d['title'] ) ),
-			esc_html__( 'Preview', 'filedeck' )
+		return array(
+			'kind' => $kind,
+			'src'  => $src,
 		);
+	}
+
+	/**
+	 * Render a single document embedded inline in the page (persistent viewer,
+	 * as opposed to the click-to-open lightbox). Used by the Pro [filedeck_embed]
+	 * shortcode / filedeck/embed block / Elementor widget — this method lives in
+	 * free core only so the embed shares doc_data()'s access + signed-URL path;
+	 * nothing in the free build calls it (the callers ship in includes/pro/).
+	 *
+	 * Access is enforced exactly as elsewhere: a document the visitor cannot view
+	 * shows the padlock; a viewable-but-not-previewable type (e.g. a zip) falls
+	 * back to the normal download link so the visitor is never shown a broken
+	 * viewer.
+	 *
+	 * @param int   $post_id Document ID.
+	 * @param array $atts    Display atts: height (px, default 600), title (bool,
+	 *                       show caption), link_style (fallback download style).
+	 * @return string
+	 */
+	public static function render_embed( $post_id, $atts = array() ) {
+		$post_id = (int) $post_id;
+		$post    = $post_id ? get_post( $post_id ) : null;
+
+		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
+			return '';
+		}
+
+		$can_view = ! post_password_required( $post )
+			&& ( ! class_exists( 'FileDeck_Access' ) || FileDeck_Access::can_view( $post_id ) );
+
+		$d = self::doc_data( $post, $can_view );
+
+		$atts       = is_array( $atts ) ? $atts : array();
+		$height     = isset( $atts['height'] ) ? (int) $atts['height'] : 0;
+		$height     = ( $height >= 120 && $height <= 4000 ) ? $height : 600;
+		$show_title = ! empty( $atts['title'] );
+
+		// Load the frontend CSS/JS (the footer fallback picks this up); the embed
+		// needs the shared stylesheet even though it does not use the library JS.
+		self::$needs_assets = true;
+
+		// Not viewable → padlock, same treatment as every other surface.
+		if ( ! $can_view ) {
+			return sprintf(
+				'<div class="fdk fdk-embed fdk-embed-locked"><span class="fdk-lock" title="%s">&#128274; %s</span></div>',
+				esc_attr__( 'Restricted', 'filedeck' ),
+				esc_html__( 'You do not have permission to view this document.', 'filedeck' )
+			);
+		}
+
+		// Viewable but not a previewable type → offer the download instead of a
+		// broken viewer.
+		if ( empty( $d['previewable'] ) ) {
+			ob_start();
+			echo '<div class="fdk fdk-embed fdk-embed-fallback">';
+			self::render_link( $d, array( 'link_style' => isset( $atts['link_style'] ) ? $atts['link_style'] : 'button' ) );
+			echo '</div>';
+			return (string) ob_get_clean();
+		}
+
+		$source = self::preview_source( $d );
+		$src    = $source['src'];
+		$kind   = $source['kind'];
+		if ( '' === $src ) {
+			return '';
+		}
+
+		$title  = $d['title'];
+		$style  = 'height:' . $height . 'px;';
+
+		ob_start();
+		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '">';
+		echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
+
+		switch ( $kind ) {
+			case 'image':
+				printf(
+					'<img class="fdk-embed-media" src="%s" alt="%s" loading="lazy" />',
+					esc_url( $src ),
+					esc_attr( $title )
+				);
+				break;
+			case 'audio':
+				printf(
+					'<audio class="fdk-embed-media" controls preload="metadata" src="%s"></audio>',
+					esc_url( $src )
+				);
+				break;
+			case 'video':
+				printf(
+					'<video class="fdk-embed-media" controls preload="metadata" src="%s"></video>',
+					esc_url( $src )
+				);
+				break;
+			default:
+				printf(
+					'<iframe class="fdk-embed-media" src="%s" title="%s" loading="lazy" referrerpolicy="no-referrer"></iframe>',
+					esc_url( $src ),
+					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
+				);
+				break;
+		}
+
+		echo '</div>';
+		if ( $show_title ) {
+			printf( '<figcaption class="fdk-embed-caption">%s</figcaption>', esc_html( $title ) );
+		}
+		echo '</figure>';
+
+		return (string) ob_get_clean();
 	}
 
 	/**

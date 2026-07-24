@@ -45,14 +45,16 @@
 		overlay.className = 'fdk-pal-overlay';
 		overlay.innerHTML =
 			'<div class="fdk-pal" role="dialog" aria-modal="true" aria-label="Search documents">' +
-			'<input type="text" autocomplete="off" spellcheck="false" placeholder="' +
-			( cfg.placeholder || 'Search documents…' ) +
-			'" aria-label="Search documents" />' +
+			'<input type="text" autocomplete="off" spellcheck="false" aria-label="Search documents" />' +
 			'<ul class="fdk-pal-list" role="listbox"></ul>' +
 			'<div class="fdk-pal-status"></div>' +
 			'</div>';
 		document.body.appendChild( overlay );
 		input = overlay.querySelector( 'input' );
+		// Set via the DOM property, not interpolated into the innerHTML above, so
+		// a hostile translation of the placeholder can't break out of the
+		// attribute and inject markup.
+		input.placeholder = cfg.placeholder || 'Search documents…';
 		list = overlay.querySelector( '.fdk-pal-list' );
 		status = overlay.querySelector( '.fdk-pal-status' );
 

@@ -37,6 +37,15 @@ class FileDeck_Assets {
 			FILEDECK_VERSION,
 			true
 		);
+		wp_localize_script(
+			'filedeck',
+			'filedeckL10n',
+			array(
+				// Fallback shown only when the server returned no message (network
+				// failure); a rate-limit/expiry error carries its own localized text.
+				'leadError' => __( 'Something went wrong. Please try again.', 'filedeck' ),
+			)
+		);
 
 		// Command palette (⌘K): a tiny site-wide overlay, enqueued on every
 		// front-end page (not just library pages) so it works as a global jump.
@@ -69,7 +78,12 @@ class FileDeck_Assets {
 		if ( is_singular() ) {
 			$post = get_post();
 			if ( is_singular( FileDeck_Post_Type::POST_TYPE )
-				|| ( $post && ( has_shortcode( (string) $post->post_content, 'filedeck' ) || has_block( 'filedeck/library', $post ) ) ) ) {
+				|| ( $post && (
+					has_shortcode( (string) $post->post_content, 'filedeck' )
+					|| has_shortcode( (string) $post->post_content, 'filedeck_embed' )
+					|| has_block( 'filedeck/library', $post )
+					|| has_block( 'filedeck/embed', $post )
+				) ) ) {
 				wp_enqueue_style( 'filedeck' );
 				wp_enqueue_script( 'filedeck' );
 			}
