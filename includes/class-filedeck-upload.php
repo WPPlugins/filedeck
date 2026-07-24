@@ -203,7 +203,7 @@ class FileDeck_Upload {
 		return new WP_REST_Response(
 			array(
 				'id'       => (int) $doc,
-				'title'    => get_the_title( $doc ),
+				'title'    => wp_specialchars_decode( get_the_title( $doc ), ENT_QUOTES ),
 				'filename' => $orig,
 				'edit_url' => get_edit_post_link( $doc, 'raw' ),
 			),

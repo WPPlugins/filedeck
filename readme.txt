@@ -1,22 +1,28 @@
 === FileDeck – Document Library & Download Manager ===
 Contributors: josephlines
-Tags: document library, download manager, file manager, document management, downloads
+Tags: document library, download manager, pdf library, document search, client portal
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.19.0
+Stable tag: 2.19.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Searchable, sortable document library: table, grid, or folder layouts with instant search, filters, download tracking, and a Gutenberg block.
+A searchable document library and download manager plugin: display a PDF library or any files in table, grid or folder layouts with instant search.
 
 == Description ==
 
-FileDeck is a WordPress document library plugin that turns file collections into fast, searchable libraries with table, grid and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — with instant search that filters as you type — and have a professional document library on your site in minutes.
+FileDeck is a WordPress document library plugin that turns file collections into a fast, searchable document library with table, grid and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
 
 **See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
 **A free version that's actually usable.** Every layout, every filter, and the Gutenberg block are free, and you can list as many documents as you like. Nothing essential is locked away just to force an upgrade.
+
+= What you won't find elsewhere =
+
+* **Full-text document search** – Pro searches *inside* your PDFs, Office and text files (with optional OCR for scanned documents) — on your own server, so documents never leave your site
+* **One-click migration** – switching from Download Monitor, WordPress Download Manager, Document Library Lite/Pro or Shared Files? FileDeck imports your whole library straight from your own database — no export files, no column mapping
+* **Client areas** – give each client a private document portal with uploads and email notifications
 
 = Free features =
 
@@ -41,42 +47,27 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Lightweight** – no jQuery on the frontend; assets load only where a library appears
 * **Accessible** – keyboard-sortable columns, ARIA labels, screen-reader friendly
 
+= Switching from another plugin? =
+
+If you're looking for a Download Monitor alternative, a WordPress Download Manager alternative, or a Document Library Pro alternative, FileDeck Pro imports your existing library in one click — documents, nested categories, tags, files, and (where the source records them) download counts and access rules — read straight from your own database. Shared Files libraries import the same way. No export files, no column mapping, safe to re-run, and [we'll help you move free](https://www.getfiledeck.com/switch/) if you'd like a hand.
+
 = FileDeck Pro =
 
 Upgrade for the features organizations need — from $59/year, and your renewal never increases:
 
-* **Full-text search** – search inside your PDFs, Office documents and text files, not just their titles; extraction runs on your own server, so documents never leave your site
-* **Scanned-document OCR (optional)** – make scanned/image-only PDFs searchable too, via the opt-in FileDeck OCR service; off by default, and files are processed and immediately discarded
-* **Access control & protected files** – restrict categories by role or password and set per-document visibility; restricted files are moved to a deny-all directory and served via signed, 15-minute-expiring download links, so direct file URLs stop working (automatic on Apache; nginx needs one rule)
-* **Client areas** – assign users to a category and it becomes their private portal: a `[filedeck_my_documents]` page shows each client only their spaces, uploads land in your moderation queue, and assigned users are emailed when you publish new documents for them
-* **Office & media previews** – preview Word, Excel and PowerPoint (via the Office viewer) plus audio and video, on top of the free PDF/image preview
-* **Automatic PDF thumbnails** – grid and image views show a real first-page preview of each PDF, rendered on your own server
-* **File-type & folder icons** – download buttons show a file-type icon (PDF, Word, Excel, PowerPoint, archive, image), and each category can display its own folder icon in the folder layout, from a built-in set (no uploads)
-* **Download notifications** – an email and/or JSON webhook for every download (single or zipped) — watch a sensitive document, or pipe download events into Slack, Zapier or Make
-* **Download quotas** – daily download limits per user role, and for logged-out visitors by IP; each file in a zip counts, and signed share links stay exempt
-* **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive, with a scheduled one-way pull that imports new files automatically
-* **Multi-select zip** – let visitors select documents and download them as a single archive
-* **Front-end submission & editing** – let visitors upload documents (one or many at once) through a `[filedeck_submit]` form with moderation, see their own documents with `[filedeck_my_submissions]`, and edit them with `[filedeck_edit]`; optional Cloudflare Turnstile anti-spam, blocks for all three
-* **One-click migration** – already using Download Monitor, WordPress Download Manager, Document Library Lite/Pro or Shared Files? FileDeck reads that library straight from your own database and brings it across — documents, nested categories, tags, files and (where the source records them) download counts and access rules. No export, no column mapping, runs in the background, safe to re-run
-* **Bulk add & CSV import** – create documents from Media Library files in bulk, or import a whole library from CSV
-* **Custom fields & filtering** – define your own document fields (department, policy number, date, owner…), show them as sortable columns, and let visitors filter by them with faceted counts and date/number ranges; CSV and ACF friendly
-* **Version history** – replaced files are archived automatically and can be restored
-* **Supersede & evergreen links** – mark a document replaced by a newer one; a `/d/{slug}` link (and its QR code) always resolves to the current version
-* **Review cycles** – put documents or categories on a review schedule; documents due for review are flagged, with a reminder digest
-* **Approval gate** – an optional submit-for-review, approve-and-publish workflow on the document editor
-* **Change subscriptions** – visitors subscribe (double opt-in) to a category or the whole library and get an email digest of new and updated documents
-* **Library health monitor** – a weekly scan for missing files, dead external links and never-downloaded orphans, with an email digest
-* **File integrity & SEO schema** – a SHA-256 checksum per file, shown on the document page, plus DigitalDocument structured data for search engines
-* **GDPR toolkit** – activity-log retention, optional IP anonymisation, and one-click export/erase through WordPress' own privacy tools
-* **Public changelog** – a `[filedeck_changelog]` shortcode publishing what changed in your library
-* **Auto-expiry** – documents drop out of libraries after their expiry date
-* **Lead capture** – require a name and email before download, with CSV export and an optional webhook (Zapier/CRM/your endpoint)
-* **Activity log & audit trail** – record views, searches and downloads (who / when / what), with per-document access history, a content-gap report of searches that found nothing (with one-click document creation), and CSV export. On the AI plan, the log also captures Ask questions — including the ones it couldn't answer — in a dedicated AI Questions view
-* **Analytics dashboard** – downloads, views and searches at a glance, with a downloads-over-time chart, your most-downloaded documents and top searches over 30 days to all time, and CSV export
-* **Google Analytics 4 (optional)** – send document downloads, searches and previews to your own GA4 as standard events (file_download, search, select_content); off by default, and no data goes to FileDeck
-* **CSV export** – export your whole document library to CSV for backups or bulk edits
+* **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server
+* **Access control & protected files** – role and password restrictions with a deny-all vault and signed, expiring download links — direct file URLs stop working
+* **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
+* **One-click migration** – from Download Monitor, WordPress Download Manager, Document Library Lite/Pro and Shared Files (see above)
+* **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
+* **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
+* **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
+* **Analytics & audit** – activity log with per-document history, analytics dashboard, optional GA4 events, CSV export
+* **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive
 
-Learn more at https://www.getfiledeck.com/pricing/
+Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds semantic search and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
+
+Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, and Shared Files are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
 
 = Quick start =
 
@@ -156,9 +147,13 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 1. Searchable document table with instant search and category filter
 2. Grid layout with file type badges
 3. Drag-and-drop bulk upload — drop files and each becomes a document
-4. Settings screen
+4. Collapsible folder layout — documents grouped by category
+5. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.19.1 =
+* Fixed: document titles containing an ampersand or other special characters showed the raw HTML character code in the ⌘K command palette, hover cards, upload confirmations and download-notification emails/webhooks. Titles now display as typed everywhere.
 
 = 2.19.0 =
 * Improved (Pro): migrating a library now copes with the awkward cases — files a source plugin kept in its own protected folder are copied into the Media Library instead of linked to a dead URL, "CSV UTF-8" exports from Excel import cleanly, re-running an import no longer resurrects trashed documents, and cancelling an import actually stops it.

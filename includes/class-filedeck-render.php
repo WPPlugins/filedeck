@@ -1095,14 +1095,16 @@ class FileDeck_Render {
 			$extra = (string) apply_filters( 'filedeck_index_text', '', $d );
 			$index[] = array(
 				'id'    => $d['id'],
-				'text'  => strtolower( remove_accents( wp_strip_all_tags( $d['title'] . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ) ) ),
+				'text'  => strtolower( remove_accents( wp_strip_all_tags( wp_specialchars_decode( $d['title'], ENT_QUOTES ) . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ) ) ),
 				'cats'  => $d['cat_slugs'],
 				'tags'  => $d['tag_slugs'],
 				// Per-doc custom-field facet values for client-side faceting; an
 				// empty object for non-viewers / free build (access-safe).
 				'facets' => apply_filters( 'filedeck_index_facets', new stdClass(), $d ),
-				// Hover-card fields.
-				'title' => $d['title'],
+				// Hover-card fields. Title is a plain-text boundary — the hover
+				// card sets it via textContent, so entities from the_title
+				// filters would display literally (&amp;).
+				'title' => wp_specialchars_decode( $d['title'], ENT_QUOTES ),
 				'cat'   => ! empty( $d['cats'] ) ? $d['cats'][0] : '',
 				'type'  => $d['type'] ? strtoupper( $d['type'] ) : '',
 				'size'  => $d['size'] ? FileDeck_Post_Type::format_size( (int) $d['size'] ) : '',

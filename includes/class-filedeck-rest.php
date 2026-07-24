@@ -123,7 +123,9 @@ class FileDeck_REST {
 			$cats = get_the_terms( $post->ID, FileDeck_Post_Type::TAX_CAT );
 			$results[] = array(
 				'id'    => $post->ID,
-				'title' => get_the_title( $post ),
+				// Plain-text boundary: the palette renders via textContent, so
+				// entities from the_title filters would display literally (&amp;).
+				'title' => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
 				'url'   => get_permalink( $post ),
 				'type'  => FileDeck_Post_Type::type_label( (string) get_post_meta( $post->ID, '_filedeck_file_type', true ) ),
 				'cat'   => ( is_array( $cats ) && $cats ) ? $cats[0]->name : '',
