@@ -222,6 +222,8 @@ class FileDeck_Settings {
 			'notify_downloads'       => 0,
 			'notify_email'           => '',
 			'notify_webhook'         => '',
+			'event_webhook'          => '',
+			'event_types'            => array(),
 			'quota_visitor'          => 0,
 			'quota_roles'            => array(),
 			'watermark_downloads'    => 0,
@@ -267,6 +269,31 @@ class FileDeck_Settings {
 			$merged['ocr_key'] = $ocr_key;
 		}
 		return $merged;
+	}
+
+	/**
+	 * Merge changes into the stored settings.
+	 *
+	 * Use this instead of reading get(), mutating, and writing the result back.
+	 * get() is a READ view: it overlays the decrypted provider keys from the
+	 * secrets store and any constant/env-pinned OCR values into what it returns.
+	 * Writing that back persists plaintext API keys into the autoloaded
+	 * `filedeck_settings` option — precisely what the separate, encrypted,
+	 * non-autoloaded secrets store exists to prevent. The registered sanitizer
+	 * happens to strip them out again today, which means the mistake is
+	 * invisible until someone writes on a request where it is not registered.
+	 *
+	 * @param array $changes Keys to set.
+	 */
+	public static function update( array $changes ) {
+		if ( ! $changes ) {
+			return;
+		}
+		$saved = get_option( self::OPTION, array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+		update_option( self::OPTION, array_merge( $saved, $changes ) );
 	}
 
 	/**
@@ -456,7 +483,7 @@ class FileDeck_Settings {
 			return $defaults;
 		}
 
-		$clean['layout'] = ( isset( $input['layout'] ) && in_array( $input['layout'], array( 'table', 'grid', 'folders' ), true ) )
+		$clean['layout'] = ( isset( $input['layout'] ) && in_array( $input['layout'], FileDeck_Render::LAYOUTS, true ) )
 			? $input['layout']
 			: $defaults['layout'];
 
@@ -538,6 +565,47 @@ class FileDeck_Settings {
 			$notify_hook = '';
 		}
 		$clean['notify_webhook'] = $notify_hook;
+
+		// Library-event webhook: same https rule. The payload describes documents
+		// (titles, categories, restriction state), which is not public data on a
+		// gated library, so it never travels in cleartext either.
+		$event_hook = isset( $input['event_webhook'] ) ? esc_url_raw( trim( (string) $input['event_webhook'] ) ) : '';
+		// Its OWN escape hatch, not the lead webhook's. Sharing one meant a site
+		// that allowed plaintext lead webhooks (a local integration, say) also
+		// silently allowed plaintext event deliveries — which carry restricted
+		// documents' titles, a strictly more sensitive payload.
+		if ( $event_hook && 0 !== strpos( $event_hook, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_event_webhook', false ) ) {
+			$event_hook = '';
+		}
+		$clean['event_webhook'] = $event_hook;
+
+		// Signing secret for the event webhook. Kept in the non-autoloaded secrets
+		// option like every other credential, never echoed back into the form, and
+		// generated on first use so a configured webhook is signed by default —
+		// an unsigned endpoint has no way to tell this site from anyone else.
+		if ( ! empty( $input['event_secret_clear'] ) ) {
+			self::set_secret( 'event_secret', '' );
+		} else {
+			$submitted_event_secret = isset( $input['event_secret'] ) ? sanitize_text_field( $input['event_secret'] ) : '';
+			if ( '' !== $submitted_event_secret ) {
+				self::set_secret( 'event_secret', $submitted_event_secret );
+			} elseif ( $event_hook && '' === self::secret( 'event_secret' ) ) {
+				self::set_secret( 'event_secret', wp_generate_password( 48, false, false ) );
+			}
+		}
+
+		// Event selection, whitelisted against the events the module can emit —
+		// an unknown key must never reach the dispatcher.
+		$clean['event_types'] = array();
+		if ( class_exists( 'FileDeck_Events' ) ) {
+			$known                = array_keys( FileDeck_Events::events() );
+			$chosen               = isset( $input['event_types'] ) ? (array) $input['event_types'] : array();
+			$clean['event_types'] = array_values( array_intersect( $known, array_map( 'sanitize_text_field', $chosen ) ) );
+		} elseif ( isset( $input['event_types'] ) ) {
+			// Free build / Pro absent: preserve what is stored rather than
+			// silently discarding a Pro site's configuration.
+			$clean['event_types'] = array_values( array_map( 'sanitize_text_field', (array) $input['event_types'] ) );
+		}
 
 		// Download quotas: per-day ceilings, 0/blank = unlimited. Role keys are
 		// validated against the roles that actually exist on this site.
@@ -733,6 +801,7 @@ class FileDeck_Settings {
 							<select id="fdk-layout" name="<?php echo esc_attr( self::OPTION ); ?>[layout]">
 								<option value="table" <?php selected( $s['layout'], 'table' ); ?>><?php esc_html_e( 'Table', 'filedeck' ); ?></option>
 								<option value="grid" <?php selected( $s['layout'], 'grid' ); ?>><?php esc_html_e( 'Grid', 'filedeck' ); ?></option>
+								<option value="gallery" <?php selected( $s['layout'], 'gallery' ); ?>><?php esc_html_e( 'Gallery (large thumbnails)', 'filedeck' ); ?></option>
 								<option value="folders" <?php selected( $s['layout'], 'folders' ); ?>><?php esc_html_e( 'Folders', 'filedeck' ); ?></option>
 							</select>
 						</td>
@@ -793,7 +862,7 @@ class FileDeck_Settings {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="fdk-grid-columns"><?php esc_html_e( 'Grid columns', 'filedeck' ); ?></label></th>
+						<th scope="row"><label for="fdk-grid-columns"><?php esc_html_e( 'Grid / gallery columns', 'filedeck' ); ?></label></th>
 						<td>
 							<select id="fdk-grid-columns" name="<?php echo esc_attr( self::OPTION ); ?>[grid_columns]">
 								<option value="0" <?php selected( $s['grid_columns'], 0 ); ?>><?php esc_html_e( 'Automatic', 'filedeck' ); ?></option>

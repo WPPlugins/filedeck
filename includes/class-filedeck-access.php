@@ -181,19 +181,7 @@ class FileDeck_Access {
 		// password category, or a client area they're not assigned to).
 		$failing = array();
 		foreach ( self::restricted_category_ids() as $term_id ) {
-			$roles = get_term_meta( $term_id, self::TERM_ROLES, true );
-			if ( is_array( $roles ) && $roles ) {
-				$user = wp_get_current_user();
-				if ( ! $user->exists() || ! array_intersect( $roles, (array) $user->roles ) ) {
-					$failing[] = $term_id;
-					continue;
-				}
-			}
-			if ( ! self::user_assigned( $term_id ) ) {
-				$failing[] = $term_id;
-				continue;
-			}
-			if ( ! self::category_unlocked( $term_id ) ) {
+			if ( ! self::term_allowed( $term_id ) ) {
 				$failing[] = $term_id;
 			}
 		}
@@ -308,8 +296,11 @@ class FileDeck_Access {
 		if ( ! $dir ) {
 			return $args;
 		}
-		$args['meta_query'] = array_merge( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude vaulted attachments from the media list.
-			isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array(),
+		// and_merge(), not array_merge(): a caller whose meta_query carries its
+		// own top-level 'relation' => 'OR' would otherwise absorb our exclusion
+		// as just another OR branch, and vaulted attachments would list again.
+		$args['meta_query'] = self::and_merge( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude vaulted attachments from the media list.
+			isset( $args['meta_query'] ) ? $args['meta_query'] : array(),
 			array(
 				array(
 					'key'     => '_wp_attached_file',
@@ -570,17 +561,40 @@ class FileDeck_Access {
 	}
 
 	/**
-	 * Whether a stored term-password value is already a hash.
+	 * Whether a stored term-password value is a password hash.
+	 *
+	 * Matches the shapes wp_hash_password() actually produces — phpass portable,
+	 * bcrypt, WordPress 6.8+'s `$wp`-prefixed bcrypt, and argon2 where a site
+	 * has swapped the algorithm — rather than asking the old question, "does it
+	 * start with $ and look long enough?".
+	 *
+	 * That heuristic locked people out: a legacy PLAINTEXT password of 20+
+	 * characters beginning with `$` (`$uper$ecretPassword1`) was read as a hash,
+	 * so it was checked with wp_check_password(), never matched, and could not
+	 * be recovered without editing the database.
+	 *
+	 * Only used to gate the plaintext fallback below, never to decide whether to
+	 * try the hash — so a format not listed here still verifies normally.
 	 *
 	 * @param string $stored Stored value.
 	 * @return bool
 	 */
 	protected static function is_hashed( $stored ) {
-		return is_string( $stored ) && strlen( $stored ) >= 20 && '$' === $stored[0];
+		if ( ! is_string( $stored ) || '' === $stored ) {
+			return false;
+		}
+		return 1 === preg_match(
+			'#^(?:'
+				. '\$[PH]\$[./0-9A-Za-z]{31}'                        // phpass portable
+				. '|(?:\$wp)?\$2[aby]\$\d{2}\$[./0-9A-Za-z]{53}'     // bcrypt, optionally WP-prefixed
+				. '|\$argon2(?:id|i|d)\$.+'                          // argon2, if the host swapped the algo
+			. ')$#',
+			$stored
+		);
 	}
 
 	/**
-	 * Verify a submitted password against a category's stored (hashed) one.
+	 * Verify a submitted password against a category's stored one.
 	 *
 	 * Category passwords are stored hashed (wp_hash_password). A legacy
 	 * plaintext value is verified once and transparently upgraded to a hash.
@@ -594,14 +608,23 @@ class FileDeck_Access {
 		if ( '' === $stored || '' === (string) $password ) {
 			return false;
 		}
-		if ( self::is_hashed( $stored ) ) {
-			return (bool) wp_check_password( $password, $stored );
+
+		// Try the hash interpretation first, unconditionally: wp_check_password()
+		// understands every format WordPress has produced — including whatever a
+		// site's custom $wp_hasher installs — and simply returns false for
+		// anything it cannot read.
+		if ( wp_check_password( $password, $stored ) ) {
+			return true;
 		}
-		// Legacy plaintext — verify, then upgrade to a hash in place.
-		if ( hash_equals( $stored, (string) $password ) ) {
+
+		// Legacy plaintext, from before category passwords were hashed. Gated on
+		// the value not being a recognisable hash: without that, presenting the
+		// stored hash itself as the password would unlock the category.
+		if ( ! self::is_hashed( $stored ) && hash_equals( $stored, (string) $password ) ) {
 			update_term_meta( $term_id, self::TERM_PASSWORD, wp_hash_password( $password ) );
 			return true;
 		}
+
 		return false;
 	}
 
@@ -664,23 +687,47 @@ class FileDeck_Access {
 		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
 		if ( $terms && ! is_wp_error( $terms ) ) {
 			foreach ( $terms as $term ) {
-				$roles = get_term_meta( $term->term_id, self::TERM_ROLES, true );
-				if ( is_array( $roles ) && $roles ) {
-					$user = wp_get_current_user();
-					if ( ! $user->exists() || ! array_intersect( $roles, (array) $user->roles ) ) {
-						return false;
-					}
-				}
-				if ( ! self::user_assigned( $term->term_id ) ) {
-					return false;
-				}
-				if ( ! self::category_unlocked( $term->term_id ) ) {
+				if ( ! self::term_allowed( $term->term_id ) ) {
 					return false;
 				}
 			}
 		}
 
 		return true;
+	}
+
+	/**
+	 * Whether THIS visitor clears a category's restrictions: its allowed roles,
+	 * its client-area assignment, and its password lock.
+	 *
+	 * The single expression of the rule. It was written out longhand in both
+	 * can_view() and visitor_query_exclusions(), which is how those two drifted
+	 * apart before; anything else needing the same question (the front-end
+	 * submission form, which must not let a visitor file documents into a
+	 * category they cannot even see) gets it from here rather than making a
+	 * third copy.
+	 *
+	 * Deliberately no manage_options bypass — both callers grant managers
+	 * everything before they reach this, and a helper that silently returned
+	 * true for admins would be a trap for the next caller.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return bool
+	 */
+	public static function term_allowed( $term_id ) {
+		$term_id = (int) $term_id;
+
+		$roles = get_term_meta( $term_id, self::TERM_ROLES, true );
+		if ( is_array( $roles ) && $roles ) {
+			$user = wp_get_current_user();
+			if ( ! $user->exists() || ! array_intersect( $roles, (array) $user->roles ) ) {
+				return false;
+			}
+		}
+		if ( ! self::user_assigned( $term_id ) ) {
+			return false;
+		}
+		return self::category_unlocked( $term_id );
 	}
 
 	/**

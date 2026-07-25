@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.19.1
+ * Version:           2.24.1
  * Requires at least: 6.1
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.19.1' );
+define( 'FILEDECK_VERSION', '2.24.1' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -175,6 +175,7 @@ require_once FILEDECK_DIR . 'includes/class-filedeck-onboarding.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-qr.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-telemetry.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-elementor.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-classic.php';
 
 // Premium build only: the separate pro tree attaches to the free core's hooks
 // from its own bootstrap. The free wordpress.org build ships without this
@@ -210,6 +211,7 @@ function filedeck_init() {
 	if ( is_admin() ) {
 		FileDeck_Admin::init();
 		FileDeck_Onboarding::init();
+		FileDeck_Classic::init();
 
 		/** Admin surfaces of the separate premium build attach here. */
 		do_action( 'filedeck_init_admin_modules' );

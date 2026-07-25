@@ -112,6 +112,8 @@ class FileDeck_Onboarding {
 .fdk-thumb i{background:#e2e8f0;border-radius:3px;display:block}
 .fdk-thumb--table{grid-template-rows:repeat(4,1fr)}
 .fdk-thumb--grid{grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr}
+.fdk-thumb--gallery{grid-template-columns:repeat(2,1fr);grid-auto-rows:1fr}
+.fdk-thumb--gallery i{background:#cbd5e1}
 .fdk-thumb--folders{grid-template-rows:repeat(3,1fr)}
 .fdk-thumb--folders i{position:relative}
 .fdk-thumb--folders i::before{content:"";position:absolute;left:6px;top:3px;width:10px;height:60%;background:#cbd5e1;border-radius:2px}
@@ -173,17 +175,20 @@ CSS;
 		}
 		check_admin_referer( 'filedeck_onboarding_save' );
 
-		$settings = FileDeck_Settings::get();
+		// Only the two keys this step owns, merged into what is stored. Reading
+		// FileDeck_Settings::get() and writing the whole thing back would carry
+		// the decrypted provider keys it overlays into the autoloaded option.
+		$changes = array();
 
 		$layout = isset( $_POST['layout'] ) ? sanitize_text_field( wp_unslash( $_POST['layout'] ) ) : '';
-		if ( in_array( $layout, array( 'table', 'grid', 'folders' ), true ) ) {
-			$settings['layout'] = $layout;
+		if ( in_array( $layout, FileDeck_Render::LAYOUTS, true ) ) {
+			$changes['layout'] = $layout;
 		}
 
-		$accent = isset( $_POST['accent_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['accent_color'] ) ) : '';
-		$settings['accent_color'] = (string) $accent;
+		$accent                   = isset( $_POST['accent_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['accent_color'] ) ) : '';
+		$changes['accent_color'] = (string) $accent;
 
-		update_option( FileDeck_Settings::OPTION, $settings );
+		FileDeck_Settings::update( $changes );
 
 		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE . '&step=3' ) );
 		exit;
@@ -244,6 +249,7 @@ CSS;
 						$fdk_thumbs = array(
 							'table'   => array( __( 'Table', 'filedeck' ), '<i></i><i></i><i></i><i></i>' ),
 							'grid'    => array( __( 'Grid', 'filedeck' ), '<i></i><i></i><i></i><i></i><i></i><i></i>' ),
+							'gallery' => array( __( 'Gallery', 'filedeck' ), '<i></i><i></i><i></i><i></i>' ),
 							'folders' => array( __( 'Folders', 'filedeck' ), '<i></i><i></i><i></i>' ),
 						);
 						foreach ( $fdk_thumbs as $val => $meta ) :

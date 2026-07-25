@@ -27,6 +27,33 @@ class FileDeck_Render {
 	const SERVER_SEARCH_LIMIT = 2000;
 
 	/**
+	 * Every layout the renderer accepts. Anything else falls back to `table`.
+	 *
+	 * @var string[]
+	 */
+	const LAYOUTS = array( 'table', 'grid', 'gallery', 'folders' );
+
+	/**
+	 * Layouts that render cards rather than table rows. They share the card
+	 * markup, the `--fdk-grid-cols` sizing hook and the `.fdk-cards` container
+	 * the front-end script appends fragments into; `gallery` differs only in
+	 * emphasis (thumbnail-forward tiles), not in structure.
+	 *
+	 * @var string[]
+	 */
+	const CARD_LAYOUTS = array( 'grid', 'gallery' );
+
+	/**
+	 * Whether a layout renders cards.
+	 *
+	 * @param string $layout Layout key.
+	 * @return bool
+	 */
+	public static function is_cards( $layout ) {
+		return in_array( $layout, self::CARD_LAYOUTS, true );
+	}
+
+	/**
 	 * Display args that may round-trip through the signed server-mode context
 	 * token. STRICT whitelist: $args is settings-merged and settings can carry
 	 * values that must never be embedded in page markup. Only keys that affect
@@ -95,7 +122,7 @@ class FileDeck_Render {
 
 		$uid      = 'fdk-' . wp_generate_uuid4();
 		$per_page = max( 1, (int) $args['per_page'] );
-		$layout   = in_array( $args['layout'], array( 'table', 'grid', 'folders' ), true ) ? $args['layout'] : 'table';
+		$layout   = in_array( $args['layout'], self::LAYOUTS, true ) ? $args['layout'] : 'table';
 
 		$args['layout'] = $layout;
 
@@ -162,7 +189,7 @@ class FileDeck_Render {
 			$styles[] = '--fdk-accent: ' . $accent . ';';
 		}
 		$grid_columns = ! empty( $args['grid_columns'] ) ? min( 6, max( 1, (int) $args['grid_columns'] ) ) : 0;
-		if ( $grid_columns && 'grid' === $layout ) {
+		if ( $grid_columns && self::is_cards( $layout ) ) {
 			$styles[] = '--fdk-grid-cols: ' . $grid_columns . ';';
 		}
 		// scroll-margin makes the pagination scrollIntoView land below a sticky
@@ -285,7 +312,7 @@ class FileDeck_Render {
 			<?php endif; ?>
 
 			<?php
-			if ( 'grid' === $layout ) {
+			if ( self::is_cards( $layout ) ) {
 				self::render_grid( $docs, $columns, $args, $features );
 			} elseif ( 'folders' === $layout ) {
 				self::render_folders( $docs, $columns, $args, $features );
@@ -844,7 +871,11 @@ class FileDeck_Render {
 		if ( ! $columns ) {
 			$columns = array( 'title', 'link' );
 		}
-		$layout = ( 'grid' === $args['layout'] ) ? 'grid' : 'table';
+		$layout = self::is_cards( $args['layout'] ) ? $args['layout'] : 'table';
+		// render_cards() reads the layout back off $args to pick the gallery
+		// variant, so normalise it here too — an unknown value must not leak
+		// through the signed context and produce cards the container can't hold.
+		$args['layout'] = $layout;
 
 		// A locked explicit category renders an unlock form, not rows — the
 		// fragment endpoint must not become a side door past it.
@@ -876,7 +907,7 @@ class FileDeck_Render {
 		$result = self::fragment_query( $args, $columns, $params );
 
 		ob_start();
-		if ( 'grid' === $layout ) {
+		if ( self::is_cards( $layout ) ) {
 			self::render_cards( $result['docs'], $columns, $args, $features );
 		} else {
 			self::render_rows( $result['docs'], self::table_columns( $columns, $features ), $args, $features );
@@ -890,7 +921,35 @@ class FileDeck_Render {
 			'truncated' => ! empty( $result['truncated'] ),
 			'index'     => self::index_data( $result['docs'] ),
 			'facets'    => isset( $result['facets'] ) ? $result['facets'] : array(),
+			'hits'      => self::fragment_hits( $params, $result['docs'] ),
 		);
+	}
+
+	/**
+	 * In-document hit pages for the rows on this fragment page.
+	 *
+	 * Server mode does its content search inside fragment_query() rather than
+	 * through filedeck/v1/search, so the page map has to be attached here too —
+	 * otherwise hit navigation would silently stop working on exactly the large
+	 * libraries it helps most. Scoped to the rows being returned (at most one
+	 * page's worth), and those are already visitor-scoped by the query.
+	 *
+	 * @param array $params Fragment params.
+	 * @param array $docs   Doc rows on this page.
+	 * @return object Map of doc id => ['page'=>int,'snippet'=>string].
+	 */
+	protected static function fragment_hits( $params, $docs ) {
+		$q = isset( $params['q'] ) ? trim( (string) $params['q'] ) : '';
+		if ( strlen( $q ) < 2 || ! class_exists( 'FileDeck_Search' ) || ! $docs ) {
+			return new stdClass();
+		}
+		$ids = array();
+		foreach ( $docs as $d ) {
+			if ( ! empty( $d['can_view'] ) ) {
+				$ids[] = (int) $d['id'];
+			}
+		}
+		return (object) FileDeck_Search::hits( $q, $ids );
 	}
 
 	/**
@@ -943,7 +1002,7 @@ class FileDeck_Render {
 			'type'        => $type,
 			// Blanked for non-viewers so the filename never leaks — not through a
 			// column, not through the inline client-side search index.
-			'filename'    => ( $can_view && $file_id ) ? wp_basename( (string) get_attached_file( $file_id ) ) : '',
+			'filename'    => ( $can_view && $file_id ) ? self::display_filename( $file_id ) : '',
 			'downloads'   => (int) get_post_meta( $post->ID, '_filedeck_downloads', true ),
 			'file_id'     => $file_id,
 			'file_url'    => $file_id ? (string) wp_get_attachment_url( $file_id ) : '',
@@ -964,6 +1023,24 @@ class FileDeck_Render {
 		 * @param WP_Post $post Document post.
 		 */
 		return apply_filters( 'filedeck_doc_row', $row, $post );
+	}
+
+	/**
+	 * The filename to show for an attachment.
+	 *
+	 * Delegates to the premium vault helper when present: a vaulted file's real
+	 * basename carries a random prefix that must not be published (it is the
+	 * fallback defence when a server ignores the deny rule). Free core has no
+	 * vault, so the plain basename is already correct there.
+	 *
+	 * @param int $file_id Attachment ID.
+	 * @return string
+	 */
+	protected static function display_filename( $file_id ) {
+		if ( class_exists( 'FileDeck_Files' ) ) {
+			return FileDeck_Files::display_filename( $file_id );
+		}
+		return wp_basename( (string) get_attached_file( $file_id ) );
 	}
 
 	/**
@@ -997,9 +1074,14 @@ class FileDeck_Render {
 			return '';
 		}
 
-		// A restricted doc's file lives in the deny-all vault, so it has no
-		// public thumbnail URL — don't try to render one.
+		// A vaulted file has no public thumbnail URL — rendering one yields a
+		// broken image. Check the vault itself as well as the restriction that
+		// usually causes it: a document can be vaulted for other reasons (the
+		// AI tier's view-only mode) while not being access-restricted at all.
 		if ( class_exists( 'FileDeck_Access' ) && FileDeck_Access::is_restricted( $post->ID ) ) {
+			return '';
+		}
+		if ( class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( $post->ID ) ) {
 			return '';
 		}
 
@@ -1437,7 +1519,10 @@ class FileDeck_Render {
 	}
 
 	/**
-	 * Grid layout.
+	 * Card layouts: `grid` (balanced card) and `gallery` (thumbnail-forward).
+	 *
+	 * Both emit `.fdk-cards`, which is what the front-end script appends
+	 * server-mode fragments into — the layout-specific class only carries CSS.
 	 *
 	 * @param array $docs     Doc rows.
 	 * @param array $columns  Column keys.
@@ -1445,8 +1530,9 @@ class FileDeck_Render {
 	 * @param array $features Feature flags.
 	 */
 	protected static function render_grid( $docs, $columns, $args, $features ) {
+		$gallery = 'gallery' === $args['layout'];
 		?>
-		<div class="fdk-grid">
+		<div class="fdk-cards <?php echo esc_attr( $gallery ? 'fdk-gallery' : 'fdk-grid' ); ?>">
 			<?php self::render_cards( $docs, $columns, $args, $features ); ?>
 		</div>
 		<p class="fdk-empty" hidden><?php echo esc_html( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ) ); ?></p>
@@ -1462,13 +1548,33 @@ class FileDeck_Render {
 	 * @param array $features Feature flags.
 	 */
 	protected static function render_cards( $docs, $columns, $args, $features ) {
+		$gallery = isset( $args['layout'] ) && 'gallery' === $args['layout'];
 		?>
 			<?php foreach ( $docs as $d ) : ?>
-				<div class="fdk-card" data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+				<div class="fdk-card<?php echo esc_attr( $gallery ? ' fdk-card--gallery' : '' ); ?>" data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
 					data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
 					data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
 					<?php if ( $d['image'] ) : ?>
 						<div class="fdk-card-image"><?php echo wp_kses_post( $d['image'] ); ?></div>
+					<?php elseif ( $gallery ) : ?>
+						<?php
+						// A gallery whose tiles are half-empty looks broken, so every
+						// thumbnail-less document still gets a tile: its file-type
+						// glyph on a neutral plate. Restricted docs land here too —
+						// doc_data() blanks `image` for non-viewers — and must not
+						// leak the type, so they show a padlock instead.
+						?>
+						<div class="fdk-card-image fdk-card-image--plate" aria-hidden="true">
+							<span class="fdk-plate-glyph">
+								<?php
+								if ( ! $d['can_view'] ) {
+									echo '&#128274;';
+								} else {
+									echo esc_html( $d['type'] ? strtoupper( $d['type'] ) : '—' );
+								}
+								?>
+							</span>
+						</div>
 					<?php endif; ?>
 					<h3 class="fdk-card-title">
 						<?php if ( ! $d['can_view'] ) : ?>

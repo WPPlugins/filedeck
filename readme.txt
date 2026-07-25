@@ -4,15 +4,15 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.19.1
+Stable tag: 2.24.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A searchable document library and download manager plugin: display a PDF library or any files in table, grid or folder layouts with instant search.
+A searchable document library and download manager plugin: display a PDF library or any files in table, grid, gallery or folder layouts with instant search.
 
 == Description ==
 
-FileDeck is a WordPress document library plugin that turns file collections into a fast, searchable document library with table, grid and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
+FileDeck is a WordPress document library plugin that turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
 
 **See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
@@ -22,11 +22,13 @@ FileDeck is a WordPress document library plugin that turns file collections into
 
 * **Full-text document search** – Pro searches *inside* your PDFs, Office and text files (with optional OCR for scanned documents) — on your own server, so documents never leave your site
 * **One-click migration** – switching from Download Monitor, WordPress Download Manager, Document Library Lite/Pro or Shared Files? FileDeck imports your whole library straight from your own database — no export files, no column mapping
+* **Large file uploads** – drawings, scans and video upload in resumable chunks, so your host's upload limit is no longer the ceiling and a dropped connection resumes instead of restarting
+* **Library event webhooks** – a signed JSON POST when a document is published, updated, retired or deleted; point Zapier, Make or your own system at it
 * **Client areas** – give each client a private document portal with uploads and email notifications
 
 = Free features =
 
-* **Three layouts** – searchable table, responsive card grid, or collapsible folders by category
+* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward gallery, or collapsible folders by category
 * **Instant search** – filters as you type, no page reloads
 * **Filter dropdowns** – categories and tags, plus click-a-category filtering
 * **Sortable columns** – title, date, size, type, downloads, and more
@@ -55,7 +57,7 @@ If you're looking for a Download Monitor alternative, a WordPress Download Manag
 
 Upgrade for the features organizations need — from $59/year, and your renewal never increases:
 
-* **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server
+* **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
 * **Access control & protected files** – role and password restrictions with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, WordPress Download Manager, Document Library Lite/Pro and Shared Files (see above)
@@ -81,7 +83,7 @@ Use the **Document Library block** or the `[filedeck]` shortcode to place librar
 
 = Shortcode options =
 
-* `layout` – table, grid, or folders
+* `layout` – table, grid, gallery, or folders
 * `columns` – comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, preview, link
 * `category` – limit to category slugs (comma-separated)
 * `per_page` – documents per page
@@ -151,6 +153,29 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 5. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.24.0 =
+* Improved (AI): semantic search and "Ask this library" now consider every document in the library. On large libraries results were previously drawn from a subset, chosen by how recently a document was indexed rather than by how well it matched. Existing libraries repair themselves in the background; no reindex and no AI provider usage.
+* Improved: previewed audio and video can be scrubbed, and an interrupted download of a large file resumes instead of restarting.
+* Fixed: renaming (or simply saving) a document category no longer rebuilds the whole search index in the background, which left search incomplete for hours on large libraries.
+* Fixed: the Filename column and search index show a document's real filename rather than an internal storage name for documents held in protected storage.
+* Fixed: a category password containing a `$` symbol is verified correctly again.
+* Improved: filter bars build faster on libraries with several custom-field filters.
+* Housekeeping: security and reliability improvements.
+
+= 2.23.0 =
+* Added (Pro): resumable chunked uploads — large drawings, scans and video upload past your host's upload limit, and a dropped connection resumes instead of restarting.
+* Added (Pro): library event webhooks — a signed JSON POST when a document is published, updated, retired or deleted.
+
+= 2.22.0 =
+* Added: search results indicate which page of the library the match is on.
+
+= 2.21.0 =
+* Added: a Gallery layout for libraries where the cover image is the point.
+
+= 2.20.0 =
+* Improved (Pro): bulk zip download now works for cloud-backed libraries.
+* Added: a FileDeck button in the Classic Editor.
 
 = 2.19.1 =
 * Fixed: document titles containing an ampersand or other special characters showed the raw HTML character code in the ⌘K command palette, hover cards, upload confirmations and download-notification emails/webhooks. Titles now display as typed everywhere.

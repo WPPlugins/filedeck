@@ -305,19 +305,119 @@ class FileDeck_REST {
 	 * @param string $path        Absolute file path.
 	 * @param string $disposition 'attachment' or 'inline'.
 	 */
-	public static function stream( $path, $disposition = 'attachment' ) {
+	public static function stream( $path, $disposition = 'attachment', $filename = '' ) {
 		$disposition = 'inline' === $disposition ? 'inline' : 'attachment';
-		$type        = wp_check_filetype( $path );
-		$mime        = $type['type'] ? $type['type'] : 'application/octet-stream';
+		$filename    = '' !== (string) $filename ? (string) $filename : wp_basename( $path );
+		// MIME from the DISPLAY name, not the path being read: a transformed
+		// serve (the AI tier's watermarked temp copy) streams from a temp file
+		// whose name carries no useful extension, and typing that as
+		// application/octet-stream would break inline viewing.
+		$type = wp_check_filetype( $filename );
+		$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
+		$size = (int) filesize( $path );
+
+		// Drop any output buffering first. A theme or plugin that left a buffer
+		// open would otherwise accumulate the whole file in memory before
+		// sending it, and an active compression handler would rewrite the bytes
+		// while the Content-Length below still described the original — a
+		// truncated or corrupt download.
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
+		if ( function_exists( 'ini_set' ) ) {
+			ini_set( 'zlib.output_compression', 'Off' ); // phpcs:ignore WordPress.PHP.IniSet.Risky -- must not re-encode a byte-exact response.
+		}
+
+		// Byte ranges. Without these a browser cannot seek in an inline audio or
+		// video file — it can only play from the start — and a resumed download
+		// restarts. Media elements ask for a range immediately, so "open in
+		// browser" on a large video was effectively unusable.
+		$start  = 0;
+		$end    = $size > 0 ? $size - 1 : 0;
+		$ranged = false;
+		$range  = isset( $_SERVER['HTTP_RANGE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) ) : '';
+		if ( $size > 0 && '' !== $range && preg_match( '/^bytes=(\d*)-(\d*)$/', $range, $m ) ) {
+			$has_start = '' !== $m[1];
+			$has_end   = '' !== $m[2];
+			if ( $has_start ) {
+				$start = (int) $m[1];
+				$end   = $has_end ? min( (int) $m[2], $size - 1 ) : $size - 1;
+			} elseif ( $has_end ) {
+				// "bytes=-N" — the final N bytes.
+				$start = max( 0, $size - (int) $m[2] );
+			}
+			if ( $start > $end || $start >= $size ) {
+				status_header( 416 );
+				header( 'Content-Range: bytes */' . $size );
+				exit;
+			}
+			$ranged = true;
+		}
 
 		nocache_headers();
 		header( 'Content-Type: ' . $mime );
-		header( 'Content-Disposition: ' . $disposition . '; filename="' . wp_basename( $path ) . '"' );
-		header( 'Content-Length: ' . (string) filesize( $path ) );
+		header( 'Content-Disposition: ' . $disposition . '; ' . self::disposition_filename( $filename ) );
+		header( 'Accept-Ranges: bytes' );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Robots-Tag: noindex' );
-		readfile( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+
+		if ( $ranged ) {
+			status_header( 206 );
+			header( 'Content-Range: bytes ' . $start . '-' . $end . '/' . $size );
+		}
+		header( 'Content-Length: ' . (string) ( $end - $start + 1 ) );
+
+		self::read_range( $path, $start, $end );
 		exit;
+	}
+
+	/**
+	 * A Content-Disposition filename parameter that survives quotes and
+	 * non-ASCII. The plain `filename="…"` form is kept for old clients (with
+	 * anything that could break out of the quoting stripped) and RFC 5987's
+	 * `filename*` carries the real, UTF-8 name.
+	 *
+	 * @param string $filename Display filename.
+	 * @return string
+	 */
+	protected static function disposition_filename( $filename ) {
+		$ascii = preg_replace( '/[^\x20-\x7E]/', '', $filename );
+		$ascii = str_replace( array( '\\', '"' ), '', (string) $ascii );
+		if ( '' === trim( $ascii ) ) {
+			$ascii = 'download';
+		}
+		return 'filename="' . $ascii . '"; filename*=UTF-8\'\'' . rawurlencode( $filename );
+	}
+
+	/**
+	 * Push a byte range of a file to the client in bounded chunks.
+	 *
+	 * Chunked rather than readfile(): a range needs an offset anyway, and this
+	 * keeps peak memory flat regardless of file size.
+	 *
+	 * @param string $path  Absolute file path.
+	 * @param int    $start First byte (inclusive).
+	 * @param int    $end   Last byte (inclusive).
+	 */
+	protected static function read_range( $path, $start, $end ) {
+		$handle = fopen( $path, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! $handle ) {
+			return;
+		}
+		if ( $start > 0 ) {
+			fseek( $handle, $start );
+		}
+		$remaining = ( $end - $start ) + 1;
+		while ( $remaining > 0 && ! feof( $handle ) ) {
+			$chunk = fread( $handle, (int) min( 512 * KB_IN_BYTES, $remaining ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			if ( false === $chunk || '' === $chunk ) {
+				break;
+			}
+			echo $chunk; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- raw file bytes.
+			$remaining -= strlen( $chunk );
+			flush();
+		}
+		fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 	}
 
 	/**

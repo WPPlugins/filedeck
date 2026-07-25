@@ -378,6 +378,103 @@ a.fdk-cat:hover {
 	border-radius: 0;
 }
 
+/* Gallery: the thumbnail is the object, not an accessory. Wider tracks than the
+   grid, a taller image plate, and chrome trimmed back to title + one action. */
+.fdk-gallery {
+	display: grid;
+	grid-template-columns: repeat(var(--fdk-grid-cols, auto-fill), minmax(260px, 1fr));
+	gap: 1.25em;
+}
+
+.fdk-card--gallery {
+	padding: 0 0 0.9em;
+	overflow: hidden;
+}
+
+.fdk-card--gallery .fdk-card-image {
+	margin: 0 0 0.7em;
+	aspect-ratio: 3 / 4;
+	border-radius: 8px 8px 0 0;
+}
+
+.fdk-card--gallery .fdk-card-title,
+.fdk-card--gallery .fdk-card-excerpt,
+.fdk-card--gallery .fdk-card-meta,
+.fdk-card--gallery .fdk-card-actions {
+	padding-inline: 0.9em;
+}
+
+.fdk-card--gallery .fdk-card-title {
+	font-size: 1em;
+	/* Two lines, then ellipsis — ragged tile heights are what make a gallery
+	   look untidy, and the full title is still on the document page. */
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.fdk-card--gallery .fdk-card-excerpt {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+/* Thumbnail-less documents still get a tile, so the gallery stays even. */
+.fdk-card-image--plate {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: linear-gradient(160deg, #f8fafc, #eef2f7);
+}
+
+.fdk-plate-glyph {
+	font-size: 1.5em;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	color: var(--fdk-muted);
+	opacity: 0.75;
+}
+
+/* In-document hit: "Found on page 7" under a matching title. Quiet until
+   hovered — it appears mid-search and shouldn't shout over the title. */
+.fdk-hit {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	margin: 0.25em 0 0;
+	padding: 0.1em 0.5em;
+	border: 1px solid var(--fdk-border);
+	border-radius: 999px;
+	background: #fff;
+	color: var(--fdk-muted);
+	font: inherit;
+	font-size: 0.78em;
+	line-height: 1.6;
+	cursor: pointer;
+	transition: border-color 0.12s ease, color 0.12s ease;
+}
+
+.fdk-hit::before {
+	content: "\21B5";
+	font-size: 0.95em;
+	opacity: 0.7;
+}
+
+.fdk-hit:hover,
+.fdk-hit:focus-visible {
+	border-color: var(--fdk-accent);
+	color: var(--fdk-accent);
+}
+
+.fdk-table td[data-col="title"] .fdk-hit {
+	display: flex;
+	width: fit-content;
+}
+
 /* Badges & buttons */
 .fdk-badge {
 	display: inline-block;
@@ -835,10 +932,17 @@ body.fdk-modal-open {
 	}
 }
 
-/* Fixed grid columns never overflow small screens */
+/* Fixed grid columns never overflow small screens: drop the author's explicit
+   column count and let the tracks reflow. Gallery keeps a narrower floor than
+   its desktop 260px so two tiles still fit side by side on a phone. */
 @media (max-width: 700px) {
 	.fdk-grid {
 		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+	}
+
+	.fdk-gallery {
+		grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+		gap: 0.9em;
 	}
 }
 

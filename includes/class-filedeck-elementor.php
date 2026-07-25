@@ -38,7 +38,7 @@ class FileDeck_Elementor {
 		$atts = array();
 
 		$layout = isset( $s['layout'] ) ? sanitize_key( $s['layout'] ) : 'table';
-		if ( ! in_array( $layout, array( 'table', 'grid', 'folders' ), true ) ) {
+		if ( ! in_array( $layout, FileDeck_Render::LAYOUTS, true ) ) {
 			$layout = 'table';
 		}
 		$atts['layout'] = $layout;

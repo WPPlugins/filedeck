@@ -77,7 +77,10 @@
 		var isFolders = layout === 'folders';
 		var emptyFilteredMsg = root.getAttribute( 'data-empty-filtered' ) || '';
 
-		var rowSelector = layout === 'grid' ? '.fdk-card' : 'tbody tr';
+		// Grid and gallery both render cards into .fdk-cards; only their CSS
+		// differs, so every card-aware branch below tests isCards, not 'grid'.
+		var isCards = layout === 'grid' || layout === 'gallery';
+		var rowSelector = isCards ? '.fdk-card' : 'tbody tr';
 		var rows = Array.prototype.slice.call( root.querySelectorAll( rowSelector ) );
 
 		// Card overflow mode: default is a horizontal scrollbar (safe for
@@ -221,6 +224,9 @@
 		// Pro AI: semantic (meaning-based) search, OR'd with keyword/content.
 		var semanticUrl = root.getAttribute( 'data-semantic-url' );
 		var contentIds = null;
+		// Page + snippet per matching document, when the server could locate the
+		// hit inside a PDF. Keyed by doc id; empty for metadata-only matches.
+		var contentHits = {};
 		var contentSeq = 0;
 		var allIds = rows.map( function ( r ) {
 			return parseInt( r.getAttribute( 'data-id' ), 10 );
@@ -234,6 +240,8 @@
 			var q = searchInput ? searchInput.value.trim() : '';
 			if ( q.length < 2 ) {
 				contentIds = null;
+				contentHits = {};
+				paintHits();
 				setSearching( false );
 				apply();
 				return;
@@ -257,12 +265,22 @@
 					}
 					setSearching( false );
 					contentIds = {};
+					contentHits = {};
 					results.forEach( function ( data ) {
 						( ( data && data.ids ) || [] ).forEach( function ( id ) {
 							contentIds[ id ] = true;
 						} );
+						var hits = ( data && data.hits ) || {};
+						Object.keys( hits ).forEach( function ( id ) {
+							// Keyword hits are located precisely; semantic ones
+							// aren't, so the first source to report a page wins.
+							if ( ! contentHits[ id ] ) {
+								contentHits[ id ] = hits[ id ];
+							}
+						} );
 					} );
 					apply();
+					paintHits();
 				} )
 				.catch( function () {
 					if ( seq === contentSeq ) {
@@ -274,6 +292,90 @@
 		function okJson( r ) {
 			return r.ok ? r.json() : { ids: [] };
 		}
+
+		// ---- In-document hit navigation ----
+		// When the server located a match inside a PDF, offer a jump straight to
+		// that page instead of just marking the document as a match. Clicking
+		// opens the preview at the page when the document is previewable, and
+		// otherwise opens the file itself at #page=N.
+		function hitLabel( key, page ) {
+			var l10n = window.filedeckL10n || {};
+			var tpl = l10n[ key ] || ( key === 'openPage' ? 'Open at page %d' : 'Found on page %d' );
+			return tpl.replace( '%d', page );
+		}
+
+		function paintHits() {
+			// Query fresh rather than reusing `rows`: in server mode the tbody is
+			// replaced wholesale on every fetch, so the captured array is stale.
+			var list = serverMode
+				? Array.prototype.slice.call( root.querySelectorAll( rowSelector ) )
+				: rows;
+			list.forEach( function ( row ) {
+				var hit = contentHits[ row.getAttribute( 'data-id' ) ];
+				var existing = row.querySelector( '.fdk-hit' );
+				var page = hit && parseInt( hit.page, 10 );
+
+				if ( ! page || page < 1 ) {
+					if ( existing && existing.parentNode ) {
+						existing.parentNode.removeChild( existing );
+					}
+					return;
+				}
+				if ( existing ) {
+					if ( parseInt( existing.getAttribute( 'data-page' ), 10 ) === page ) {
+						return; // Already showing this page.
+					}
+					existing.parentNode.removeChild( existing );
+				}
+
+				var host = isCards
+					? row.querySelector( '.fdk-card-title' )
+					: row.querySelector( 'td[data-col="title"]' );
+				if ( ! host ) {
+					return;
+				}
+
+				var btn = document.createElement( 'button' );
+				btn.type = 'button';
+				btn.className = 'fdk-hit';
+				btn.setAttribute( 'data-page', String( page ) );
+				btn.textContent = hitLabel( 'hitPage', page );
+				btn.setAttribute( 'aria-label', hitLabel( 'openPage', page ) );
+				if ( hit.snippet ) {
+					btn.title = hit.snippet;
+				}
+				host.appendChild( btn );
+			} );
+		}
+
+		// Delegated: open the hit's page. Uses the row's own preview button when
+		// there is one so the document opens in the same lightbox as always.
+		root.addEventListener( 'click', function ( e ) {
+			var hit = e.target.closest ? e.target.closest( '.fdk-hit' ) : null;
+			if ( ! hit ) {
+				return;
+			}
+			e.preventDefault();
+			var page = parseInt( hit.getAttribute( 'data-page' ), 10 );
+			if ( ! page ) {
+				return;
+			}
+			var row = hit.closest( rowSelector );
+			var preview = row && row.querySelector( '.fdk-preview-btn' );
+			if ( preview ) {
+				preview.setAttribute( 'data-page', String( page ) );
+				preview.click();
+				preview.removeAttribute( 'data-page' );
+				return;
+			}
+			// No inline preview — send them to the file at that page. Browser
+			// PDF viewers honour #page=N; anything else just ignores the hash.
+			var link = row && row.querySelector( '.fdk-dl' );
+			var href = link && link.getAttribute( 'href' );
+			if ( href ) {
+				window.open( href.split( '#' )[ 0 ] + '#page=' + page, '_blank', 'noopener' );
+			}
+		} );
 
 		// skipFacet: when re-counting a facet, ignore that facet's own selection so
 		// its option counts reflect "what you'd get if you picked this instead".
@@ -449,11 +551,11 @@
 		}
 
 		function renderServer( data, append ) {
-			var container = layout === 'grid' ? root.querySelector( '.fdk-grid' ) : root.querySelector( 'tbody' );
+			var container = isCards ? root.querySelector( '.fdk-cards' ) : root.querySelector( 'tbody' );
 			if ( ! container ) {
 				return;
 			}
-			var tmp = document.createElement( layout === 'grid' ? 'div' : 'tbody' );
+			var tmp = document.createElement( isCards ? 'div' : 'tbody' );
 			tmp.innerHTML = data.html;
 			if ( ! append ) {
 				container.innerHTML = '';
@@ -465,6 +567,16 @@
 			// Merge hover-card/GA index entries for the fetched rows.
 			( data.index || [] ).forEach( function ( item ) {
 				index[ String( item.id ) ] = item;
+			} );
+
+			// Server mode runs its own content search, so hit pages arrive with
+			// the fragment rather than from filedeck/v1/search.
+			if ( ! append ) {
+				contentHits = {};
+			}
+			var srvHits = data.hits || {};
+			Object.keys( srvHits ).forEach( function ( id ) {
+				contentHits[ id ] = srvHits[ id ];
 			} );
 
 			state.total = parseInt( data.total, 10 ) || 0;
@@ -481,6 +593,7 @@
 			setCount( state.total, libraryTotal );
 			renderPagination();
 			updateBulkBar();
+			paintHits();
 			syncUrl();
 		}
 
@@ -831,7 +944,10 @@
 					node.src = src;
 				} else {
 					node = document.createElement( 'iframe' );
-					node.src = src;
+					// data-page is set transiently by the hit-navigation button;
+					// browser PDF viewers open at #page=N and ignore it otherwise.
+					var atPage = parseInt( btn.getAttribute( 'data-page' ), 10 );
+					node.src = atPage > 0 ? src.split( '#' )[ 0 ] + '#page=' + atPage : src;
 					node.setAttribute( 'title', 'Document preview' );
 				}
 				body.appendChild( node );

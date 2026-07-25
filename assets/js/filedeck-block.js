@@ -42,6 +42,7 @@
 								{ label: __( 'Default (from settings)', 'filedeck' ), value: '' },
 								{ label: __( 'Table', 'filedeck' ), value: 'table' },
 								{ label: __( 'Grid', 'filedeck' ), value: 'grid' },
+								{ label: __( 'Gallery (large thumbnails)', 'filedeck' ), value: 'gallery' },
 								{ label: __( 'Folders', 'filedeck' ), value: 'folders' }
 							],
 							onChange: function ( value ) {

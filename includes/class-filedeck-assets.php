@@ -44,6 +44,10 @@ class FileDeck_Assets {
 				// Fallback shown only when the server returned no message (network
 				// failure); a rate-limit/expiry error carries its own localized text.
 				'leadError' => __( 'Something went wrong. Please try again.', 'filedeck' ),
+				/* translators: %d page number a content-search match was found on. */
+				'hitPage'   => __( 'Found on page %d', 'filedeck' ),
+				/* translators: %d page number to open a document preview at. */
+				'openPage'  => __( 'Open at page %d', 'filedeck' ),
 			)
 		);
 

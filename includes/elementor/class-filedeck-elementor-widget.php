@@ -57,6 +57,7 @@ class FileDeck_Elementor_Widget extends \Elementor\Widget_Base {
 				'options' => array(
 					'table'   => __( 'Table', 'filedeck' ),
 					'grid'    => __( 'Grid', 'filedeck' ),
+					'gallery' => __( 'Gallery (large thumbnails)', 'filedeck' ),
 					'folders' => __( 'Folders', 'filedeck' ),
 				),
 			)

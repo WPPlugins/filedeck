@@ -29,6 +29,37 @@ class FileDeck_Post_Type {
 	const SEARCH_BLOB_OPTION = 'filedeck_search_blobs_built';
 
 	/**
+	 * Targeted-rebuild queue: document IDs whose blob is stale but still
+	 * present, refreshed in batches. Non-autoloaded.
+	 */
+	const BLOB_QUEUE_OPTION = 'filedeck_search_blob_queue';
+	const BLOB_QUEUE_CRON   = 'filedeck_requeue_search_blobs';
+
+	/**
+	 * Queue ceiling. Past this the affected set is most of the library anyway,
+	 * so the whole-library rebuild is both simpler and no slower.
+	 */
+	const BLOB_QUEUE_MAX = 20000;
+
+	/**
+	 * Pre-edit term names, captured on edit_terms so edited_{taxonomy} can tell
+	 * an actual rename from any other term save.
+	 *
+	 * @var array<int,string>
+	 */
+	protected static $term_names_before = array();
+
+	/**
+	 * Terms already invalidated this request. FileDeck_Clients rewrites its
+	 * assignment meta one add_term_meta() call per user, so without this a
+	 * ten-client category would run ten identical term scans and ten identical
+	 * delete loops on a single save.
+	 *
+	 * @var array<int,bool>
+	 */
+	protected static $terms_invalidated = array();
+
+	/**
 	 * Hook registrations.
 	 */
 	public static function init() {
@@ -44,12 +75,209 @@ class FileDeck_Post_Type {
 		add_action( 'added_post_meta', array( __CLASS__, 'blob_on_meta_change' ), 10, 3 );
 		add_action( self::SEARCH_BLOB_CRON, array( __CLASS__, 'build_search_blobs_batch' ) );
 
-		// A renamed term changes every member doc's blob; a term gaining/losing
-		// an access restriction changes what may appear in blobs at all. Both
-		// are rare — a full background rebuild is the simple correct answer.
+		add_action( self::BLOB_QUEUE_CRON, array( __CLASS__, 'process_blob_queue' ) );
+
+		// Term changes that make member documents' blobs stale. These used to
+		// share one handler that deleted EVERY blob on the site and rebuilt from
+		// scratch at 200 documents per 30s — so on a large library any category
+		// save left server-mode search returning nothing for hours. Worse, the
+		// trigger was edited_{taxonomy}, which fires on every term save from the
+		// admin screen: setting a category's access rules (which changes no term
+		// name at all) wiped the whole index.
+		//
+		// The two cases are now separated, because they are not the same problem:
+		//
+		//   Rename / delete — cosmetic. Only that term's documents are affected,
+		//   and a stale blob merely matches an old name. Queued and refreshed IN
+		//   PLACE, so search keeps working throughout.
+		//
+		//   Access-rule change — a document's excerpt, tags and filename may no
+		//   longer belong in a searchable blob at all. That IS fail-closed, so
+		//   those blobs are dropped immediately — but only for the one term's
+		//   documents, not the entire site.
+		//
+		// The pre-edit name comes from 'edit_terms', NOT 'edit_{taxonomy}': the
+		// latter fires AFTER wp_update_term has already written the new name, and
+		// only before clean_term_cache — so reading the "old" name there works
+		// purely by virtue of a warm cache. On a cache miss it returns the NEW
+		// name, the rename compares equal to itself, and the blob silently keeps
+		// the old category name forever.
+		add_action( 'edit_terms', array( __CLASS__, 'capture_term_name' ), 10, 2 );
 		foreach ( array( self::TAX_CAT, self::TAX_TAG ) as $tax ) {
-			add_action( 'edited_' . $tax, array( __CLASS__, 'schedule_blob_rebuild' ) );
-			add_action( 'delete_' . $tax, array( __CLASS__, 'schedule_blob_rebuild' ) );
+			add_action( 'edited_' . $tax, array( __CLASS__, 'blob_on_term_edit' ), 10, 1 );
+			add_action( 'delete_' . $tax, array( __CLASS__, 'blob_on_term_delete' ), 10, 4 );
+		}
+
+		// Restriction meta is written by the premium access/clients UIs, by
+		// importers and by CLI. Hooking the meta itself rather than any one
+		// writer means none of them can forget to invalidate.
+		add_action( 'added_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
+		add_action( 'updated_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
+		add_action( 'deleted_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
+	}
+
+	/**
+	 * Remember a term's name before an edit, so blob_on_term_edit() can tell a
+	 * real rename from a save that changed something else (access rules,
+	 * description, parent) and needs no blob work at all.
+	 *
+	 * Fires on 'edit_terms', which runs before the row is written — so this
+	 * reads the genuine pre-edit name from the database rather than depending
+	 * on the term cache still holding it.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy ('edit_terms' is global, so filter here).
+	 */
+	public static function capture_term_name( $term_id, $taxonomy = '' ) {
+		if ( ! in_array( (string) $taxonomy, array( self::TAX_CAT, self::TAX_TAG ), true ) ) {
+			return;
+		}
+		$term = get_term( (int) $term_id, (string) $taxonomy );
+		if ( $term && ! is_wp_error( $term ) ) {
+			self::$term_names_before[ (int) $term_id ] = (string) $term->name;
+		}
+	}
+
+	/**
+	 * A term was saved: refresh its documents' blobs only if the NAME changed
+	 * (the blob embeds term names, nothing else about a term).
+	 *
+	 * @param int $term_id Term ID.
+	 */
+	public static function blob_on_term_edit( $term_id ) {
+		$term_id = (int) $term_id;
+		$term    = get_term( $term_id );
+		if ( ! $term || is_wp_error( $term ) ) {
+			return;
+		}
+		$before = isset( self::$term_names_before[ $term_id ] ) ? self::$term_names_before[ $term_id ] : null;
+		unset( self::$term_names_before[ $term_id ] );
+
+		// No captured name means we never saw edit_{taxonomy} (a programmatic
+		// path); fall back to refreshing rather than silently skipping.
+		if ( null !== $before && $before === (string) $term->name ) {
+			return;
+		}
+		self::queue_blob_rebuild( self::term_document_ids( $term_id, $term->taxonomy ) );
+	}
+
+	/**
+	 * A term was deleted: its name is still sitting in the blobs of documents
+	 * that were in it, where it would keep producing false matches. Membership
+	 * is already gone by now, which is why WordPress hands us the object IDs.
+	 *
+	 * @param int    $term         Term ID.
+	 * @param int    $tt_id        Term taxonomy ID (unused).
+	 * @param mixed  $deleted_term The deleted term object (unused).
+	 * @param array  $object_ids   Objects that were assigned to the term.
+	 */
+	public static function blob_on_term_delete( $term, $tt_id, $deleted_term, $object_ids = array() ) {
+		unset( $term, $tt_id, $deleted_term );
+		self::queue_blob_rebuild( (array) $object_ids );
+	}
+
+	/**
+	 * A category's access rules changed. Whether a document's excerpt, tags and
+	 * filename may appear in a searchable blob at all depends on this, so the
+	 * affected blobs are dropped NOW (fail-closed) and rebuilt after — a stale
+	 * blob would let a restricted document be matched by its own filename.
+	 *
+	 * @param mixed  $meta_id  Meta ID(s) — unused; an array on delete.
+	 * @param int    $term_id  Term ID.
+	 * @param string $meta_key Meta key.
+	 */
+	public static function blob_on_term_meta_change( $meta_id, $term_id, $meta_key ) {
+		unset( $meta_id );
+		if ( ! class_exists( 'FileDeck_Access' ) ) {
+			return;
+		}
+		$watched = array( FileDeck_Access::TERM_ROLES, FileDeck_Access::TERM_PASSWORD, FileDeck_Access::TERM_USER );
+		if ( ! in_array( (string) $meta_key, $watched, true ) ) {
+			return;
+		}
+
+		$term_id = (int) $term_id;
+		if ( isset( self::$terms_invalidated[ $term_id ] ) ) {
+			return;
+		}
+		self::$terms_invalidated[ $term_id ] = true;
+
+		$ids = self::term_document_ids( $term_id, self::TAX_CAT );
+		if ( ! $ids ) {
+			return;
+		}
+		foreach ( $ids as $id ) {
+			delete_post_meta( (int) $id, self::SEARCH_BLOB_META );
+		}
+		self::queue_blob_rebuild( $ids );
+	}
+
+	/**
+	 * Document IDs assigned to a term.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param string $taxonomy Taxonomy.
+	 * @return int[]
+	 */
+	protected static function term_document_ids( $term_id, $taxonomy ) {
+		$ids = get_objects_in_term( (int) $term_id, (string) $taxonomy );
+		return is_wp_error( $ids ) ? array() : array_map( 'intval', (array) $ids );
+	}
+
+	/**
+	 * Add documents to the targeted rebuild queue.
+	 *
+	 * Blobs are NOT deleted here — the queued documents keep their existing
+	 * (briefly stale) blob until refreshed, so search stays usable. Callers
+	 * that need fail-closed behaviour delete first, then queue.
+	 *
+	 * @param int[] $post_ids Document IDs.
+	 */
+	public static function queue_blob_rebuild( $post_ids ) {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $post_ids ) ) ) );
+		if ( ! $ids ) {
+			return;
+		}
+
+		$queue = (array) get_option( self::BLOB_QUEUE_OPTION, array() );
+		$queue = array_values( array_unique( array_merge( array_map( 'intval', $queue ), $ids ) ) );
+
+		if ( count( $queue ) > self::BLOB_QUEUE_MAX ) {
+			// More documents than the queue is worth carrying — at this size the
+			// affected set is most of the library, so the whole-library path is
+			// no slower and needs no bookkeeping.
+			delete_option( self::BLOB_QUEUE_OPTION );
+			self::rebuild_all_blobs();
+			return;
+		}
+
+		update_option( self::BLOB_QUEUE_OPTION, $queue, false );
+		if ( ! wp_next_scheduled( self::BLOB_QUEUE_CRON ) ) {
+			wp_schedule_single_event( time() + 10, self::BLOB_QUEUE_CRON );
+		}
+	}
+
+	/**
+	 * Cron: refresh one batch of queued blobs, rescheduling until the queue is
+	 * empty.
+	 */
+	public static function process_blob_queue() {
+		$queue = (array) get_option( self::BLOB_QUEUE_OPTION, array() );
+		if ( ! $queue ) {
+			delete_option( self::BLOB_QUEUE_OPTION );
+			return;
+		}
+
+		$batch = array_splice( $queue, 0, 200 );
+		foreach ( $batch as $post_id ) {
+			self::update_search_blob( (int) $post_id );
+		}
+
+		if ( $queue ) {
+			update_option( self::BLOB_QUEUE_OPTION, array_values( $queue ), false );
+			wp_schedule_single_event( time() + 15, self::BLOB_QUEUE_CRON );
+		} else {
+			delete_option( self::BLOB_QUEUE_OPTION );
 		}
 	}
 
@@ -81,7 +309,14 @@ class FileDeck_Post_Type {
 			$file_id = (int) get_post_meta( $post->ID, '_filedeck_file_id', true );
 			$parts[] = get_the_excerpt( $post );
 			$parts[] = ( $tags && ! is_wp_error( $tags ) ) ? implode( ' ', wp_list_pluck( $tags, 'name' ) ) : '';
-			$parts[] = $file_id ? wp_basename( (string) get_attached_file( $file_id ) ) : '';
+			// Display name, not the raw basename: a vaulted file (view-only docs
+			// are vaulted without being restricted) is stored under a random
+			// prefix, and the blob must match what the inline index matches.
+			$parts[] = $file_id
+				? ( class_exists( 'FileDeck_Files' )
+					? FileDeck_Files::display_filename( $file_id )
+					: wp_basename( (string) get_attached_file( $file_id ) ) )
+				: '';
 		}
 
 		/**
@@ -131,14 +366,29 @@ class FileDeck_Post_Type {
 	}
 
 	/**
-	 * Schedule a full background blob rebuild (term rename/deletion, term
-	 * access change). Existing blobs are dropped so the batch re-creates them;
-	 * server-mode search may briefly return partial results while it runs.
+	 * Drop every blob and rebuild the lot in the background.
+	 *
+	 * The blunt instrument, and no longer the default: it leaves server-mode
+	 * search returning nothing until the batch catches up (200 documents per
+	 * 30s), which on a large library is hours. Reserved for the case where the
+	 * targeted queue would be larger than the library is worth tracking, plus
+	 * anything that genuinely invalidates everything.
 	 */
-	public static function schedule_blob_rebuild() {
+	public static function rebuild_all_blobs() {
 		delete_metadata( 'post', 0, self::SEARCH_BLOB_META, '', true );
 		delete_option( self::SEARCH_BLOB_OPTION );
+		delete_option( self::BLOB_QUEUE_OPTION );
 		self::ensure_search_blobs();
+	}
+
+	/**
+	 * Back-compat alias for the pre-2.19.2 name.
+	 *
+	 * @deprecated Use rebuild_all_blobs(), or queue_blob_rebuild() for the
+	 *             targeted path that keeps search working.
+	 */
+	public static function schedule_blob_rebuild() {
+		self::rebuild_all_blobs();
 	}
 
 	/**
