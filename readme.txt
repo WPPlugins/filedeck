@@ -4,7 +4,7 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.24.1
+Stable tag: 2.24.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 

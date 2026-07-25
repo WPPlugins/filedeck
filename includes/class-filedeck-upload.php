@@ -88,13 +88,26 @@ class FileDeck_Upload {
 			FILEDECK_VERSION,
 			true
 		);
+		// Pro: chunked, resumable transport for files bigger than one request can
+		// carry. Absent in the free build, where the script falls back to the
+		// single-request path on its own.
+		$chunked = null;
+		if ( class_exists( 'FileDeck_Chunked' ) ) {
+			$chunked = array(
+				'chunkSize' => FileDeck_Chunked::chunk_bytes(),
+				'maxBytes'  => FileDeck_Chunked::max_bytes(),
+				'maxLabel'  => size_format( FileDeck_Chunked::max_bytes() ),
+			);
+		}
+
 		wp_localize_script(
 			'filedeck-upload',
 			'filedeckUpload',
 			array(
-				'root'  => esc_url_raw( rest_url( 'filedeck/v1' ) ),
-				'nonce' => wp_create_nonce( 'wp_rest' ),
-				'i18n'  => array(
+				'root'    => esc_url_raw( rest_url( 'filedeck/v1' ) ),
+				'nonce'   => wp_create_nonce( 'wp_rest' ),
+				'chunked' => $chunked,
+				'i18n'    => array(
 					'uploading' => __( 'Uploading…', 'filedeck' ),
 					'failed'    => __( 'Upload failed', 'filedeck' ),
 					'done'      => __( 'Created', 'filedeck' ),
@@ -102,6 +115,12 @@ class FileDeck_Upload {
 					'remove'    => __( 'Remove from list', 'filedeck' ),
 					'saving'    => __( 'Saving…', 'filedeck' ),
 					'saved'     => __( 'Saved', 'filedeck' ),
+					/* translators: %d: percentage of the file uploaded so far. */
+					'progress'  => __( 'Uploading… %d%%', 'filedeck' ),
+					'assembling' => __( 'Assembling…', 'filedeck' ),
+					'retrying'  => __( 'Connection lost — resuming…', 'filedeck' ),
+					/* translators: %s: human-readable maximum file size. */
+					'tooBig'    => __( 'Larger than the %s limit for this site', 'filedeck' ),
 				),
 			)
 		);

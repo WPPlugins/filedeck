@@ -68,7 +68,215 @@
 		} );
 	}
 
+	function setStatus( row, text ) {
+		var el = row.querySelector( '.fdk-up-status' );
+		if ( el ) {
+			el.textContent = text;
+		}
+	}
+
+	function sprintf1( tpl, value ) {
+		return String( tpl ).replace( /%d|%s/, value );
+	}
+
+	/**
+	 * Pro: send a large file as a series of small requests.
+	 *
+	 * The single-request path is bounded by the server's post_max_size, so
+	 * anything past one chunk goes through init -> chunk… -> finish instead.
+	 * A failed chunk re-asks the server how much it actually holds and carries
+	 * on from there, which is what makes a dropped connection resume rather
+	 * than restart.
+	 */
+	function uploadChunked( job, done ) {
+		var conf = cfg.chunked;
+		var size = job.file.size;
+		var id = null;
+		var sent = 0;
+
+		function fail( message ) {
+			// Best-effort tidy-up so an abandoned session isn't left on disk
+			// until the daily collector runs.
+			if ( id ) {
+				fetch( cfg.root + '/upload/abort?id=' + encodeURIComponent( id ), {
+					method: 'POST',
+					headers: { 'X-WP-Nonce': cfg.nonce },
+					credentials: 'same-origin'
+				} ).catch( function () {} );
+			}
+			renderError( job.row, message || i18n.failed || 'Upload failed' );
+			done();
+		}
+
+		function progress() {
+			var pct = size ? Math.floor( ( sent / size ) * 100 ) : 0;
+			setStatus( job.row, sprintf1( i18n.progress || 'Uploading… %d%%', pct ) );
+		}
+
+		// Ask the server where it thinks we are, then continue from there.
+		function resync() {
+			return fetch( cfg.root + '/upload/status?id=' + encodeURIComponent( id ), {
+				headers: { 'X-WP-Nonce': cfg.nonce },
+				credentials: 'same-origin'
+			} )
+				.then( function ( r ) {
+					return r.ok ? r.json() : null;
+				} )
+				.then( function ( data ) {
+					if ( ! data ) {
+						return false;
+					}
+					sent = parseInt( data.received, 10 ) || 0;
+					return true;
+				} )
+				.catch( function () {
+					return false;
+				} );
+		}
+
+		function sendNext( attempt ) {
+			if ( sent >= size ) {
+				return finish();
+			}
+			var slice = job.file.slice( sent, Math.min( sent + conf.chunkSize, size ) );
+
+			fetch(
+				cfg.root + '/upload/chunk?id=' + encodeURIComponent( id ) + '&offset=' + sent,
+				{
+					method: 'POST',
+					headers: {
+						'X-WP-Nonce': cfg.nonce,
+						// Keep WordPress from parsing the body as params — the
+						// chunk is raw bytes, and id/offset ride the query string.
+						'Content-Type': 'application/octet-stream'
+					},
+					body: slice,
+					credentials: 'same-origin'
+				}
+			)
+				.then( function ( r ) {
+					return r.json().then( function ( data ) {
+						return { status: r.status, ok: r.ok, data: data };
+					} ).catch( function () {
+						return { status: r.status, ok: r.ok, data: null };
+					} );
+				} )
+				.then( function ( res ) {
+					if ( res.ok && res.data ) {
+						sent = parseInt( res.data.received, 10 );
+						progress();
+						return sendNext( 0 );
+					}
+					// The server disagrees about position: adopt its number.
+					if ( 409 === res.status && res.data && typeof res.data.received !== 'undefined' ) {
+						sent = parseInt( res.data.received, 10 ) || 0;
+						return sendNext( 0 );
+					}
+					// 4xx other than a resync is a refusal, not a blip.
+					if ( res.status >= 400 && res.status < 500 && 409 !== res.status ) {
+						return fail( res.data && res.data.message ? res.data.message : null );
+					}
+					return retry( attempt );
+				} )
+				.catch( function () {
+					return retry( attempt );
+				} );
+		}
+
+		function retry( attempt ) {
+			if ( attempt >= 3 ) {
+				return fail();
+			}
+			setStatus( job.row, i18n.retrying || 'Connection lost — resuming…' );
+			return new Promise( function ( resolve ) {
+				setTimeout( resolve, 800 * ( attempt + 1 ) );
+			} )
+				.then( resync )
+				.then( function () {
+					return sendNext( attempt + 1 );
+				} );
+		}
+
+		function finish() {
+			setStatus( job.row, i18n.assembling || 'Assembling…' );
+			return fetch( cfg.root + '/upload/finish', {
+				method: 'POST',
+				headers: {
+					'X-WP-Nonce': cfg.nonce,
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify( {
+					id: id,
+					category: catSel ? catSel.value : '0',
+					tags: tagInp ? tagInp.value : ''
+				} ),
+				credentials: 'same-origin'
+			} )
+				.then( function ( r ) {
+					return r.json().then( function ( data ) {
+						return { ok: r.ok, data: data };
+					} );
+				} )
+				.then( function ( res ) {
+					if ( res.ok && res.data && res.data.id ) {
+						id = null; // Consumed by the server; nothing to abort.
+						renderDone( job.row, res.data );
+						done();
+						return;
+					}
+					fail( res.data && res.data.message ? res.data.message : null );
+				} )
+				.catch( function () {
+					fail();
+				} );
+		}
+
+		// Refuse locally what the server would refuse anyway, so a long upload
+		// doesn't run before being rejected.
+		if ( conf.maxBytes && size > conf.maxBytes ) {
+			renderError( job.row, sprintf1( i18n.tooBig || 'Larger than the %s limit for this site', conf.maxLabel ) );
+			done();
+			return;
+		}
+
+		fetch( cfg.root + '/upload/init', {
+			method: 'POST',
+			headers: {
+				'X-WP-Nonce': cfg.nonce,
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify( { filename: job.file.name, size: size } ),
+			credentials: 'same-origin'
+		} )
+			.then( function ( r ) {
+				return r.json().then( function ( data ) {
+					return { ok: r.ok, data: data };
+				} );
+			} )
+			.then( function ( res ) {
+				if ( ! res.ok || ! res.data || ! res.data.id ) {
+					return fail( res.data && res.data.message ? res.data.message : null );
+				}
+				id = res.data.id;
+				if ( res.data.chunk_size ) {
+					conf = { chunkSize: res.data.chunk_size, maxBytes: conf.maxBytes, maxLabel: conf.maxLabel };
+				}
+				progress();
+				return sendNext( 0 );
+			} )
+			.catch( function () {
+				fail();
+			} );
+	}
+
 	function upload( job, done ) {
+		// Anything that fits in a single chunk keeps the simpler one-request
+		// path; only genuinely large files pay for the extra round trips.
+		if ( cfg.chunked && cfg.chunked.chunkSize && job.file.size > cfg.chunked.chunkSize ) {
+			uploadChunked( job, done );
+			return;
+		}
+
 		var fd = new FormData();
 		fd.append( 'file', job.file );
 		fd.append( 'category', catSel ? catSel.value : '0' );
