@@ -504,7 +504,7 @@ class FileDeck_Settings {
 
 		$clean['per_page'] = isset( $input['per_page'] ) ? max( 1, min( 500, absint( $input['per_page'] ) ) ) : $defaults['per_page'];
 
-		$clean['link_style'] = ( isset( $input['link_style'] ) && in_array( $input['link_style'], array( 'button', 'button_icon', 'icon', 'text' ), true ) )
+		$clean['link_style'] = ( isset( $input['link_style'] ) && in_array( $input['link_style'], array( 'button', 'button_icon', 'button_icon_only', 'icon', 'icon_text', 'text' ), true ) )
 			? $input['link_style']
 			: $defaults['link_style'];
 
@@ -762,6 +762,78 @@ class FileDeck_Settings {
 	}
 
 	/**
+	 * Arrange the settings tabs into named groups for the nav rail.
+	 *
+	 * Thirteen tabs in one horizontal row wrapped onto three lines and gave no
+	 * clue which of them held the setting you were after. Grouping them is
+	 * navigation only — each tab is still its own panel, and exactly one panel
+	 * is visible at a time, because the standalone panels (the search and AI
+	 * index managers) carry their own <form> and therefore render outside the
+	 * options.php form, after the Save button. Stacking a whole group onto one
+	 * screen would split any group that mixes the two across it.
+	 *
+	 * The `filedeck_settings_tabs` filter keeps its slug => label contract, so
+	 * this maps slugs to groups separately rather than changing it. A tab this
+	 * map doesn't know — a future one, or a third party's — is not dropped: it
+	 * falls into a trailing "More" group.
+	 *
+	 * @param array<string,string> $tabs slug => label, in registration order.
+	 * @return array<int,array{title:string,tabs:array<string,string>}>
+	 */
+	public static function grouped_tabs( $tabs ) {
+		$map = array(
+			array(
+				'title' => __( 'Library', 'filedeck' ),
+				'slugs' => array( 'display', 'features' ),
+			),
+			array(
+				'title' => __( 'Search', 'filedeck' ),
+				'slugs' => array( 'search-index', 'ocr' ),
+			),
+			array(
+				'title' => __( 'AI', 'filedeck' ),
+				'slugs' => array( 'ai-search', 'ask', 'ai-index' ),
+			),
+			array(
+				'title' => __( 'Workflow', 'filedeck' ),
+				'slugs' => array( 'lifecycle', 'submissions', 'downloads', 'health' ),
+			),
+			array(
+				'title' => __( 'Privacy & data', 'filedeck' ),
+				'slugs' => array( 'privacy', 'data' ),
+			),
+		);
+
+		$groups = array();
+		$placed = array();
+		foreach ( $map as $group ) {
+			$members = array();
+			foreach ( $group['slugs'] as $slug ) {
+				if ( isset( $tabs[ $slug ] ) ) {
+					$members[ $slug ] = $tabs[ $slug ];
+					$placed[ $slug ]  = true;
+				}
+			}
+			if ( $members ) {
+				$groups[] = array(
+					'title' => $group['title'],
+					'tabs'  => $members,
+				);
+			}
+		}
+
+		$leftover = array_diff_key( $tabs, $placed );
+		if ( $leftover ) {
+			$groups[] = array(
+				'title' => __( 'More', 'filedeck' ),
+				'tabs'  => $leftover,
+			);
+		}
+
+		return $groups;
+	}
+
+	/**
 	 * Render the settings page.
 	 */
 	public static function render_page() {
@@ -783,11 +855,31 @@ class FileDeck_Settings {
 			$fdk_tabs['data'] = __( 'Data', 'filedeck' );
 			?>
 			<div class="fdk-settings">
-				<nav class="nav-tab-wrapper fdk-tab-nav" role="tablist" aria-label="<?php esc_attr_e( 'FileDeck settings sections', 'filedeck' ); ?>">
-					<?php $fdk_first = true; foreach ( $fdk_tabs as $fdk_slug => $fdk_label ) : ?>
-						<a href="#fdk-panel-<?php echo esc_attr( $fdk_slug ); ?>" class="nav-tab<?php echo $fdk_first ? ' nav-tab-active' : ''; ?>" role="tab" data-fdk-tab="<?php echo esc_attr( $fdk_slug ); ?>" aria-selected="<?php echo $fdk_first ? 'true' : 'false'; ?>"><?php echo esc_html( $fdk_label ); ?></a>
-					<?php $fdk_first = false; endforeach; ?>
+				<nav class="fdk-tab-nav" role="tablist" aria-label="<?php esc_attr_e( 'FileDeck settings sections', 'filedeck' ); ?>">
+					<?php
+					$fdk_first = true;
+					foreach ( self::grouped_tabs( $fdk_tabs ) as $fdk_group ) :
+						?>
+						<div class="fdk-nav-group" role="presentation">
+							<?php
+							/*
+							 * The group heading is visual grouping only, so it is
+							 * hidden from assistive tech: keeping the tablist's
+							 * children as tabs preserves the ARIA tab pattern, and
+							 * the tab names ("Scanned OCR", "AI Index") already say
+							 * what they are without it.
+							 */
+							?>
+							<span class="fdk-nav-group-title" aria-hidden="true"><?php echo esc_html( $fdk_group['title'] ); ?></span>
+							<?php foreach ( $fdk_group['tabs'] as $fdk_slug => $fdk_label ) : ?>
+								<a href="#fdk-panel-<?php echo esc_attr( $fdk_slug ); ?>" class="fdk-nav-tab<?php echo $fdk_first ? ' is-current' : ''; ?>" role="tab" data-fdk-tab="<?php echo esc_attr( $fdk_slug ); ?>" aria-selected="<?php echo $fdk_first ? 'true' : 'false'; ?>"><?php echo esc_html( $fdk_label ); ?></a>
+								<?php $fdk_first = false; ?>
+							<?php endforeach; ?>
+						</div>
+					<?php endforeach; ?>
 				</nav>
+
+				<div class="fdk-settings-body">
 
 				<form method="post" action="options.php">
 					<?php settings_fields( 'filedeck' ); ?>
@@ -891,8 +983,10 @@ class FileDeck_Settings {
 						<td>
 							<select id="fdk-link-style" name="<?php echo esc_attr( self::OPTION ); ?>[link_style]">
 								<option value="button" <?php selected( $s['link_style'], 'button' ); ?>><?php esc_html_e( 'Button', 'filedeck' ); ?></option>
-								<option value="button_icon" <?php selected( $s['link_style'], 'button_icon' ); ?>><?php esc_html_e( 'Button with icon', 'filedeck' ); ?></option>
+								<option value="button_icon" <?php selected( $s['link_style'], 'button_icon' ); ?>><?php esc_html_e( 'Button with icon and text', 'filedeck' ); ?></option>
+								<option value="button_icon_only" <?php selected( $s['link_style'], 'button_icon_only' ); ?>><?php esc_html_e( 'Button with icon only', 'filedeck' ); ?></option>
 								<option value="icon" <?php selected( $s['link_style'], 'icon' ); ?>><?php esc_html_e( 'Icon only', 'filedeck' ); ?></option>
+								<option value="icon_text" <?php selected( $s['link_style'], 'icon_text' ); ?>><?php esc_html_e( 'Icon and text link', 'filedeck' ); ?></option>
 								<option value="text" <?php selected( $s['link_style'], 'text' ); ?>><?php esc_html_e( 'Text link', 'filedeck' ); ?></option>
 							</select>
 						</td>
@@ -987,6 +1081,7 @@ class FileDeck_Settings {
 				 */
 				do_action( 'filedeck_settings_standalone_panels', $s );
 				?>
+				</div><!-- /fdk-settings-body -->
 			</div><!-- /fdk-settings -->
 
 		</div>
@@ -1000,11 +1095,78 @@ class FileDeck_Settings {
 	 */
 	public static function screen_css() {
 		return <<<'CSS'
+/* No JS: the rail stays hidden and every panel renders in sequence. */
 .fdk-settings .fdk-tab-nav { display: none; }
-.fdk-settings.fdk-has-tabs .fdk-tab-nav { display: block; margin-bottom: 1.5em; }
 .fdk-settings.fdk-has-tabs .fdk-settings-panel { display: none; }
 .fdk-settings.fdk-has-tabs .fdk-settings-panel.is-active { display: block; }
 .fdk-settings.fdk-has-tabs .fdk-settings-panel > h2:first-child { margin-top: .4em; }
+
+.fdk-settings.fdk-has-tabs {
+	display: grid;
+	grid-template-columns: 12.5rem minmax(0, 1fr);
+	gap: 2rem;
+	align-items: start;
+	margin-top: 1.5em;
+}
+
+.fdk-settings.fdk-has-tabs .fdk-tab-nav {
+	display: block;
+	position: sticky;
+	top: 46px;
+}
+
+.fdk-nav-group + .fdk-nav-group { margin-top: 1.1em; }
+
+.fdk-nav-group-title {
+	display: block;
+	margin-bottom: .35em;
+	padding-left: 10px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: .05em;
+	text-transform: uppercase;
+	color: #646970;
+}
+
+.fdk-nav-tab {
+	display: block;
+	padding: 6px 10px;
+	border-left: 3px solid transparent;
+	border-radius: 0 4px 4px 0;
+	color: #2c3338;
+	text-decoration: none;
+	line-height: 1.4;
+}
+
+.fdk-nav-tab:hover,
+.fdk-nav-tab:focus {
+	background: rgba(0, 0, 0, .04);
+	color: #1d2327;
+}
+
+.fdk-nav-tab:focus-visible {
+	outline: 2px solid var(--fdk-admin-accent, #1e40af);
+	outline-offset: -2px;
+}
+
+.fdk-nav-tab.is-current {
+	background: var(--fdk-blue-50, #eff6ff);
+	border-left-color: var(--fdk-admin-accent, #1e40af);
+	color: #1d2327;
+	font-weight: 600;
+}
+
+/* The rail would be taller than most panels; stack below WordPress's own
+   mobile-admin breakpoint rather than squeezing two columns. */
+@media screen and (max-width: 782px) {
+	.fdk-settings.fdk-has-tabs {
+		display: block;
+	}
+	.fdk-settings.fdk-has-tabs .fdk-tab-nav {
+		position: static;
+		margin-bottom: 1.5em;
+	}
+}
 CSS;
 	}
 
@@ -1018,7 +1180,7 @@ CSS;
 ( function () {
 	var root = document.querySelector( '.fdk-settings' );
 	if ( ! root ) { return; }
-	var tabs   = Array.prototype.slice.call( root.querySelectorAll( '.fdk-tab-nav .nav-tab' ) );
+	var tabs   = Array.prototype.slice.call( root.querySelectorAll( '.fdk-tab-nav [data-fdk-tab]' ) );
 	var panels = Array.prototype.slice.call( root.querySelectorAll( '.fdk-settings-panel' ) );
 	var save   = root.querySelector( '.fdk-settings-save' );
 	if ( ! tabs.length ) { return; }
@@ -1037,11 +1199,19 @@ CSS;
 		if ( save ) { save.style.display = standalone ? 'none' : ''; }
 		tabs.forEach( function ( t ) {
 			var on = t.getAttribute( 'data-fdk-tab' ) === slug;
-			t.classList.toggle( 'nav-tab-active', on );
+			t.classList.toggle( 'is-current', on );
 			t.setAttribute( 'aria-selected', on ? 'true' : 'false' );
 		} );
 		if ( store ) {
 			try { window.localStorage.setItem( 'fdkSettingsTab', slug ); } catch ( e ) {}
+			// Put the open panel in the URL so it can be copied and shared.
+			// replaceState, not a location.hash assignment: assigning the hash
+			// would jump-scroll the panel under the admin bar. It deliberately
+			// does NOT add a history entry — thirteen tab clicks should not cost
+			// thirteen presses of Back to leave the page.
+			if ( window.history && window.history.replaceState ) {
+				try { window.history.replaceState( null, '', '#fdk-panel-' + slug ); } catch ( e ) {}
+			}
 		}
 		return true;
 	}
@@ -1051,6 +1221,16 @@ CSS;
 			e.preventDefault();
 			activate( t.getAttribute( 'data-fdk-tab' ), true );
 		} );
+	} );
+
+	// A #fdk-panel-x link followed while already on this screen is a
+	// same-document navigation: nothing reloads, so without this the URL would
+	// change and the panel would not. Other screens link in this way (the AI
+	// index notices, for one), and now that switching a tab writes the hash, a
+	// pasted or re-followed link has to land on the right panel.
+	window.addEventListener( 'hashchange', function () {
+		var slug = ( window.location.hash || '' ).replace( '#fdk-panel-', '' );
+		if ( slug ) { activate( slug, false ); }
 	} );
 
 	// Restore the last-used tab after a save reload, or honor a #hash deep link.

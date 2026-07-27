@@ -4,7 +4,7 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.24.3
+Stable tag: 2.29.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,7 +21,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 = What you won't find elsewhere =
 
 * **Full-text document search** – Pro searches *inside* your PDFs, Office and text files (with optional OCR for scanned documents) — on your own server, so documents never leave your site
-* **One-click migration** – switching from Download Monitor, WordPress Download Manager, Document Library Lite/Pro or Shared Files? FileDeck imports your whole library straight from your own database — no export files, no column mapping
+* **One-click migration** – switching from Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List or Advanced File Manager? FileDeck imports your whole library straight from your own database — no export files, no column mapping
 * **Large file uploads** – drawings, scans and video upload in resumable chunks, so your host's upload limit is no longer the ceiling and a dropped connection resumes instead of restarting
 * **Library event webhooks** – a signed JSON POST when a document is published, updated, retired or deleted; point Zapier, Make or your own system at it
 * **Client areas** – give each client a private document portal with uploads and email notifications
@@ -60,7 +60,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
 * **Access control & protected files** – role and password restrictions with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
-* **One-click migration** – from Download Monitor, WordPress Download Manager, Document Library Lite/Pro and Shared Files (see above)
+* **One-click migration** – from Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List and Advanced File Manager (see above)
 * **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
@@ -69,7 +69,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 
 Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds semantic search and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
 
-Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, and Shared Files are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
+Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, Shared Files, Simple File List, and Advanced File Manager are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
 
 = Quick start =
 
@@ -89,7 +89,7 @@ Use the **Document Library block** or the `[filedeck]` shortcode to place librar
 * `per_page` – documents per page
 * `sort_by` – title, date, modified, menu_order
 * `sort_order` – asc or desc
-* `link_style` – button, button_icon, icon, text
+* `link_style` – button, button_icon, button_icon_only, icon, icon_text, text
 * `dl_text` – custom text for the download button/link (default "Download")
 * `image_lightbox` – set to 0 to stop featured images opening in a lightbox
 * `wrap` – set to 0 to keep every document on a single truncated row
@@ -153,6 +153,35 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 5. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.29.1 =
+* Fixed: watermarked and view-only PDFs now open properly in the browser's built-in viewer. Because the viewer fetches a document in pieces and each piece was stamped separately, it could stitch together parts of slightly different copies and fail to render.
+* Fixed: zip downloads use each document's real filename — files kept in protected storage came through under a scrambled name. The front-end edit form showed that same scrambled name for the attached file.
+* Fixed: the standalone `[filedeck_download]` button respects a document's expiry date and its view-only setting, instead of offering a Download button the download itself would then refuse.
+* Fixed: a resumed upload no longer risks reassembling incorrectly when the connection drops and a piece is sent twice.
+* Fixed: downloading an empty file completes cleanly instead of leaving the browser waiting.
+* Security and reliability improvements.
+
+= 2.29.0 =
+* Improved: the Settings screen's tabs are now a grouped sidebar — Library, Search, AI, Workflow, and Privacy & data — instead of a row of thirteen tabs that wrapped onto three lines. Every setting is where it was; it's just easier to find. The open section is also in the page address now, so you can bookmark or share a link to it.
+
+= 2.28.1 =
+* Improved: every page of your site loads a little less of FileDeck. Around 150KB of code that only the admin screens use is no longer read on visitor-facing requests.
+
+= 2.28.0 =
+* Improved: the FileDeck admin menu is shorter and better organised. The screens that do the same job are grouped behind one menu item each — **Import & Export** (upload, bulk add & export, migrate), **Insights** (analytics, activity log, review cycles) and **People** (leads, subscribers, acknowledgments) — with tabs to move between them. Nothing was removed or renamed, and every existing bookmark still works.
+
+= 2.27.1 =
+* Improved: libraries with many documents render noticeably faster. Building the page no longer does per-document lookups for each file and thumbnail, so a page of documents now costs the same handful of database queries whether it lists ten documents or five hundred.
+
+= 2.27.0 =
+* Added (Pro): one-click import from Advanced File Manager — a managed folder becomes a document library, with sub-folders as nested categories and the files copied into your Media Library.
+
+= 2.26.0 =
+* Added: two more download link styles — a compact icon-only button, and an icon next to a plain text link — joining the existing button, button-with-icon, icon-only and text-link options. Set them under Documents → Settings → Display, or per library with `link_style` in the shortcode.
+
+= 2.25.0 =
+* Added (Pro): one-click import from Simple File List — files, folders, descriptions, dates and access restrictions, read straight from your own site whether or not the plugin is still active.
 
 = 2.24.0 =
 * Improved (AI): semantic search and "Ask this library" now consider every document in the library. On large libraries results were previously drawn from a subset, chosen by how recently a document was indexed rather than by how well it matched. Existing libraries repair themselves in the background; no reindex and no AI provider usage.

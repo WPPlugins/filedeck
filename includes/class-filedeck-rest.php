@@ -304,8 +304,12 @@ class FileDeck_REST {
 	 *
 	 * @param string $path        Absolute file path.
 	 * @param string $disposition 'attachment' or 'inline'.
+	 * @param string $filename    Display filename ('' = basename of $path).
+	 * @param bool   $ranges      Whether this file's bytes are stable across
+	 *                            requests. False for a body regenerated per
+	 *                            request (see the Accept-Ranges note below).
 	 */
-	public static function stream( $path, $disposition = 'attachment', $filename = '' ) {
+	public static function stream( $path, $disposition = 'attachment', $filename = '', $ranges = true ) {
 		$disposition = 'inline' === $disposition ? 'inline' : 'attachment';
 		$filename    = '' !== (string) $filename ? (string) $filename : wp_basename( $path );
 		// MIME from the DISPLAY name, not the path being read: a transformed
@@ -332,11 +336,19 @@ class FileDeck_REST {
 		// video file — it can only play from the start — and a resumed download
 		// restarts. Media elements ask for a range immediately, so "open in
 		// browser" on a large video was effectively unusable.
+		//
+		// $ranges === false turns them off for a body that is REBUILT per
+		// request (the AI tier's watermarked temp copy: the footer carries a
+		// minute-resolution timestamp and Ghostscript writes a fresh /ID and
+		// /CreationDate every run). Byte N of one response is then not byte N of
+		// the next, so a client assembling several ranges — pdf.js does this on
+		// every inline PDF — would splice two different documents together.
+		// Same guard, and the same reason, as FileDeck_Zip's 'Accept-Ranges: none'.
 		$start  = 0;
 		$end    = $size > 0 ? $size - 1 : 0;
 		$ranged = false;
 		$range  = isset( $_SERVER['HTTP_RANGE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) ) : '';
-		if ( $size > 0 && '' !== $range && preg_match( '/^bytes=(\d*)-(\d*)$/', $range, $m ) ) {
+		if ( $ranges && $size > 0 && '' !== $range && preg_match( '/^bytes=(\d*)-(\d*)$/', $range, $m ) ) {
 			$has_start = '' !== $m[1];
 			$has_end   = '' !== $m[2];
 			if ( $has_start ) {
@@ -357,7 +369,7 @@ class FileDeck_REST {
 		nocache_headers();
 		header( 'Content-Type: ' . $mime );
 		header( 'Content-Disposition: ' . $disposition . '; ' . self::disposition_filename( $filename ) );
-		header( 'Accept-Ranges: bytes' );
+		header( 'Accept-Ranges: ' . ( $ranges ? 'bytes' : 'none' ) );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'X-Robots-Tag: noindex' );
 
@@ -365,7 +377,10 @@ class FileDeck_REST {
 			status_header( 206 );
 			header( 'Content-Range: bytes ' . $start . '-' . $end . '/' . $size );
 		}
-		header( 'Content-Length: ' . (string) ( $end - $start + 1 ) );
+		// An empty file is 0 bytes, not one: $end is pinned to 0 when $size is 0,
+		// so the inclusive-range arithmetic would otherwise promise a byte that
+		// read_range() never sends.
+		header( 'Content-Length: ' . (string) ( $size > 0 ? ( $end - $start + 1 ) : 0 ) );
 
 		self::read_range( $path, $start, $end );
 		exit;
@@ -620,13 +635,59 @@ class FileDeck_REST {
 		if ( (bool) apply_filters( 'filedeck_skip_rate_limit', false, $bucket ) ) {
 			return false;
 		}
-		$key   = 'filedeck_cap_' . $bucket . '_' . gmdate( 'Ymd' );
-		$count = (int) get_transient( $key );
-		if ( $count >= (int) $max ) {
-			return true;
+		$key = 'filedeck_cap_' . $bucket . '_' . gmdate( 'Ymd' );
+		$max = (int) $max;
+
+		// Claim a slot with an ATOMIC increment, then judge the result. A
+		// read-then-write (get_transient, compare, set_transient) loses updates
+		// under concurrency: fifty simultaneous requests all read the same count
+		// and all write count+1, so fifty paid provider calls advance the counter
+		// by one. That defeats the whole point of this ceiling, which exists
+		// because rotating IPs already sidestep the per-IP throttle.
+		$count = self::bump_counter( $key, DAY_IN_SECONDS );
+
+		// The claim is taken before the verdict, so an over-cap request has
+		// already consumed its (rejected) slot — the counter can run slightly
+		// past $max under load, which is the safe direction for a spend brake.
+		return $count > $max;
+	}
+
+	/**
+	 * Add 1 to a counter without losing concurrent increments, and return the
+	 * new value (1 for the first caller).
+	 *
+	 * @param string $key Transient key.
+	 * @param int    $ttl Lifetime in seconds.
+	 * @return int New counter value.
+	 */
+	protected static function bump_counter( $key, $ttl ) {
+		// A real (external) object cache has an atomic INCR in the backend.
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
+			wp_cache_add( $key, 0, 'filedeck', $ttl );
+			$new = wp_cache_incr( $key, 1, 'filedeck' );
+			// An unreadable counter must not read as "plenty of budget left".
+			return ( false === $new ) ? PHP_INT_MAX : (int) $new;
 		}
-		set_transient( $key, $count + 1, DAY_IN_SECONDS );
-		return false;
+
+		// Otherwise the transient is a plain options row, and a single UPDATE
+		// statement is atomic in MySQL — every concurrent request gets its own
+		// increment instead of all writing the same stale value.
+		global $wpdb;
+		$name    = '_transient_' . $key;
+		$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- atomic read-modify-write; the transient API cannot express it.
+			$wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s", $name )
+		);
+		if ( ! $updated ) {
+			// No row yet (first call of the day). set_transient writes the
+			// companion timeout row too, so the counter still expires.
+			set_transient( $key, 1, $ttl );
+			return 1;
+		}
+		// The UPDATE went behind the options cache; drop the stale entry so the
+		// read below sees what we just wrote. (Transients with an expiry are not
+		// autoloaded, so `alloptions` is not involved.)
+		wp_cache_delete( $name, 'options' );
+		return (int) get_option( $name, 1 );
 	}
 
 	/**

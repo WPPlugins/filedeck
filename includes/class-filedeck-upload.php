@@ -274,6 +274,19 @@ class FileDeck_Upload {
 			FileDeck_Search::index_document( $doc );
 		}
 
+		// Vault the file (and checksum it) NOW. FileDeck_Files hooks save_post,
+		// but the wp_insert_post() above fired it before _filedeck_file_id and
+		// the category existed, so both callbacks no-oped — and nothing else
+		// re-syncs (files.php only listens on save_post and edited_<TAX_CAT>).
+		// Without this an upload into a restricted category is padlocked in the
+		// UI yet still served in the clear at its wp-content/uploads URL, and
+		// listed with its source_url by an anonymous /wp/v2/media request. Same
+		// re-run the importers do for the same reason (FileDeck_Importers).
+		if ( class_exists( 'FileDeck_Files' ) ) {
+			FileDeck_Files::sync( (int) $doc );
+			FileDeck_Files::record_checksum( (int) $doc );
+		}
+
 		return (int) $doc;
 	}
 
@@ -314,6 +327,7 @@ class FileDeck_Upload {
 		?>
 		<div class="wrap fdk-uploader">
 			<h1><?php esc_html_e( 'Upload Documents', 'filedeck' ); ?></h1>
+			<?php FileDeck_Admin_Hubs::tabs( self::SLUG ); ?>
 			<p class="description" style="max-width:46em">
 				<?php esc_html_e( 'Drop one or many files below — each becomes a published document, titled from its filename. Set a category and tags first to apply them to everything you upload in this batch. Prefer to write a document with a description? Use Add New Document instead.', 'filedeck' ); ?>
 			</p>

@@ -531,6 +531,19 @@ a.fdk-cat:hover {
 	text-decoration: none;
 }
 
+/* Icon-only button: square it off so a narrow download column stays narrow. */
+.fdk-dl-button-icon-only {
+	padding: 0.4em 0.6em;
+	gap: 0;
+}
+
+/* Icon + text as a plain link, for designs where a button is too heavy. */
+.fdk-dl-icon-text {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+}
+
 /* Pagination */
 .fdk-pagination {
 	display: flex;

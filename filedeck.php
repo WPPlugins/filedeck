@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.24.3
+ * Version:           2.29.1
  * Requires at least: 6.1
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.24.3' );
+define( 'FILEDECK_VERSION', '2.29.1' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -162,6 +162,7 @@ require_once FILEDECK_DIR . 'includes/class-filedeck-upgrade.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-license.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-post-type.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-admin.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-admin-hubs.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-settings.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-access.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-render.php';
@@ -210,6 +211,7 @@ function filedeck_init() {
 
 	if ( is_admin() ) {
 		FileDeck_Admin::init();
+		FileDeck_Admin_Hubs::init();
 		FileDeck_Onboarding::init();
 		FileDeck_Classic::init();
 

@@ -39,8 +39,7 @@ class FileDeck_Admin {
 		add_action( 'admin_notices', array( __CLASS__, 'empty_state_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'fileless_notice' ) );
 
-		// Keep Settings at the end of the submenu (content → tools → Settings).
-		add_action( 'admin_menu', array( __CLASS__, 'order_submenu' ), 999 );
+		// Submenu order and hub grouping live in FileDeck_Admin_Hubs.
 
 		// Brand stylesheet + body class across every FileDeck admin screen.
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_admin_style' ) );
@@ -599,57 +598,6 @@ class FileDeck_Admin {
 			return;
 		}
 		echo '<div class="notice notice-warning"><p>' . esc_html__( 'This published document has no file or external link, so it will not appear in any library. Add a file or a link in the “Document File” box.', 'filedeck' ) . '</p></div>';
-	}
-
-	/**
-	 * Reorder the CPT submenu so Settings sits last (after content + tools),
-	 * with Activity Log directly above it.
-	 */
-	public static function order_submenu() {
-		global $submenu;
-		$parent = 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
-		if ( empty( $submenu[ $parent ] ) ) {
-			return;
-		}
-		$add_new  = 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
-		$upload   = null;
-		$log      = null;
-		$settings = null;
-		$rest     = array();
-		foreach ( $submenu[ $parent ] as $item ) {
-			$slug = isset( $item[2] ) ? $item[2] : '';
-			if ( FileDeck_Upload::SLUG === $slug ) {
-				$upload = $item;
-			} elseif ( 'filedeck-log' === $slug ) {
-				$log = $item;
-			} elseif ( 'filedeck-settings' === $slug ) {
-				$settings = $item;
-			} else {
-				$rest[] = $item;
-			}
-		}
-
-		// Rebuild: keep the natural order, slot "Upload Documents" right after
-		// "Add New", and keep Activity Log then Settings at the end.
-		$ordered = array();
-		foreach ( $rest as $item ) {
-			$ordered[] = $item;
-			if ( $upload && isset( $item[2] ) && $add_new === $item[2] ) {
-				$ordered[] = $upload;
-				$upload    = null;
-			}
-		}
-		if ( $upload ) { // "Add New" not found — put Upload after "All Documents".
-			array_splice( $ordered, 1, 0, array( $upload ) );
-		}
-		if ( $log ) {
-			$ordered[] = $log;
-		}
-		if ( $settings ) {
-			$ordered[] = $settings;
-		}
-
-		$submenu[ $parent ] = $ordered; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
 	}
 
 	public static function column_content( $column, $post_id ) {

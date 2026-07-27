@@ -44,6 +44,23 @@
 	padding-left: 0;
 }
 
+/* Hub tabs (Import & Export, Insights, People) ------------------------------*/
+
+/* The page <h1> carries a bottom border of its own; without this the tab row
+   sits straight on top of it. */
+.fdk-admin .fdk-hub-tabs {
+	margin: 0 0 1.5em;
+	padding-top: 4px;
+}
+
+.fdk-admin .fdk-hub-tabs .nav-tab-active,
+.fdk-admin .fdk-hub-tabs .nav-tab-active:focus,
+.fdk-admin .fdk-hub-tabs .nav-tab-active:hover {
+	border-bottom-color: #f0f0f1;
+	color: var(--fdk-ink);
+	box-shadow: inset 0 3px 0 0 var(--fdk-a);
+}
+
 /* Form tables ---------------------------------------------------------------*/
 
 .fdk-admin .form-table th {

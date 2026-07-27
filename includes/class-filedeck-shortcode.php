@@ -171,32 +171,16 @@ class FileDeck_Shortcode {
 			'filedeck_download'
 		);
 
-		$post_id = absint( $atts['id'] );
-		$post    = $post_id ? get_post( $post_id ) : null;
-
-		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
-			return '';
-		}
-		if ( ! FileDeck_Access::can_view( $post_id ) || post_password_required( $post ) ) {
-			return '<span class="fdk-lock" title="' . esc_attr__( 'Restricted', 'filedeck' ) . '">&#128274;</span>';
-		}
-
-		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );
-		$external_url = (string) get_post_meta( $post_id, '_filedeck_external_url', true );
-		if ( ! $file_id && ! $external_url ) {
-			return '';
-		}
-
-		FileDeck_Render::$needs_assets = true;
-
-		$class = ( 'text' === $atts['style'] ) ? 'fdk-dl fdk-dl-text' : 'fdk-dl fdk-dl-button';
-
-		return sprintf(
-			'<a class="%s" href="%s" data-doc="%s">%s</a>',
-			esc_attr( $class ),
-			esc_url( rest_url( 'filedeck/v1/download/' . $post_id ) ),
-			esc_attr( (string) $post_id ),
-			esc_html( $atts['text'] )
+		// Gate and markup both come from the library's own single-document path,
+		// so this surface inherits every check (status, expiry, password, access)
+		// and every row rewrite (view-only points at the inline view route)
+		// instead of keeping a second, drifting copy of them.
+		return FileDeck_Render::download_link(
+			absint( $atts['id'] ),
+			array(
+				'link_style' => ( 'text' === $atts['style'] ) ? 'text' : 'button',
+				'dl_text'    => (string) $atts['text'],
+			)
 		);
 	}
 }
