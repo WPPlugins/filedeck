@@ -4,7 +4,7 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.29.1
+Stable tag: 2.30.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
 * **Analytics & audit** – activity log with per-document history, analytics dashboard, optional GA4 events, CSV export
 * **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive
+* **Publish & embed** – put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, or a custom front end) with one line of code; embeds show public documents only
 
 Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds semantic search and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
 
@@ -153,6 +154,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 5. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.30.0 =
+* Added (Pro): Publish & embed — put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, Google Sites, or a custom Astro/Next.js front end) with a one-line snippet from the new Documents → Settings → Publish tab. Snippets can be locked to one destination site, and embeds show public documents only, enforced on the server — restricted documents never appear in an embed's rows, search results or page counts.
+* Added: a knowledge-base guide to using FileDeck with headless front ends (Astro, Next.js): the embed snippet, the JSON library endpoint, and signed download links.
 
 = 2.29.1 =
 * Fixed: watermarked and view-only PDFs now open properly in the browser's built-in viewer. Because the viewer fetches a document in pieces and each piece was stamped separately, it could stitch together parts of slightly different copies and fail to render.

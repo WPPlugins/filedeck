@@ -784,7 +784,7 @@ class FileDeck_Settings {
 		$map = array(
 			array(
 				'title' => __( 'Library', 'filedeck' ),
-				'slugs' => array( 'display', 'features' ),
+				'slugs' => array( 'display', 'features', 'publish' ),
 			),
 			array(
 				'title' => __( 'Search', 'filedeck' ),

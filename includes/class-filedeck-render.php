@@ -84,6 +84,13 @@ class FileDeck_Render {
 		'search_on_click',
 		'dl_text',
 		'image_lightbox',
+		// Embed context (FileDeck_Publish): 'embed' forces the anonymous,
+		// chrome-free render; 'origin' is the destination site the snippet was
+		// generated for (drives frame-ancestors + attribution). Both are only
+		// ever set by the Publish snippet generator — their presence in the
+		// SIGNED token is what makes an embed render unforgeable.
+		'embed',
+		'origin',
 	);
 
 	/**
@@ -112,6 +119,13 @@ class FileDeck_Render {
 	public static function render( $args = array() ) {
 		$settings = FileDeck_Settings::get();
 		$args     = wp_parse_args( $args, $settings );
+
+		// Embed context renders as an anonymous visitor no matter who asks:
+		// cross-site iframes cannot carry our auth/unlock cookies reliably, so
+		// gated documents are excluded outright instead of rendered locked.
+		if ( ! empty( $args['embed'] ) ) {
+			$args['hide_protected'] = '1';
+		}
 
 		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
 		if ( ! $columns ) {
@@ -171,8 +185,11 @@ class FileDeck_Render {
 
 		ob_start();
 
-		// Unlock form when an explicitly requested category is locked.
-		if ( ! empty( $args['category'] ) ) {
+		// Unlock form when an explicitly requested category is locked. Never in
+		// embed context: the unlock cookie is third-party inside a cross-site
+		// iframe, so the form could not work — the category's documents are
+		// already excluded by the anonymous query exclusions.
+		if ( ! empty( $args['category'] ) && empty( $args['embed'] ) ) {
 			foreach ( explode( ',', (string) $args['category'] ) as $slug ) {
 				$term = get_term_by( 'slug', sanitize_title( $slug ), FileDeck_Post_Type::TAX_CAT );
 				if ( $term && ! is_wp_error( $term ) && ! FileDeck_Access::category_unlocked( $term->term_id ) ) {
@@ -222,7 +239,7 @@ class FileDeck_Render {
 				data-total="<?php echo esc_attr( (string) $total ); ?>"
 				data-library-url="<?php echo esc_url( rest_url( 'filedeck/v1/library' ) ); ?>"
 				data-ctx="<?php echo esc_attr( self::ctx_token( $args ) ); ?>"
-				<?php if ( is_user_logged_in() ) : ?>
+				<?php if ( is_user_logged_in() && empty( $args['embed'] ) ) : // Never in embed context: the nonce is per-user material in a cacheable body, and embed fragment fetches must run anonymous anyway. ?>
 					data-rest-nonce="<?php echo esc_attr( wp_create_nonce( 'wp_rest' ) ); ?>"
 				<?php endif; ?>
 			<?php endif; ?>
@@ -250,8 +267,8 @@ class FileDeck_Render {
 				</span>
 				<?php if ( $server ) : ?>
 					<?php // Page 1 doesn't contain every term, so server mode builds the dropdowns from the taxonomy itself. ?>
-					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) ); ?>
-					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) ); ?>
+					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ), ! empty( $args['embed'] ) ); ?>
+					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ), ! empty( $args['embed'] ) ); ?>
 					<?php
 					// Custom-field facets in server mode: descriptors + counts come from
 					// fragment_query (a scoped GROUP BY over the viewable set), and the
@@ -514,6 +531,7 @@ class FileDeck_Render {
 	 */
 	protected static function docs_from_query( $query, $args, $columns = array(), $post_filter = true ) {
 		$hide_protected = ! empty( $args['hide_protected'] );
+		$embed          = ! empty( $args['embed'] );
 		$docs           = array();
 
 		// the_content is the most expensive filter in WordPress (blocks,
@@ -523,7 +541,14 @@ class FileDeck_Render {
 		self::prime_attachments( $query->posts );
 
 		foreach ( $query->posts as $post ) {
-			$can_view = FileDeck_Access::can_view( $post->ID ) && ! post_password_required( $post );
+			// Embed context: visitor-independent — even a logged-in manager
+			// browsing the embed view sees exactly what the public sees. The
+			// core-password test is the raw field, NOT post_password_required():
+			// that reads the wp-postpass_ cookie, and a cookie-dependent row in
+			// a publicly cacheable embed response would leak between visitors.
+			$can_view = $embed
+				? ( ! FileDeck_Access::is_restricted( $post->ID ) && '' === (string) $post->post_password )
+				: ( FileDeck_Access::can_view( $post->ID ) && ! post_password_required( $post ) );
 			if ( $post_filter && ! $can_view && $hide_protected ) {
 				continue;
 			}
@@ -591,7 +616,7 @@ class FileDeck_Render {
 	protected static function doc_count_exceeds( $args, $threshold ) {
 		$query_args = self::build_query_args( $args );
 		if ( ! empty( $args['hide_protected'] ) ) {
-			$query_args = self::apply_visitor_exclusions( $query_args );
+			$query_args = self::apply_visitor_exclusions( $query_args, ! empty( $args['embed'] ) );
 		}
 		$query_args['fields']         = 'ids';
 		$query_args['posts_per_page'] = $threshold + 1;
@@ -607,10 +632,13 @@ class FileDeck_Render {
 	 * are excluded by the query itself instead of being dropped post-query.
 	 *
 	 * @param array $query_args WP_Query args.
+	 * @param bool  $anonymous  Embed context: evaluate as an anonymous visitor
+	 *                          regardless of the actual request (no role,
+	 *                          no unlock cookies, no manager bypass).
 	 * @return array
 	 */
-	protected static function apply_visitor_exclusions( $query_args ) {
-		$ex = FileDeck_Access::visitor_query_exclusions();
+	protected static function apply_visitor_exclusions( $query_args, $anonymous = false ) {
+		$ex = $anonymous ? FileDeck_Access::anonymous_query_exclusions() : FileDeck_Access::visitor_query_exclusions();
 		if ( ! empty( $ex['meta_query'] ) ) {
 			$query_args['meta_query'][] = $ex['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from paginated queries.
 		}
@@ -653,7 +681,7 @@ class FileDeck_Render {
 		$query_args = self::build_query_args( $args );
 
 		if ( ! empty( $args['hide_protected'] ) ) {
-			$query_args = self::apply_visitor_exclusions( $query_args );
+			$query_args = self::apply_visitor_exclusions( $query_args, ! empty( $args['embed'] ) );
 		}
 
 		// Visitor filter dropdowns, AND'd with any category/tag baked into the
@@ -915,6 +943,12 @@ class FileDeck_Render {
 	 */
 	public static function render_fragment( $ctx, $params ) {
 		$args = wp_parse_args( $ctx, FileDeck_Settings::get() );
+
+		// A signed embed context stays anonymous on the fragment endpoint too —
+		// same rule as render(), or pagination would leak what page 1 hides.
+		if ( ! empty( $args['embed'] ) ) {
+			$args['hide_protected'] = '1';
+		}
 
 		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
 		if ( ! $columns ) {
@@ -1358,7 +1392,7 @@ class FileDeck_Render {
 	 * @param string $label     Accessible label.
 	 * @param string $all_label "All …" option label.
 	 */
-	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label ) {
+	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label, $anonymous = false ) {
 		$term_args = array(
 			'taxonomy'   => $taxonomy,
 			'hide_empty' => true,
@@ -1369,7 +1403,10 @@ class FileDeck_Render {
 			// see FileDeck_Access) would leak to anonymous visitors the moment a
 			// library crosses the server-mode threshold. (A no-op for the tag
 			// taxonomy, whose ids never match these category ids.)
-			'exclude'    => class_exists( 'FileDeck_Access' ) ? FileDeck_Access::failing_client_area_ids() : array(),
+			// Embed context ($anonymous) is stricter AND visitor-independent:
+			// every restricted category's name is excluded — the response is
+			// publicly cacheable, so nothing in it may depend on who asked.
+			'exclude'    => class_exists( 'FileDeck_Access' ) ? ( $anonymous ? FileDeck_Access::anonymous_excluded_term_ids() : FileDeck_Access::failing_client_area_ids() ) : array(),
 		);
 
 		if ( '' !== trim( $pinned ) ) {

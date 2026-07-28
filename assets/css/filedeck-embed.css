@@ -1,0 +1,32 @@
+/**
+ * Shell styles for the chrome-free embed view (FileDeck_Publish).
+ *
+ * The document has no theme, so this file provides the few page-level rules a
+ * theme normally would — and nothing else. Library styling itself comes from
+ * filedeck.css, same as every other surface. Host-page-agnostic: transparent
+ * background, a neutral system type stack, zero margins so the iframe hugs
+ * its content.
+ */
+
+html,
+body.fdk-embed-body {
+	margin: 0;
+	padding: 0;
+	background: transparent;
+}
+
+body.fdk-embed-body {
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	font-size: 16px;
+	line-height: 1.5;
+	color: #0f172a;
+	-webkit-text-size-adjust: 100%;
+}
+
+body.fdk-embed-body .filedeck {
+	margin: 0;
+}
+
+body.fdk-embed-body a {
+	color: #1e40af;
+}

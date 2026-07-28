@@ -21,6 +21,26 @@ class FileDeck_Assets {
 	}
 
 	/**
+	 * The filedeckL10n strings filedeck.js expects. One source: the normal
+	 * enqueue path localizes them here, and the Pro embed view (which prints
+	 * its assets manually because it never loads the theme) inlines the same
+	 * array — the two must not drift.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function l10n() {
+		return array(
+			// Fallback shown only when the server returned no message (network
+			// failure); a rate-limit/expiry error carries its own localized text.
+			'leadError' => __( 'Something went wrong. Please try again.', 'filedeck' ),
+			/* translators: %d page number a content-search match was found on. */
+			'hitPage'   => __( 'Found on page %d', 'filedeck' ),
+			/* translators: %d page number to open a document preview at. */
+			'openPage'  => __( 'Open at page %d', 'filedeck' ),
+		);
+	}
+
+	/**
 	 * Register (not enqueue) assets so they load only when a library renders.
 	 */
 	public static function register() {
@@ -37,19 +57,7 @@ class FileDeck_Assets {
 			FILEDECK_VERSION,
 			true
 		);
-		wp_localize_script(
-			'filedeck',
-			'filedeckL10n',
-			array(
-				// Fallback shown only when the server returned no message (network
-				// failure); a rate-limit/expiry error carries its own localized text.
-				'leadError' => __( 'Something went wrong. Please try again.', 'filedeck' ),
-				/* translators: %d page number a content-search match was found on. */
-				'hitPage'   => __( 'Found on page %d', 'filedeck' ),
-				/* translators: %d page number to open a document preview at. */
-				'openPage'  => __( 'Open at page %d', 'filedeck' ),
-			)
-		);
+		wp_localize_script( 'filedeck', 'filedeckL10n', self::l10n() );
 
 		// Command palette (⌘K): a tiny site-wide overlay, enqueued on every
 		// front-end page (not just library pages) so it works as a global jump.

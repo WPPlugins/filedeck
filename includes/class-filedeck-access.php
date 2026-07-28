@@ -200,6 +200,65 @@ class FileDeck_Access {
 	}
 
 	/**
+	 * Query exclusions for an ANONYMOUS visitor, regardless of who is actually
+	 * asking — visitor_query_exclusions() with the visitor pinned to "nobody":
+	 * no manager bypass, no logged-in state, no role membership, no unlock
+	 * cookies. Used by embed context (FileDeck_Publish), where the render must
+	 * be identical for every viewer because cross-site iframes cannot carry our
+	 * cookies reliably.
+	 *
+	 * Same NOT IN shape as visitor_query_exclusions(): docs whose visibility
+	 * meta exists but is empty stay visible (they are public).
+	 *
+	 * @return array{meta_query?:array,tax_query?:array}
+	 */
+	public static function anonymous_query_exclusions() {
+		$ex               = array();
+		$ex['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required for embed-context pagination.
+			'relation' => 'OR',
+			array(
+				'key'     => '_filedeck_visibility',
+				'compare' => 'NOT EXISTS',
+			),
+			array(
+				'key'     => '_filedeck_visibility',
+				'value'   => array( 'logged_in', 'author' ),
+				'compare' => 'NOT IN',
+			),
+		);
+
+		// Every restricted category fails for an anonymous visitor: role and
+		// client-area restrictions definitionally, password locks because the
+		// unlock cookie cannot exist in this context.
+		$restricted = self::restricted_category_ids();
+		if ( $restricted ) {
+			$ex['tax_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- same, category restrictions.
+				array(
+					'taxonomy' => FileDeck_Post_Type::TAX_CAT,
+					'field'    => 'term_id',
+					'terms'    => $restricted,
+					'operator' => 'NOT IN',
+				),
+			);
+		}
+
+		return $ex;
+	}
+
+	/**
+	 * Category term IDs the embed (anonymous) context must never NAME — the
+	 * term-dropdown counterpart of anonymous_query_exclusions(). Every
+	 * restricted category qualifies: its documents are excluded from embeds,
+	 * so listing its name would only advertise what's hidden, and the embed
+	 * response is publicly cacheable so the list may not vary by visitor.
+	 *
+	 * @return int[]
+	 */
+	public static function anonymous_excluded_term_ids() {
+		return self::restricted_category_ids();
+	}
+
+	/**
 	 * Hide restricted documents from WordPress core search, feeds and archives.
 	 *
 	 * @param WP_Query $query Query.
