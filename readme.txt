@@ -4,11 +4,11 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.30.0
+Stable tag: 2.30.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A searchable document library and download manager plugin: display a PDF library or any files in table, grid, gallery or folder layouts with instant search.
+A searchable document library & download manager — show PDFs or any files in table, grid, gallery or folder layouts, with instant search.
 
 == Description ==
 
@@ -154,6 +154,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 5. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.30.1 =
+* Housekeeping: clearer plugin summary and refreshed listing screenshots. No functional changes.
 
 = 2.30.0 =
 * Added (Pro): Publish & embed — put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, Google Sites, or a custom Astro/Next.js front end) with a one-line snippet from the new Documents → Settings → Publish tab. Snippets can be locked to one destination site, and embeds show public documents only, enforced on the server — restricted documents never appear in an embed's rows, search results or page counts.
