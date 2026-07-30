@@ -4,7 +4,7 @@ Tags: document library, download manager, pdf library, document search, client p
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.30.1
+Stable tag: 2.30.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -148,12 +148,16 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 == Screenshots ==
 
 1. Searchable document table with instant search and category filter
-2. Grid layout with file type badges
-3. Drag-and-drop bulk upload — drop files and each becomes a document
-4. Collapsible folder layout — documents grouped by category
-5. ⌘K command palette — site-wide quick search that jumps straight to any document
+2. Full-text search inside your PDFs and Office files — jump to the exact page a match is on (Pro)
+3. Grid layout with file type badges
+4. Drag-and-drop bulk upload — drop files and each becomes a document
+5. Collapsible folder layout — documents grouped by category
+6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.30.2 =
+* Housekeeping: added a screenshot showing full-text search inside files (jump to the matching page). No functional changes.
 
 = 2.30.1 =
 * Housekeeping: clearer plugin summary and refreshed listing screenshots. No functional changes.
