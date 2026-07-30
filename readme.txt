@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.30.4
+Stable tag: 2.32.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,6 +37,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Force download or open in browser** – choose per document whether the button saves the file or displays it in the browser, instead of leaving it to each visitor's browser defaults
 * **Gutenberg block + shortcode + Elementor widget** – native block with live preview, a `[filedeck]` shortcode, and a "FileDeck Library" Elementor widget — all with the same layout, filter and column options
 * **⌘K command palette** – site-wide quick-search overlay that jumps straight to any document
+* **Sidebar widgets** – Recent Documents and Top Downloads widgets for any sidebar; access-aware, so restricted documents never show to someone who cannot open them
 * **QR codes** – generate a printable QR for any document (offline, nothing leaves your site) for noticeboards and posters
 * **Shareable filtered views** – search/filter state lives in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
 * **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL
@@ -64,7 +65,10 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
-* **Analytics & audit** – activity log with per-document history, analytics dashboard, optional GA4 events, CSV export
+* **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
+* **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
+* **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
+* **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), analytics dashboard, optional GA4 events, CSV export
 * **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive
 * **Publish & embed** – put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, or a custom front end) with one line of code; embeds show public documents only
 

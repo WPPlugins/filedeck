@@ -979,6 +979,176 @@
 		var leadModal = root.querySelector( '.fdk-lead-modal' );
 		var pendingDoc = null;
 		var pendingZip = false;
+
+		// ---- Third-party form gate ----
+		// The server refuses downloads until the visitor's form submission has
+		// minted a grant. Form plugins each submit over their own AJAX and own
+		// their confirmation markup, so rather than hooking four different
+		// success events this polls a status route while the dialog is open —
+		// plugin-agnostic, and it survives a form plugin changing its internals.
+		var formgateOn = root.getAttribute( 'data-formgate' ) === '1';
+		var formgateModal = root.querySelector( '.fdk-formgate-modal' );
+		var formgateOk = false;
+
+		if ( formgateOn && formgateModal ) {
+			var fgHref = '';
+			var fgTimer = null;
+
+			function fgStopPolling() {
+				if ( fgTimer ) {
+					clearInterval( fgTimer );
+					fgTimer = null;
+				}
+			}
+
+			function fgPoll() {
+				fetch( root.getAttribute( 'data-formgate-url' ), { credentials: 'same-origin' } )
+					.then( function ( r ) { return r.ok ? r.json() : null; } )
+					.then( function ( d ) {
+						if ( ! d || ! d.granted ) {
+							return;
+						}
+						formgateOk = true;
+						fgStopPolling();
+						closeModals();
+						if ( fgHref ) {
+							window.location.href = fgHref;
+						}
+					} )
+					.catch( function () {} );
+			}
+
+			// Capture phase, after the terms handler: both gates can be on, and
+			// terms runs first by design.
+			root.addEventListener( 'click', function ( e ) {
+				if ( formgateOk ) {
+					return;
+				}
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				if ( ! link ) {
+					return;
+				}
+				e.preventDefault();
+				e.stopPropagation();
+				fgHref = link.getAttribute( 'href' ) || '';
+				formgateModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+				fgStopPolling();
+				fgTimer = setInterval( fgPoll, 1500 );
+			}, true );
+
+			// Stop polling when the dialog is dismissed.
+			formgateModal.addEventListener( 'click', function ( e ) {
+				if ( e.target.closest && e.target.closest( '.fdk-modal-close' ) ) {
+					fgStopPolling();
+				}
+			} );
+			document.addEventListener( 'keydown', function ( e ) {
+				if ( 'Escape' === e.key ) {
+					fgStopPolling();
+				}
+			} );
+		}
+
+		// ---- Terms-agreement gate ----
+		// The server refuses any download without an acceptance token, so this
+		// intercepts first and hands the token on. When lead capture is also
+		// active the two chain: terms, then details, then the download — and the
+		// token rides along on the URL the lead endpoint returns.
+		var termsOn = root.getAttribute( 'data-terms' ) === '1';
+		var termsModal = root.querySelector( '.fdk-terms-modal' );
+		var termsToken = '';
+
+		function withTermsToken( url ) {
+			if ( ! termsToken || ! url ) {
+				return url;
+			}
+			return url + ( url.indexOf( '?' ) === -1 ? '?' : '&' ) + 'fdk_tt=' + encodeURIComponent( termsToken );
+		}
+
+		if ( termsOn && termsModal ) {
+			var termsPendingHref = '';
+			var termsPendingDoc = null;
+
+			// Capture phase: run ahead of the lead handler bound on the same root.
+			root.addEventListener( 'click', function ( e ) {
+				if ( termsToken ) {
+					return; // Already agreed this page view.
+				}
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				if ( ! link ) {
+					return;
+				}
+				e.preventDefault();
+				e.stopPropagation();
+				termsPendingHref = link.getAttribute( 'href' ) || '';
+				termsPendingDoc = link.getAttribute( 'data-doc' );
+				termsModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+				var box = termsModal.querySelector( 'input[type="checkbox"]' );
+				if ( box ) {
+					box.focus();
+				}
+			}, true );
+
+			var termsForm = termsModal.querySelector( '.fdk-terms-form' );
+			var termsMsg = termsModal.querySelector( '.fdk-terms-msg' );
+			var termsBusy = false;
+			termsForm.addEventListener( 'submit', function ( e ) {
+				e.preventDefault();
+				if ( termsBusy ) {
+					return;
+				}
+				termsBusy = true;
+				if ( termsMsg ) {
+					termsMsg.hidden = true;
+				}
+				fetch( root.getAttribute( 'data-terms-url' ), {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify( { doc: parseInt( termsPendingDoc, 10 ) || 0 } )
+				} )
+					.then( function ( r ) {
+						return r.json().catch( function () { return null; } ).then( function ( d ) {
+							return { ok: r.ok, data: d };
+						} );
+					} )
+					.then( function ( res ) {
+						termsBusy = false;
+						if ( ! res.ok || ! res.data || ! res.data.token ) {
+							if ( termsMsg ) {
+								termsMsg.textContent = ( res.data && res.data.message ) ||
+									( window.filedeckL10n && filedeckL10n.leadError ) ||
+									'Something went wrong. Please try again.';
+								termsMsg.hidden = false;
+							}
+							return;
+						}
+						termsToken = res.data.token;
+						closeModals();
+						if ( leadsOn && leadModal ) {
+							// Hand off: the lead flow now owns the click.
+							pendingDoc = termsPendingDoc;
+							pendingZip = false;
+							leadModal.hidden = false;
+							document.body.classList.add( 'fdk-modal-open' );
+							var first = leadModal.querySelector( 'input' );
+							if ( first ) {
+								first.focus();
+							}
+							return;
+						}
+						window.location.href = withTermsToken( termsPendingHref );
+					} )
+					.catch( function () {
+						termsBusy = false;
+						if ( termsMsg ) {
+							termsMsg.textContent = ( window.filedeckL10n && filedeckL10n.leadError ) || 'Something went wrong. Please try again.';
+							termsMsg.hidden = false;
+						}
+					} );
+			} );
+		}
 		if ( leadsOn && leadModal ) {
 			root.addEventListener( 'click', function ( e ) {
 				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
@@ -1056,7 +1226,7 @@
 						if ( wasZip && data.token ) {
 							requestZip( data.token );
 						} else if ( data.url ) {
-							window.location.href = data.url;
+							window.location.href = withTermsToken( data.url );
 						}
 						doneBusy();
 					} )

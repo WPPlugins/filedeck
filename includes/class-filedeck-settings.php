@@ -222,6 +222,10 @@ class FileDeck_Settings {
 			'notify_downloads'       => 0,
 			'notify_email'           => '',
 			'notify_webhook'         => '',
+			'formgate_enabled'       => 0,
+			'formgate_shortcode'     => '',
+			'terms_required'         => 0,
+			'terms_text'             => '',
 			'event_webhook'          => '',
 			'event_types'            => array(),
 			'quota_visitor'          => 0,
@@ -536,7 +540,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -565,6 +569,16 @@ class FileDeck_Settings {
 			$notify_hook = '';
 		}
 		$clean['notify_webhook'] = $notify_hook;
+
+		// Form-gate shortcode: an administrator-authored string that gets run
+		// through do_shortcode(), so it is stored as plain text and never as
+		// markup — only registered shortcodes can do anything with it.
+		$clean['formgate_shortcode'] = isset( $input['formgate_shortcode'] ) ? sanitize_text_field( trim( (string) $input['formgate_shortcode'] ) ) : '';
+
+		// Terms text: limited inline markup so the agreement can link to the
+		// full terms, sanitised with the post kses set like any other stored
+		// rich text.
+		$clean['terms_text'] = isset( $input['terms_text'] ) ? wp_kses_post( trim( (string) $input['terms_text'] ) ) : '';
 
 		// Library-event webhook: same https rule. The payload describes documents
 		// (titles, categories, restriction state), which is not public data on a

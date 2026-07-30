@@ -234,6 +234,19 @@ class FileDeck_Render {
 			data-leads="<?php echo esc_attr( $features['leads'] ? '1' : '0' ); ?>"
 			data-zip-url="<?php echo esc_url( rest_url( 'filedeck/v1/zip' ) ); ?>"
 			data-lead-url="<?php echo esc_url( rest_url( 'filedeck/v1/lead' ) ); ?>"
+			<?php
+			/**
+			 * Extra data attributes on the library root, as key => value.
+			 * Keys are emitted as data-<key>; Pro modules use this rather than
+			 * free core growing an attribute per feature.
+			 *
+			 * @param array $data Attribute map.
+			 * @param array $args Display args.
+			 */
+			foreach ( (array) apply_filters( 'filedeck_library_data', array(), $args ) as $fdk_k => $fdk_v ) {
+				printf( ' data-%s="%s"', esc_attr( sanitize_key( $fdk_k ) ), esc_attr( (string) $fdk_v ) );
+			}
+			?>
 			<?php if ( $server ) : ?>
 				data-server="1"
 				data-total="<?php echo esc_attr( (string) $total ); ?>"
@@ -354,6 +367,16 @@ class FileDeck_Render {
 					</div>
 				</div>
 			<?php endif; ?>
+
+			<?php
+			/**
+			 * Extra dialogs a library may need (Pro gates print theirs here).
+			 *
+			 * @param array $args     Display args.
+			 * @param array $features Feature flags.
+			 */
+			do_action( 'filedeck_library_modals', $args, $features );
+			?>
 
 			<?php // The free featured-image lightbox reuses the preview modal shell. ?>
 			<?php if ( $features['preview'] || $features['lightbox'] ) : ?>

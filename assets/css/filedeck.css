@@ -475,6 +475,47 @@ a.fdk-cat:hover {
 	width: fit-content;
 }
 
+/* Third-party form gate: the site owner's form renders inside the dialog, so
+   only give it room and keep our own chrome out of its way. */
+.fdk-formgate-form {
+	max-height: 60vh;
+	overflow-y: auto;
+}
+
+.fdk-formgate-msg {
+	margin-top: 0.6em;
+	color: #b3261e;
+	font-size: 0.9em;
+}
+
+/* Terms-agreement gate */
+.fdk-terms-text {
+	font-size: 0.95em;
+	color: var(--fdk-ink);
+	max-height: 40vh;
+	overflow-y: auto;
+	margin-bottom: 1em;
+}
+
+.fdk-terms-text p { margin: 0 0 0.75em; }
+
+.fdk-terms-agree {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5em;
+	margin-bottom: 0.9em;
+	font-size: 0.95em;
+	cursor: pointer;
+}
+
+.fdk-terms-agree input { margin-top: 0.25em; flex: none; }
+
+.fdk-terms-msg {
+	margin-top: 0.6em;
+	color: #b3261e;
+	font-size: 0.9em;
+}
+
 /* Badges & buttons */
 .fdk-badge {
 	display: inline-block;
