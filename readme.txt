@@ -1,10 +1,10 @@
 === FileDeck – Document Library & Download Manager ===
 Contributors: josephlines
-Tags: document library, download manager, pdf library, document search, client portal
+Tags: document library, download manager, document gallery, document search, client portal
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.30.2
+Stable tag: 2.30.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,7 +28,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 
 = Free features =
 
-* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward gallery, or collapsible folders by category
+* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders by category
 * **Instant search** – filters as you type, no page reloads
 * **Filter dropdowns** – categories and tags, plus click-a-category filtering
 * **Sortable columns** – title, date, size, type, downloads, and more
@@ -155,6 +155,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.30.3 =
+* Security and reliability improvements. Updating is recommended.
 
 = 2.30.2 =
 * Housekeeping: added a screenshot showing full-text search inside files (jump to the matching page). No functional changes.

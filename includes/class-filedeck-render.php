@@ -1425,7 +1425,14 @@ class FileDeck_Render {
 			if ( ! $include ) {
 				return;
 			}
-			$term_args['include'] = array_values( array_unique( $include ) );
+			// WP_Term_Query ignores `exclude` as soon as `include` is set, so a
+			// pinned category would silently void the exclusion above and name
+			// every restricted descendant in the dropdown. Subtract instead.
+			$include = array_diff( array_unique( $include ), $term_args['exclude'] );
+			if ( ! $include ) {
+				return;
+			}
+			$term_args['include'] = array_values( $include );
 		}
 
 		$term_objects = get_terms( $term_args );

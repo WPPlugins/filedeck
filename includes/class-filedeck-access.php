@@ -449,6 +449,22 @@ class FileDeck_Access {
 		if ( ! $restricted ) {
 			return $args;
 		}
+		// WP_Term_Query DISCARDS `exclude` entirely whenever `include` is
+		// non-empty (class-wp-term-query.php: "If $include is non-empty,
+		// $exclude is ignored"). `include` is a public REST parameter, so
+		// relying on `exclude` alone would let anyone re-expose every
+		// restricted term with ?include=1,2,3. Subtract from `include`
+		// instead, and fail closed when nothing survives.
+		if ( ! empty( $args['include'] ) ) {
+			$include = array_diff( wp_parse_id_list( $args['include'] ), $restricted );
+			if ( ! $include ) {
+				// An empty `include` would be ignored and return everything;
+				// 0 matches no term, so the query correctly yields nothing.
+				$include = array( 0 );
+			}
+			$args['include'] = array_values( $include );
+			return $args;
+		}
 		$existing        = isset( $args['exclude'] ) ? wp_parse_id_list( $args['exclude'] ) : array();
 		$args['exclude'] = array_values( array_unique( array_merge( $existing, $restricted ) ) );
 		return $args;
