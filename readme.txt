@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.35.0
+Stable tag: 2.41.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,7 +21,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 = What you won't find elsewhere =
 
 * **Full-text document search** – Pro searches *inside* your PDFs, Office and text files (with optional OCR for scanned documents) — on your own server, so documents never leave your site
-* **One-click migration** – switching from Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List or Advanced File Manager? FileDeck imports your whole library straight from your own database — no export files, no column mapping
+* **One-click migration** – switching from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area or FileBird? FileDeck imports your whole library straight from your own database — no export files, no column mapping
 * **Large file uploads** – drawings, scans and video upload in resumable chunks, so your host's upload limit is no longer the ceiling and a dropped connection resumes instead of restarting
 * **Library event webhooks** – a signed JSON POST when a document is published, updated, retired or deleted; point Zapier, Make or your own system at it
 * **Client areas** – give each client a private document portal with uploads and email notifications
@@ -61,7 +61,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
 * **Access control & protected files** – role and password restrictions with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
-* **One-click migration** – from Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List and Advanced File Manager (see above)
+* **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
 * **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
@@ -74,7 +74,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 
 Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds semantic search and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
 
-Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, Shared Files, Simple File List, and Advanced File Manager are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
+Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area, FileBird, and FileBird Document Library are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
 
 = Quick start =
 
@@ -159,6 +159,25 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.41.0 =
+* Added (AI): PDF accessibility screening. Documents → Accessibility scans every PDF in your library and lists the ones that fail machine-checkable tests — untagged for screen readers, no document language, no title, or a scan with no text — naming the WCAG criterion each relates to. It is a screening tool, not a compliance check: it finds documents that certainly need work, it cannot certify the rest. Runs locally in background batches; no AI provider is called and no document content leaves your server.
+
+= 2.40.0 =
+* Added (free): a one-click sample library — nine documents in three categories, with real PDFs, so you can try search, filters and every layout before adding your own files. Offered at the end of setup and whenever your library is empty, and removable in one click (your own documents, files and in-use categories are never touched).
+
+= 2.39.0 =
+* Added (Pro): one-click import from FileBird — the documents you have filed in FileBird folders become FileDeck documents, with your folder tree recreated as nested categories. Photos, video and audio are left in your Media Library rather than imported as documents. Also covers FileBird Document Library, which uses the same folders.
+
+= 2.38.0 =
+* Added (Pro): one-click import from WP Customer Area — private files, their categories and their descriptions, with each file's owners recreated as a FileDeck client area so only those customers can still see it. Files stored in its private folder are copied into your Media Library so FileDeck can serve and protect them.
+
+= 2.37.0 =
+* Added (Pro): one-click import from BSK PDF Manager — PDFs, nested categories, descriptions, download counts and expiry dates, read straight from its own tables. Documents in a password-protected category, and any marked restricted, arrive restricted to logged-in users.
+* Added (Pro): one-click import from Download Attachments — the files it manages become documents with their download counts, grouped into categories named after the posts they were attached to.
+
+= 2.36.0 =
+* Added (Pro): one-click import from Simple Download Monitor — downloads, categories (with their nesting), tags, descriptions and download counts, read straight from your own site whether or not the plugin is still active. Downloads that were restricted to logged-in users stay restricted.
 
 = 2.35.0 =
 * Added: a full design-token styling system (free). New Display settings — Style preset (Match my theme / Minimal / Bordered / Compact), Colour scheme (Light / Dark / Auto), and Surface + Text colours — let you restyle a library across every dimension with no CSS. The Document Library block gains the editor's colour and border controls, and every element is now a `--fdk-*` variable for full custom control. New shortcode attributes: preset, scheme, surface_color, text_color.

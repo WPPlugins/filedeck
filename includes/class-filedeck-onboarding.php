@@ -282,6 +282,20 @@ CSS;
 					<a class="button button-hero" style="margin-left:0.5em;" href="<?php echo esc_url( $skip ); ?>"><?php esc_html_e( 'Finish', 'filedeck' ); ?></a>
 				</p>
 
+				<?php
+				// Nothing to look at is the reason people stop here: you cannot
+				// judge a document library with no documents in it. One click
+				// fills it, and one click empties it again.
+				if ( class_exists( 'FileDeck_Sample_Content' ) && ! FileDeck_Sample_Content::is_installed() ) :
+					?>
+					<hr style="margin:2em 0;" />
+					<h3 style="margin-bottom:.3em;"><?php esc_html_e( 'Not ready with your own files?', 'filedeck' ); ?></h3>
+					<p style="margin-top:0;"><?php esc_html_e( 'Load a sample library of nine documents in three categories, so you can try search, filters and every layout straight away. You can remove it in one click whenever you like.', 'filedeck' ); ?></p>
+					<p>
+						<a class="button" href="<?php echo esc_url( FileDeck_Sample_Content::install_url() ); ?>"><?php esc_html_e( 'Load sample library', 'filedeck' ); ?></a>
+					</p>
+				<?php endif; ?>
+
 			<?php else : ?>
 
 				<h2><?php esc_html_e( 'Your document library is ready', 'filedeck' ); ?></h2>
