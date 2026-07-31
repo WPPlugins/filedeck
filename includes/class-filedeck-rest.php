@@ -251,7 +251,68 @@ class FileDeck_REST {
 	 * @param int    $post_id Document ID.
 	 * @param string $context Log context: download|zip.
 	 */
+	/**
+	 * Whether the request is a search-engine or social crawler.
+	 *
+	 * Narrow on purpose. This is the check that suppresses DOWNLOAD counting,
+	 * and a download is a real event: somebody scripting curl or wget to pull
+	 * their own library did download the file, and their count should say so.
+	 * Only agents that follow links with no person behind them are excluded.
+	 *
+	 * @return bool
+	 */
+	public static function is_crawler() {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- read-only sniff, used in a preg_match and never stored or output.
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? strtolower( (string) $_SERVER['HTTP_USER_AGENT'] ) : '';
+		if ( '' === $ua ) {
+			return false;
+		}
+		/**
+		 * Filter the crawler user-agent pattern used for download counting.
+		 *
+		 * @param string $pattern Regex tested against the lowercased UA.
+		 */
+		$pattern = (string) apply_filters(
+			'filedeck_crawler_ua_pattern',
+			'/(bot|crawl|spider|slurp|bingpreview|facebookexternalhit|yandex|duckduck|baidu|semrush|ahrefs|petal|applebot)/'
+		);
+		return (bool) preg_match( $pattern, $ua );
+	}
+
+	/**
+	 * Whether the request is a crawler OR a scripted client.
+	 *
+	 * Broader than is_crawler(): used for PAGE VIEWS, where a headless or
+	 * command-line agent is not a reader by any reading of the word.
+	 *
+	 * @return bool
+	 */
+	public static function is_bot() {
+		if ( self::is_crawler() ) {
+			return true;
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- read-only sniff.
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? strtolower( (string) $_SERVER['HTTP_USER_AGENT'] ) : '';
+		if ( '' === $ua ) {
+			return false;
+		}
+		/**
+		 * Filter the scripted-client pattern used for view counting.
+		 *
+		 * @param string $pattern Regex tested against the lowercased UA.
+		 */
+		$pattern = (string) apply_filters( 'filedeck_script_ua_pattern', '/(curl|wget|python|headless|monitor|preview|okhttp)/' );
+		return (bool) preg_match( $pattern, $ua );
+	}
+
 	public static function count_download( $post_id, $context = 'download' ) {
+		// A crawler following a download link is not a download. The file is
+		// still served — only the counting stops — so nothing about access
+		// changes here. Scripted clients (curl, wget) DO count: a person drove
+		// them.
+		if ( self::is_crawler() ) {
+			return;
+		}
 		$count = (int) get_post_meta( $post_id, '_filedeck_downloads', true );
 		update_post_meta( $post_id, '_filedeck_downloads', $count + 1 );
 		if ( class_exists( 'FileDeck_Log' ) ) {
