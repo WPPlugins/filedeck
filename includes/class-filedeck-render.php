@@ -205,6 +205,29 @@ class FileDeck_Render {
 		if ( $accent ) {
 			$styles[] = '--fdk-accent: ' . $accent . ';';
 		}
+		// Pre-validated --fdk-* declarations from the block's color/border
+		// supports (built + escaped in FileDeck_Block::supports_to_tokens).
+		if ( ! empty( $args['token_style'] ) && is_string( $args['token_style'] ) ) {
+			$styles[] = $args['token_style'];
+		}
+		// Custom surface / text colours (Display settings or shortcode). The
+		// tints, hairlines and muted text derive from them so a single colour
+		// re-skins the whole library consistently.
+		$surface = ! empty( $args['surface_color'] ) ? sanitize_hex_color( $args['surface_color'] ) : '';
+		if ( $surface ) {
+			$styles[] = '--fdk-surface: ' . $surface . ';';
+			$styles[] = '--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 5%, ' . $surface . ');';
+			$styles[] = '--fdk-border: color-mix(in srgb, var(--fdk-ink) 14%, ' . $surface . ');';
+		}
+		$text_color = ! empty( $args['text_color'] ) ? sanitize_hex_color( $args['text_color'] ) : '';
+		if ( $text_color ) {
+			$styles[] = '--fdk-ink: ' . $text_color . ';';
+			$styles[] = '--fdk-muted: color-mix(in srgb, ' . $text_color . ' 60%, var(--fdk-surface));';
+		}
+		// Colour scheme (data-scheme) + style preset (data-preset) — the token
+		// sets live in the stylesheet; here we just flag which to apply.
+		$scheme = ( isset( $args['color_scheme'] ) && in_array( $args['color_scheme'], array( 'dark', 'auto' ), true ) ) ? $args['color_scheme'] : '';
+		$preset = ( isset( $args['style_preset'] ) && in_array( $args['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) ? $args['style_preset'] : '';
 		$grid_columns = ! empty( $args['grid_columns'] ) ? min( 6, max( 1, (int) $args['grid_columns'] ) ) : 0;
 		if ( $grid_columns && self::is_cards( $layout ) ) {
 			$styles[] = '--fdk-grid-cols: ' . $grid_columns . ';';
@@ -226,6 +249,8 @@ class FileDeck_Render {
 			: ( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents match your search.', 'filedeck' ) );
 		?>
 		<div class="<?php echo esc_attr( $classes ); ?>" id="<?php echo esc_attr( $uid ); ?>"
+			<?php if ( $scheme ) : ?>data-scheme="<?php echo esc_attr( $scheme ); ?>" <?php endif; ?>
+			<?php if ( $preset ) : ?>data-preset="<?php echo esc_attr( $preset ); ?>" <?php endif; ?>
 			data-per-page="<?php echo esc_attr( (string) $per_page ); ?>"
 			data-layout="<?php echo esc_attr( $layout ); ?>"
 			data-fdk-ga="<?php echo esc_attr( ( apply_filters( 'filedeck_supports_ga_events', false ) && ! empty( FileDeck_Settings::get()['ga_events'] ) ) ? '1' : '0' ); ?>"

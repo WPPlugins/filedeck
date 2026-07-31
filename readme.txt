@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.34.1
+Stable tag: 2.35.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,7 +45,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Document previews** – lightbox preview for PDFs and images, and featured images open in a lightbox from the image column
 * **Single document pages** – a clean page with file details and a download button
 * **Standalone search & links** – `[filedeck_search]`, `[filedeck_login]`, and `[filedeck_download]` shortcodes
-* **Styling options** – accent color, link styles, custom download-button text, custom empty message, page numbers or load-more, single-row truncation
+* **Styles to match any theme** – a full design-token system: a "Match my theme" preset that inherits your theme's colours, Minimal/Bordered/Compact presets, a built-in light/dark/auto colour scheme, accent + surface + text colours, plus link styles, custom download-button text, empty messages and pagination — no CSS required, and every element is a `--fdk-*` variable when you want to go further
 * **Any file type** – PDF, Word, Excel, PowerPoint, images, audio, video, and more
 * **Lightweight** – no jQuery on the frontend; assets load only where a library appears
 * **Accessible** – keyboard-sortable columns, ARIA labels, screen-reader friendly
@@ -159,6 +159,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.35.0 =
+* Added: a full design-token styling system (free). New Display settings — Style preset (Match my theme / Minimal / Bordered / Compact), Colour scheme (Light / Dark / Auto), and Surface + Text colours — let you restyle a library across every dimension with no CSS. The Document Library block gains the editor's colour and border controls, and every element is now a `--fdk-*` variable for full custom control. New shortcode attributes: preset, scheme, surface_color, text_color.
 
 = 2.30.3 =
 * Security and reliability improvements. Updating is recommended.

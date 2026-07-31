@@ -176,6 +176,10 @@ class FileDeck_Settings {
 			'sort_order'             => 'asc',
 			'new_tab'                => 0,
 			'accent_color'           => '',
+			'surface_color'          => '',
+			'text_color'             => '',
+			'color_scheme'           => '',
+			'style_preset'           => '',
 			'empty_message'          => '',
 			'empty_filtered_message' => '',
 			'pagination_mode'        => 'numbers',
@@ -527,6 +531,10 @@ class FileDeck_Settings {
 		$clean['dl_text'] = isset( $input['dl_text'] ) ? sanitize_text_field( $input['dl_text'] ) : '';
 
 		$clean['accent_color']           = isset( $input['accent_color'] ) ? (string) sanitize_hex_color( $input['accent_color'] ) : '';
+		$clean['surface_color']          = isset( $input['surface_color'] ) ? (string) sanitize_hex_color( $input['surface_color'] ) : '';
+		$clean['text_color']             = isset( $input['text_color'] ) ? (string) sanitize_hex_color( $input['text_color'] ) : '';
+		$clean['color_scheme']           = ( isset( $input['color_scheme'] ) && in_array( $input['color_scheme'], array( 'dark', 'auto' ), true ) ) ? $input['color_scheme'] : '';
+		$clean['style_preset']           = ( isset( $input['style_preset'] ) && in_array( $input['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) ? $input['style_preset'] : '';
 		$clean['empty_message']          = isset( $input['empty_message'] ) ? sanitize_text_field( $input['empty_message'] ) : '';
 		$clean['empty_filtered_message'] = isset( $input['empty_filtered_message'] ) ? sanitize_text_field( $input['empty_filtered_message'] ) : '';
 
@@ -948,6 +956,47 @@ class FileDeck_Settings {
 							<input type="text" id="fdk-accent" class="regular-text"
 								name="<?php echo esc_attr( self::OPTION ); ?>[accent_color]"
 								value="<?php echo esc_attr( $s['accent_color'] ); ?>" placeholder="#2271b1" />
+							<p class="description"><?php esc_html_e( 'Buttons, links and active states — usually the only colour you need to set for FileDeck to look at home.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-style-preset"><?php esc_html_e( 'Style preset', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-style-preset" name="<?php echo esc_attr( self::OPTION ); ?>[style_preset]">
+								<option value="" <?php selected( $s['style_preset'], '' ); ?>><?php esc_html_e( 'Default', 'filedeck' ); ?></option>
+								<option value="match-theme" <?php selected( $s['style_preset'], 'match-theme' ); ?>><?php esc_html_e( 'Match my theme (inherit theme colours)', 'filedeck' ); ?></option>
+								<option value="minimal" <?php selected( $s['style_preset'], 'minimal' ); ?>><?php esc_html_e( 'Minimal (no card border or shadow)', 'filedeck' ); ?></option>
+								<option value="bordered" <?php selected( $s['style_preset'], 'bordered' ); ?>><?php esc_html_e( 'Bordered (stronger lines)', 'filedeck' ); ?></option>
+								<option value="compact" <?php selected( $s['style_preset'], 'compact' ); ?>><?php esc_html_e( 'Compact (dense rows)', 'filedeck' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( '“Match my theme” pulls colours from your theme’s global styles (best on block themes). Presets only re-point colours — they compose with the accent and scheme.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-color-scheme"><?php esc_html_e( 'Colour scheme', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-color-scheme" name="<?php echo esc_attr( self::OPTION ); ?>[color_scheme]">
+								<option value="" <?php selected( $s['color_scheme'], '' ); ?>><?php esc_html_e( 'Light', 'filedeck' ); ?></option>
+								<option value="dark" <?php selected( $s['color_scheme'], 'dark' ); ?>><?php esc_html_e( 'Dark', 'filedeck' ); ?></option>
+								<option value="auto" <?php selected( $s['color_scheme'], 'auto' ); ?>><?php esc_html_e( 'Auto (follow the visitor’s device)', 'filedeck' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-surface"><?php esc_html_e( 'Surface colour', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-surface" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[surface_color]"
+								value="<?php echo esc_attr( $s['surface_color'] ); ?>" placeholder="#ffffff" />
+							<p class="description"><?php esc_html_e( 'Card and control background. Leave blank for the theme/scheme default; tints and hairlines derive from it automatically.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-text-color"><?php esc_html_e( 'Text colour', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-text-color" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[text_color]"
+								value="<?php echo esc_attr( $s['text_color'] ); ?>" placeholder="#0f172a" />
 						</td>
 					</tr>
 					<tr>

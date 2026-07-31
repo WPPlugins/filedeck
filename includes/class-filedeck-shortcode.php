@@ -44,6 +44,12 @@ class FileDeck_Shortcode {
 				'sort_order'            => '',
 				'link_style'            => '',
 				'accent_color'          => '',
+				'surface_color'         => '',
+				'text_color'            => '',
+				'color_scheme'          => '',
+				'style_preset'          => '',
+				'scheme'                => '',
+				'preset'                => '',
 				'empty_message'         => '',
 				'pagination_mode'       => '',
 				'enable_preview'        => '',
@@ -73,6 +79,15 @@ class FileDeck_Shortcode {
 				return '' !== $v && null !== $v;
 			}
 		);
+
+		// Short aliases: [filedeck scheme="dark" preset="minimal"].
+		if ( ! empty( $args['scheme'] ) ) {
+			$args['color_scheme'] = $args['scheme'];
+		}
+		if ( ! empty( $args['preset'] ) ) {
+			$args['style_preset'] = $args['preset'];
+		}
+		unset( $args['scheme'], $args['preset'] );
 
 		// On a FileDeck category/tag archive, an unscoped [filedeck] shows only
 		// that term's documents — this is what the archive templates rely on.

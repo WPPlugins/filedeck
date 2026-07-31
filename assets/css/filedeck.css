@@ -1,12 +1,50 @@
 /* FileDeck frontend styles */
 
-.filedeck {
-	--fdk-accent: #1e40af;
-	--fdk-border: #e2e8f0;
-	--fdk-muted: #64748b;
-	--fdk-ink: #0f172a;
-	margin: 1.5em 0;
+/* ---------------------------------------------------------------------------
+   Design tokens. Every visual dimension routes through a --fdk-* custom
+   property, so a theme or user can restyle FileDeck across the board with a
+   handful of variables. Overriding a token restyles every rule that reads it
+   — even the !important download-button colours, because the token is the
+   value. Defaults below
+   match the classic FileDeck look; the "Match my theme" / "Dark" presets and
+   the Display settings just re-point these variables.
+   --------------------------------------------------------------------------- */
+.filedeck,
+.fdk-single-download,
+.fdk-ask,
+.fdk-submit-form,
+.fdk-login-form,
+.fdk-unlock-form,
+.fdk-standalone-search,
+.fdk-subscribe {
+	--fdk-accent: #1e40af;          /* links, buttons, active states           */
+	--fdk-accent-contrast: #fff;    /* text/icons on an accent fill            */
+	--fdk-ink: #0f172a;             /* primary text                            */
+	--fdk-muted: #64748b;           /* secondary text, meta                    */
+	--fdk-surface: #fff;            /* cards, controls, buttons                */
+	--fdk-surface-2: #f8fafc;       /* header row, tints, hovers               */
+	--fdk-border: #e2e8f0;          /* every hairline                          */
+	--fdk-danger: #b3261e;          /* errors                                  */
+	--fdk-danger-bg: #fef2f2;
+	--fdk-danger-border: #fecaca;
+	--fdk-success: #00a32a;
+	--fdk-radius: 8px;              /* cards, folders, modals                  */
+	--fdk-radius-sm: 6px;           /* controls, buttons, pages                */
+	--fdk-radius-lg: 12px;          /* the table card, the Ask panel           */
+	--fdk-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+	--fdk-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.18);
+	--fdk-row-y: 0.6em;             /* table row density (vertical)            */
+	--fdk-row-x: 0.75em;            /* table row density (horizontal)          */
+	--fdk-font: inherit;            /* inherits your theme's font by default   */
+	color-scheme: light;
+	/* Route body text through the ink token so a dark scheme / custom text
+	   colour flips every cell (summary, date, size…), not just the title. The
+	   default #0f172a matches what most themes already use, so the classic
+	   light look is unchanged; the font still inherits from the theme. */
+	color: var(--fdk-ink);
 }
+
+.filedeck { margin: 1.5em 0; font-family: var(--fdk-font); }
 
 /* Table libraries render as a self-contained card: controls strip on top,
    rows in the middle, pagination footer. Grid and folder layouts keep their
@@ -20,9 +58,9 @@
    create a scrollport, so the sticky header keeps working. */
 .filedeck[data-layout="table"] {
 	border: 1px solid var(--fdk-border);
-	border-radius: 12px;
-	background: #fff;
-	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	border-radius: var(--fdk-radius-lg);
+	background: var(--fdk-surface);
+	box-shadow: var(--fdk-shadow);
 	overflow-x: auto;
 }
 
@@ -80,6 +118,26 @@
 	color-scheme: light;
 }
 
+/* Every text field adopts the surface + ink tokens, so it stays legible when a
+   preset or the Dark scheme flips the surface (native inputs would otherwise
+   render as raw browser grey). In the default light theme these resolve to the
+   same #fff / ink the fields already showed, so nothing changes. */
+.filedeck input,
+.filedeck select,
+.filedeck textarea,
+.fdk-submit-form input,
+.fdk-submit-form select,
+.fdk-submit-form textarea,
+.fdk-login-form input,
+.fdk-unlock-form input,
+.fdk-standalone-search input,
+.fdk-lead-form input,
+.fdk-subscribe input,
+.fdk-subscribe select {
+	background: var(--fdk-surface);
+	color: var(--fdk-ink);
+}
+
 /* Controls */
 .fdk-controls {
 	display: flex;
@@ -101,7 +159,7 @@
 	width: 100%;
 	padding: 0.5em 0.75em 0.5em 2.2em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 	font-size: 0.95em;
 }
 
@@ -157,9 +215,9 @@
 .fdk-page-length {
 	padding: 0.45em 0.5em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 	font-size: 0.95em;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: inherit;
 }
 
@@ -181,7 +239,7 @@
 	border: 1px solid var(--fdk-border);
 	border-radius: 4px;
 	font-size: 0.95em;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: inherit;
 }
 
@@ -200,7 +258,7 @@
 
 .fdk-table th,
 .fdk-table td {
-	padding: 0.6em 0.75em;
+	padding: var(--fdk-row-y, 0.6em) var(--fdk-row-x, 0.75em);
 	text-align: left;
 	border-bottom: 1px solid var(--fdk-border);
 	vertical-align: middle;
@@ -215,7 +273,7 @@
 	padding-top: 0.55em;
 	padding-bottom: 0.55em;
 	border-bottom: 1px solid var(--fdk-border);
-	background: #f8fafc;
+	background: var(--fdk-surface-2);
 	color: var(--fdk-muted);
 	font-size: 0.78em;
 	font-weight: 600;
@@ -279,7 +337,7 @@
 	margin: 0.1em 0.15em 0.1em 0;
 	border: 1px solid var(--fdk-border);
 	border-radius: 999px;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: var(--fdk-muted);
 	font-size: 0.85em;
 	white-space: nowrap;
@@ -300,12 +358,12 @@ a.fdk-cat:hover {
 
 .fdk-card {
 	border: 1px solid var(--fdk-border);
-	border-radius: 8px;
+	border-radius: var(--fdk-radius);
 	padding: 1em;
 	display: flex;
 	flex-direction: column;
 	gap: 0.5em;
-	background: #fff;
+	background: var(--fdk-surface);
 }
 
 .fdk-card-title {
@@ -344,7 +402,7 @@ a.fdk-cat:hover {
 	object-position: top center;
 	border-radius: 4px;
 	border: 1px solid var(--fdk-border);
-	background: #fff;
+	background: var(--fdk-surface);
 }
 
 /* Featured-image lightbox link wrapping a tile thumb */
@@ -368,7 +426,7 @@ a.fdk-cat:hover {
 	overflow: hidden;
 	border-radius: 8px 8px 0 0;
 	border-bottom: 1px solid var(--fdk-border);
-	background: #f6f8fa;
+	background: var(--fdk-surface-2);
 }
 
 .fdk-card-image .fdk-tile-thumb {
@@ -428,7 +486,7 @@ a.fdk-cat:hover {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: linear-gradient(160deg, #f8fafc, #eef2f7);
+	background: linear-gradient(160deg, var(--fdk-surface-2), var(--fdk-surface-2));
 }
 
 .fdk-plate-glyph {
@@ -449,7 +507,7 @@ a.fdk-cat:hover {
 	padding: 0.1em 0.5em;
 	border: 1px solid var(--fdk-border);
 	border-radius: 999px;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: var(--fdk-muted);
 	font: inherit;
 	font-size: 0.78em;
@@ -484,7 +542,7 @@ a.fdk-cat:hover {
 
 .fdk-formgate-msg {
 	margin-top: 0.6em;
-	color: #b3261e;
+	color: var(--fdk-danger);
 	font-size: 0.9em;
 }
 
@@ -512,7 +570,7 @@ a.fdk-cat:hover {
 
 .fdk-terms-msg {
 	margin-top: 0.6em;
-	color: #b3261e;
+	color: var(--fdk-danger);
 	font-size: 0.9em;
 }
 
@@ -536,11 +594,11 @@ a.fdk-cat:hover {
 	align-items: center;
 	gap: 0.4em;
 	padding: 0.4em 0.9em;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: var(--fdk-accent, #1e40af) !important;
 	border: 1px solid rgba(30, 64, 175, 0.4);
-	border: 1px solid color-mix(in srgb, var(--fdk-accent, #1e40af) 40%, #fff);
-	border-radius: 6px;
+	border: 1px solid color-mix(in srgb, var(--fdk-accent, #1e40af) 40%, var(--fdk-surface));
+	border-radius: var(--fdk-radius-sm);
 	text-decoration: none;
 	font-size: 0.88em;
 	font-weight: 600;
@@ -552,7 +610,7 @@ a.fdk-cat:hover {
 .fdk-dl-button:hover {
 	background: var(--fdk-accent, #1e40af);
 	border-color: var(--fdk-accent, #1e40af);
-	color: #fff !important;
+	color: var(--fdk-accent-contrast) !important;
 }
 
 /* The lead-capture modal's submit is the one genuinely primary CTA — solid. */
@@ -560,7 +618,7 @@ a.fdk-cat:hover {
 	justify-content: center;
 	background: var(--fdk-accent, #1e40af);
 	border-color: var(--fdk-accent, #1e40af);
-	color: #fff !important;
+	color: var(--fdk-accent-contrast) !important;
 }
 
 .fdk-lead-form .fdk-dl-button:hover {
@@ -600,8 +658,8 @@ a.fdk-cat:hover {
 .fdk-page {
 	padding: 0.35em 0.75em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
-	background: #fff;
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface);
 	cursor: pointer;
 	font-size: 0.9em;
 	font-family: inherit;
@@ -610,7 +668,7 @@ a.fdk-cat:hover {
 .fdk-page.is-active {
 	background: var(--fdk-accent);
 	border-color: var(--fdk-accent);
-	color: #fff;
+	color: var(--fdk-accent-contrast);
 }
 
 .fdk-empty {
@@ -628,7 +686,7 @@ a.fdk-cat:hover {
 
 .fdk-folder {
 	border: 1px solid var(--fdk-border);
-	border-radius: 8px;
+	border-radius: var(--fdk-radius);
 	overflow: hidden;
 }
 
@@ -680,7 +738,7 @@ a.fdk-cat:hover {
 	background: rgba(30, 64, 175, 0.06);
 	background: color-mix(in srgb, var(--fdk-accent) 6%, transparent);
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 	font-size: 0.9em;
 }
 
@@ -701,8 +759,8 @@ a.fdk-cat:hover {
 }
 
 .fdk-modal-box {
-	background: #fff;
-	border-radius: 8px;
+	background: var(--fdk-surface);
+	border-radius: var(--fdk-radius);
 	padding: 1.5em;
 	max-width: 420px;
 	width: 100%;
@@ -755,7 +813,7 @@ body.fdk-modal-open {
 	gap: 0.35em;
 	background: none;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 	padding: 0.35em 0.7em;
 	cursor: pointer;
 	font-size: 0.85em;
@@ -789,7 +847,7 @@ body.fdk-modal-open {
 	max-width: 380px;
 	padding: 1.5em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 8px;
+	border-radius: var(--fdk-radius);
 	display: flex;
 	flex-direction: column;
 	gap: 0.75em;
@@ -920,12 +978,12 @@ body.fdk-modal-open {
 		border-radius: 10px;
 		padding: 0.75em 0.9em;
 		margin-bottom: 0.75em;
-		background: #fff;
-		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+		background: var(--fdk-surface);
+		box-shadow: var(--fdk-shadow);
 	}
 
 	.fdk-table tbody tr:hover {
-		background: #fff;
+		background: var(--fdk-surface);
 	}
 
 	.fdk-table td {
@@ -1004,8 +1062,8 @@ body.fdk-modal-open {
 .fdk-page-length {
 	padding: 0.45em 0.6em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
-	background: #fff;
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface);
 }
 
 /* Single document page */
@@ -1013,15 +1071,13 @@ body.fdk-modal-open {
 	/* This block renders on the single-document page, outside any .filedeck
 	   wrapper, so it defines the brand vars itself — without them the button
 	   background is empty and its #fff label is invisible. */
-	--fdk-accent: #1e40af;
-	--fdk-border: #e2e8f0;
 	display: flex;
 	align-items: center;
 	gap: 1em;
 	margin-top: 1.5em;
 	padding: 1em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 8px;
+	border-radius: var(--fdk-radius);
 	background: rgba(30, 64, 175, 0.04);
 	background: color-mix(in srgb, var(--fdk-accent) 4%, transparent);
 }
@@ -1047,23 +1103,23 @@ body.fdk-modal-open {
 	max-width: 480px;
 	padding: 0.5em 0.65em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 }
 
 .fdk-submit-form .fdk-required {
-	color: #b32d2e;
+	color: var(--fdk-danger);
 }
 
 .fdk-submit-success {
 	padding: 0.75em 1em;
-	border-left: 4px solid #00a32a;
-	background: rgba(0, 163, 42, 0.08);
+	border-left: 4px solid var(--fdk-success);
+	background: color-mix(in srgb, var(--fdk-success) 12%, transparent);
 }
 
 .fdk-submit-error {
 	padding: 0.75em 1em;
-	border-left: 4px solid #b32d2e;
-	background: rgba(179, 45, 46, 0.08);
+	border-left: 4px solid var(--fdk-danger);
+	background: color-mix(in srgb, var(--fdk-danger) 12%, transparent);
 }
 
 /* Login form */
@@ -1076,16 +1132,16 @@ body.fdk-modal-open {
 	width: 100%;
 	padding: 0.5em 0.65em;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 }
 
 /* ---- R1: shareable views, hover cards, QR ---- */
 .fdk-copy-link {
 	cursor: pointer;
 	border: 1px solid var(--fdk-border, #d1d5db);
-	background: #fff;
+	background: var(--fdk-surface);
 	color: var(--fdk-ink, #0f172a);
-	border-radius: 6px;
+	border-radius: var(--fdk-radius-sm);
 	padding: 6px 12px;
 	font: inherit;
 	line-height: 1.2;
@@ -1096,11 +1152,11 @@ body.fdk-modal-open {
 	position: fixed;
 	z-index: 99998;
 	max-width: 280px;
-	background: #fff;
+	background: var(--fdk-surface);
 	color: var(--fdk-ink, #0f172a);
 	border: 1px solid var(--fdk-border, #e2e8f0);
 	border-radius: 10px;
-	box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+	box-shadow: var(--fdk-shadow-lg);
 	padding: 10px;
 	display: flex;
 	gap: 10px;
@@ -1111,12 +1167,12 @@ body.fdk-modal-open {
 	width: 64px;
 	height: 64px;
 	overflow: hidden;
-	border-radius: 6px;
-	background: #f1f5f9;
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface-2);
 }
 .fdk-hovercard .fdk-hc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fdk-hovercard .fdk-hc-title { font-weight: 600; line-height: 1.3; margin-bottom: 3px; }
-.fdk-hovercard .fdk-hc-meta { color: #64748b; font-size: 12px; }
+.fdk-hovercard .fdk-hc-meta { color: var(--fdk-muted); font-size: 12px; }
 
 .fdk-qr { display: inline-block; }
 .fdk-qr .fdk-qr-img { line-height: 0; }
@@ -1127,16 +1183,13 @@ body.fdk-modal-open {
 .fdk-ask {
 	/* Rendered standalone (outside any .filedeck wrapper), so it defines its
 	   own brand vars; a theme can override --fdk-accent on .fdk-ask. */
-	--fdk-accent: #1e40af;
-	--fdk-border: #e2e8f0;
-	--fdk-muted: #64748b;
 	margin: 1.5em 0;
 }
 .fdk-ask-chat {
 	display: flex; flex-direction: column;
-	max-width: 640px; background: #fff;
-	border: 1px solid var(--fdk-border); border-radius: 12px;
-	box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+	max-width: 640px; background: var(--fdk-surface);
+	border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-lg);
+	box-shadow: var(--fdk-shadow);
 	overflow: hidden;
 }
 .fdk-ask-bar {
@@ -1146,7 +1199,7 @@ body.fdk-modal-open {
 .fdk-ask-mark {
 	flex: 0 0 auto; width: 28px; height: 28px;
 	display: grid; place-items: center;
-	border-radius: 8px;
+	border-radius: var(--fdk-radius);
 	color: var(--fdk-accent);
 	background: rgba(30, 64, 175, 0.08);
 	background: color-mix(in srgb, var(--fdk-accent) 8%, transparent);
@@ -1169,11 +1222,11 @@ body.fdk-modal-open {
 .fdk-ask-suggest { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .fdk-ask-chip {
 	padding: 7px 14px; font: inherit; font-size: 13.5px; cursor: pointer;
-	color: var(--fdk-accent); background: #fff;
+	color: var(--fdk-accent); background: var(--fdk-surface);
 	border: 1px solid var(--fdk-border); border-radius: 999px; line-height: 1.3;
 	transition: border-color .12s ease, background .12s ease;
 }
-.fdk-ask-chip:hover { border-color: var(--fdk-accent); background: #f8fafc; }
+.fdk-ask-chip:hover { border-color: var(--fdk-accent); background: var(--fdk-surface-2); }
 .fdk-ask-msg {
 	max-width: 88%; padding: 10px 14px; border-radius: 14px;
 	font-size: 15px; line-height: 1.55; overflow-wrap: anywhere;
@@ -1184,29 +1237,29 @@ body.fdk-modal-open {
 	to { opacity: 1; transform: none; }
 }
 .fdk-ask-msg.is-user {
-	align-self: flex-end; background: var(--fdk-accent); color: #fff;
+	align-self: flex-end; background: var(--fdk-accent); color: var(--fdk-accent-contrast);
 	border-bottom-right-radius: 4px;
 }
 .fdk-ask-msg.is-bot {
-	align-self: flex-start; background: #f1f5f9; color: var(--fdk-ink, #0f172a);
+	align-self: flex-start; background: var(--fdk-surface-2); color: var(--fdk-ink, #0f172a);
 	border-bottom-left-radius: 4px;
 }
 /* An answer with no citations couldn't be grounded in the library — show it
    empty-handed (dashed outline) rather than dressed like a sourced answer. */
 .fdk-ask-msg.is-unsourced {
-	background: #fff;
+	background: var(--fdk-surface);
 	border: 1px dashed var(--fdk-border);
 }
 .fdk-ask-msg.is-error {
-	background: #fef2f2;
-	border: 1px solid #fecaca;
+	background: var(--fdk-danger-bg);
+	border: 1px solid var(--fdk-danger-border);
 }
 .fdk-ask-msg .fdk-ask-text p { margin: 0 0 .6em; }
 .fdk-ask-msg .fdk-ask-text > :last-child { margin-bottom: 0; }
 .fdk-ask-msg .fdk-ask-list { margin: 0 0 .6em; padding-left: 1.25em; }
 .fdk-ask-msg .fdk-ask-list li { margin: .15em 0; }
 .fdk-ask-msg .fdk-ask-text strong { font-weight: 600; }
-.fdk-ask-error { color: #b91c1c; margin: 0; }
+.fdk-ask-error { color: var(--fdk-danger); margin: 0; }
 .fdk-ask-sources {
 	margin-top: 10px; padding-top: 8px;
 	border-top: 1px solid rgba(15, 23, 42, 0.08);
@@ -1220,7 +1273,7 @@ body.fdk-modal-open {
 	display: inline-block; max-width: 220px; padding: 3px 10px;
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 	font-size: 13px; line-height: 1.4;
-	background: #fff; border: 1px solid var(--fdk-border); border-radius: 999px;
+	background: var(--fdk-surface); border: 1px solid var(--fdk-border); border-radius: 999px;
 	color: var(--fdk-accent); text-decoration: none;
 }
 /* Document glyph via mask so it inherits the chip's link color. */
@@ -1245,17 +1298,17 @@ body.fdk-modal-open {
 @keyframes fdk-ask-bounce { 0%,80%,100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-4px); opacity: .9; } }
 .fdk-ask-composer {
 	display: flex; align-items: flex-end; gap: 8px;
-	padding: 10px; border-top: 1px solid var(--fdk-border); background: #fff;
+	padding: 10px; border-top: 1px solid var(--fdk-border); background: var(--fdk-surface);
 }
 .fdk-ask-input {
 	flex: 1 1 auto; resize: none; max-height: 140px; overflow-y: auto;
 	padding: 10px 12px; font: inherit; font-size: 15px; line-height: 1.4;
-	border: 1px solid var(--fdk-border); border-radius: 10px; background: #fff;
+	border: 1px solid var(--fdk-border); border-radius: 10px; background: var(--fdk-surface);
 }
 .fdk-ask-input:focus { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
 .fdk-ask-send {
 	flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
-	color: #fff; background: var(--fdk-accent); border: 0; border-radius: 50%;
+	color: var(--fdk-accent-contrast); background: var(--fdk-accent); border: 0; border-radius: 50%;
 	cursor: pointer; transition: opacity .15s ease;
 }
 .fdk-ask-send:hover { opacity: .9; }
@@ -1264,7 +1317,7 @@ body.fdk-modal-open {
 	margin: 0; padding: 12px 16px 14px; font-size: 12px; line-height: 1.5;
 	color: var(--fdk-muted); border-top: 1px solid var(--fdk-border);
 }
-.fdk-ask-disabled { padding: 12px; border: 1px dashed var(--fdk-border); border-radius: 8px; color: var(--fdk-muted); }
+.fdk-ask-disabled { padding: 12px; border: 1px dashed var(--fdk-border); border-radius: var(--fdk-radius); color: var(--fdk-muted); }
 /* The Ask widget renders standalone (outside .filedeck), so it needs its own
    focus-visible treatment — the library-scoped rule doesn't reach it. */
 .fdk-ask a:focus-visible,
@@ -1289,10 +1342,10 @@ body.fdk-modal-open {
 .fdk-subscribe { margin: 1.5em 0; }
 .fdk-subscribe-heading { margin: 0 0 .5em; font-size: 1.15em; }
 .fdk-subscribe-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.fdk-subscribe-email { flex: 1 1 12em; padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: 8px; }
-.fdk-subscribe-scope { padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: 8px; }
+.fdk-subscribe-email { flex: 1 1 12em; padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius); }
+.fdk-subscribe-scope { padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius); }
 .fdk-subscribe-email:focus, .fdk-subscribe-scope:focus { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
-.fdk-subscribe-submit { padding: 10px 18px; font-size: 15px; cursor: pointer; color: #fff; background: var(--fdk-accent); border: 1px solid var(--fdk-accent); border-radius: 8px; }
+.fdk-subscribe-submit { padding: 10px 18px; font-size: 15px; cursor: pointer; color: var(--fdk-accent-contrast); background: var(--fdk-accent); border: 1px solid var(--fdk-accent); border-radius: var(--fdk-radius); }
 .fdk-subscribe-submit:disabled { opacity: .6; cursor: default; }
 .fdk-subscribe-msg { margin-top: 8px; font-size: 14px; color: var(--fdk-muted); }
 .fdk-subscribe-msg:empty { margin-top: 0; }
@@ -1313,8 +1366,8 @@ body.fdk-modal-open {
 	width: 100%;
 	overflow: hidden;
 	border: 1px solid var(--fdk-border);
-	border-radius: 6px;
-	background: #f8fafc;
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface-2);
 }
 .fdk-embed-media {
 	display: block;
@@ -1329,5 +1382,109 @@ body.fdk-modal-open {
 .fdk-embed-video .fdk-embed-media { object-fit: contain; background: #000; }
 .fdk-embed-caption { margin: .5em 0 0; font-size: .9em; color: var(--fdk-muted); text-align: center; }
 .fdk-embed-locked,
-.fdk-embed-fallback { padding: 1em; border: 1px dashed var(--fdk-border); border-radius: 6px; }
+.fdk-embed-fallback { padding: 1em; border: 1px dashed var(--fdk-border); border-radius: var(--fdk-radius-sm); }
 .fdk-embed-locked .fdk-lock { color: var(--fdk-muted); }
+
+/* ------------------------------------------------------------------ dark ---
+   Opt-in dark surface. The Display setting adds data-scheme to the container
+   (="dark" always, or ="auto" to follow the device). Accent stays your brand
+   colour; only the surfaces, text and hairlines flip. */
+.filedeck[data-scheme="dark"],
+.fdk-single-download[data-scheme="dark"],
+.fdk-ask[data-scheme="dark"],
+.fdk-submit-form[data-scheme="dark"],
+.fdk-login-form[data-scheme="dark"],
+.fdk-unlock-form[data-scheme="dark"],
+.fdk-standalone-search[data-scheme="dark"],
+.fdk-subscribe[data-scheme="dark"] {
+	--fdk-ink: #e5e9f0;
+	--fdk-muted: #94a3b8;
+	--fdk-surface: #0f172a;
+	--fdk-surface-2: #1e293b;
+	--fdk-border: #334155;
+	--fdk-danger: #f87171;
+	--fdk-danger-bg: #2a1416;
+	--fdk-danger-border: #7f1d1d;
+	--fdk-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+	--fdk-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+	color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	.filedeck[data-scheme="auto"],
+	.fdk-single-download[data-scheme="auto"],
+	.fdk-ask[data-scheme="auto"],
+	.fdk-submit-form[data-scheme="auto"],
+	.fdk-login-form[data-scheme="auto"],
+	.fdk-unlock-form[data-scheme="auto"],
+	.fdk-standalone-search[data-scheme="auto"],
+	.fdk-subscribe[data-scheme="auto"] {
+		--fdk-ink: #e5e9f0;
+		--fdk-muted: #94a3b8;
+		--fdk-surface: #0f172a;
+		--fdk-surface-2: #1e293b;
+		--fdk-border: #334155;
+		--fdk-danger: #f87171;
+		--fdk-danger-bg: #2a1416;
+		--fdk-danger-border: #7f1d1d;
+		--fdk-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+		--fdk-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+		color-scheme: dark;
+	}
+}
+
+/* ------------------------------------------------------------- presets ----
+   Named token-sets the Display setting (or the block/shortcode) applies via
+   data-preset. Each only re-points variables — no structural CSS — so they
+   compose with the accent/surface/text colours and the dark scheme. */
+
+/* Match my theme — inherit the active theme's global style tokens (works on
+   block themes; falls back to the FileDeck defaults on classic themes). This
+   is the opt-in that makes a library look native to any theme, light or dark. */
+.filedeck[data-preset="match-theme"],
+.fdk-single-download[data-preset="match-theme"],
+.fdk-ask[data-preset="match-theme"],
+.fdk-submit-form[data-preset="match-theme"],
+.fdk-login-form[data-preset="match-theme"],
+.fdk-unlock-form[data-preset="match-theme"],
+.fdk-standalone-search[data-preset="match-theme"],
+.fdk-subscribe[data-preset="match-theme"] {
+	--fdk-accent: var(--wp--preset--color--primary, var(--wp--preset--color--accent, #1e40af));
+	--fdk-ink: var(--wp--preset--color--contrast, var(--wp--preset--color--foreground, #0f172a));
+	--fdk-surface: var(--wp--preset--color--base, var(--wp--preset--color--background, #fff));
+	--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 5%, var(--fdk-surface));
+	--fdk-border: color-mix(in srgb, var(--fdk-ink) 15%, var(--fdk-surface));
+	--fdk-muted: color-mix(in srgb, var(--fdk-ink) 60%, var(--fdk-surface));
+	--fdk-radius: var(--wp--custom--radius, 8px);
+	color-scheme: light dark;
+}
+
+/* Minimal — drop the card chrome; rows on the bare page. */
+.filedeck[data-preset="minimal"] {
+	--fdk-shadow: none;
+	--fdk-shadow-lg: none;
+}
+.filedeck[data-preset="minimal"][data-layout="table"] {
+	border: 0;
+	background: transparent;
+}
+.filedeck[data-preset="minimal"][data-layout="table"] .fdk-controls,
+.filedeck[data-preset="minimal"][data-layout="table"] .fdk-pagination {
+	padding-left: 0;
+	padding-right: 0;
+}
+
+/* Bordered — stronger hairlines and a defined header band. */
+.filedeck[data-preset="bordered"] {
+	--fdk-border: color-mix(in srgb, var(--fdk-ink) 22%, var(--fdk-surface));
+	--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 7%, var(--fdk-surface));
+}
+
+/* Compact — tighter rows and radii for dense libraries. */
+.filedeck[data-preset="compact"] {
+	--fdk-row-y: 0.35em;
+	--fdk-row-x: 0.55em;
+	--fdk-radius: 6px;
+	--fdk-radius-lg: 8px;
+	font-size: 0.95em;
+}
