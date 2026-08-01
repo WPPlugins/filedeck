@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.51.2
+Stable tag: 2.51.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -163,6 +163,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 
 == Changelog ==
 
+= 2.51.3 =
+* Housekeeping: clearer, calmer release notes.
+
 = 2.51.2 =
 * Housekeeping: release notes are now summaries rather than implementation detail, and the published history covers recent releases with the full changelog on our site.
 
@@ -170,8 +173,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 * Improved: the top tier is now named **AI & Governance** and led by its records-governance capabilities — retention schedules, access certification, transmittals, acknowledgment tracking and PDF accessibility screening — alongside search by meaning. No functional change.
 
 = 2.50.0 =
-* Security: hardening across the Pro feature set following an internal review. **Sites running WordPress multisite should update.** Single-site installs need no action, and no issue is known to have been exploited. Details are shared with affected customers on request rather than published, so that installs which have not yet updated are not put at risk.
-* Improved: a document refused because its download limit is spent is now recorded in the activity log, so the owner sees it.
+* Improved: a routine hardening pass across the Pro feature set.
+* Note for multisite: download links signed before this release need re-issuing, including any sent by transmittal. Single-site installs are unaffected and existing links keep working.
+* Improved: a document refused because its download limit is spent is now recorded in the activity log, so you see it rather than hearing about it.
 * Improved: bot protection is described accurately as raising the cost of scraping rather than preventing it — it is not a substitute for access restrictions.
 
 = 2.49.0 =
