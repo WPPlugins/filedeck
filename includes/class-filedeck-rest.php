@@ -225,6 +225,29 @@ class FileDeck_REST {
 			return new WP_Error( 'filedeck_expired', __( 'This document has expired.', 'filedeck' ), array( 'status' => 410 ) );
 		}
 
+		// Download limit: expire after N downloads. Document lifecycle like the
+		// date expiry above, not per-visitor authorization — so it binds signed
+		// share links too (checked before the $signed early-return below).
+		$dl_limit = (int) get_post_meta( $post_id, '_filedeck_download_limit', true );
+		if ( $dl_limit > 0 && (int) get_post_meta( $post_id, '_filedeck_downloads', true ) >= $dl_limit ) {
+			/**
+			 * A document has been refused because its download limit is spent.
+			 *
+			 * The limit counts every served download, anonymous ones included,
+			 * so on a public document anyone can exhaust it and take the file
+			 * offline for legitimate recipients — signed transmittal links
+			 * included, since this is document lifecycle and binds them too.
+			 * That is the intended semantics ("gone when it's gone"), but the
+			 * owner must be able to SEE it happen rather than discover it from
+			 * a complaint. Fired once per refusal; premium logging records it.
+			 *
+			 * @param int $post_id  Document ID.
+			 * @param int $dl_limit The configured limit.
+			 */
+			do_action( 'filedeck_download_limit_reached', $post_id, $dl_limit );
+			return new WP_Error( 'filedeck_download_limit', __( 'This document has reached its download limit and is no longer available.', 'filedeck' ), array( 'status' => 410 ) );
+		}
+
 		// A validly signed share link is itself the authorization, so it skips
 		// the per-visitor password/access checks (the doc must still exist and
 		// not be expired, checked above).
@@ -570,6 +593,26 @@ class FileDeck_REST {
 			}
 			if ( $protected || $restricted ) {
 				self::count_download( $post_id );
+
+				/**
+				 * A serving URL for a protected download, instead of streaming
+				 * through PHP. The premium vault offload returns a short-lived
+				 * presigned bucket URL here; free core attaches nothing, and
+				 * an empty value streams locally exactly as before. Only fires
+				 * after every access gate has allowed the download.
+				 *
+				 * @param string $offload_url Default ''.
+				 * @param int    $post_id     Document ID.
+				 * @param int    $file_id     Attachment ID.
+				 */
+				$offload_url = (string) apply_filters( 'filedeck_protected_download_url', '', $post_id, $file_id );
+				if ( '' !== $offload_url ) {
+					$response = new WP_REST_Response( null, 302 );
+					$response->header( 'Location', esc_url_raw( $offload_url ) );
+					$response->header( 'X-Robots-Tag', 'noindex' );
+					return $response;
+				}
+
 				FileDeck_Files::serve( $file_id, 'inline' === self::delivery( $post_id ) ? 'inline' : 'attachment' );
 				return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
 			}

@@ -980,6 +980,98 @@
 		var pendingDoc = null;
 		var pendingZip = false;
 
+		// ---- Bot check (Turnstile) ----
+		// Registered before every other download gate so the chain runs
+		// bot check → terms → form → lead. The grant is a server-side cookie
+		// (like the form gate), so once it exists nothing here re-fires and no
+		// token has to ride the URLs the later gates build.
+		var botgateOn = root.getAttribute( 'data-botgate' ) === '1';
+		var botgateModal = root.querySelector( '.fdk-botgate-modal' );
+
+		if ( botgateOn && botgateModal ) {
+			var bgGranted = false;
+			var bgLink = null;
+			var bgWidgetId = null;
+			var bgMsg = botgateModal.querySelector( '.fdk-botgate-msg' );
+			var bgBusy = false;
+
+			function bgFail( text ) {
+				bgBusy = false;
+				if ( bgMsg ) {
+					bgMsg.textContent = text || ( window.filedeckL10n && filedeckL10n.leadError ) || 'Something went wrong. Please try again.';
+					bgMsg.hidden = false;
+				}
+				if ( null !== bgWidgetId && window.turnstile ) {
+					window.turnstile.reset( bgWidgetId );
+				}
+			}
+
+			function bgVerify( token ) {
+				if ( bgBusy ) {
+					return;
+				}
+				bgBusy = true;
+				fetch( root.getAttribute( 'data-botgate-url' ), {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify( { token: token } )
+				} )
+					.then( function ( r ) {
+						return r.json().catch( function () { return null; } ).then( function ( d ) {
+							return { ok: r.ok, data: d };
+						} );
+					} )
+					.then( function ( res ) {
+						if ( ! res.ok || ! res.data || ! res.data.granted ) {
+							bgFail( res.data && res.data.message );
+							return;
+						}
+						bgBusy = false;
+						bgGranted = true;
+						closeModals();
+						// Hand the click back to the rest of the chain (terms,
+						// form, lead capture — or the plain navigation).
+						if ( bgLink ) {
+							bgLink.click();
+						}
+					} )
+					.catch( function () {
+						bgFail();
+					} );
+			}
+
+			root.addEventListener( 'click', function ( e ) {
+				if ( bgGranted ) {
+					return;
+				}
+				// The zip button too: the /zip route runs the same per-document
+				// gate, and skipping the challenge there would produce an
+				// empty archive rather than a refusal.
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
+				if ( ! link ) {
+					return;
+				}
+				e.preventDefault();
+				e.stopPropagation();
+				bgLink = link;
+				botgateModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+				if ( ! window.turnstile || ! window.turnstile.render ) {
+					bgFail( ( window.filedeckL10n && filedeckL10n.leadError ) || 'The check could not load. Please reload the page.' );
+					return;
+				}
+				if ( null === bgWidgetId ) {
+					bgWidgetId = window.turnstile.render( botgateModal.querySelector( '.fdk-botgate-widget' ), {
+						sitekey: root.getAttribute( 'data-botgate-key' ),
+						callback: bgVerify
+					} );
+				} else {
+					window.turnstile.reset( bgWidgetId );
+				}
+			}, true );
+		}
+
 		// ---- Third-party form gate ----
 		// The server refuses downloads until the visitor's form submission has
 		// minted a grant. Form plugins each submit over their own AJAX and own
@@ -991,7 +1083,7 @@
 		var formgateOk = false;
 
 		if ( formgateOn && formgateModal ) {
-			var fgHref = '';
+			var fgEl = null;
 			var fgTimer = null;
 
 			function fgStopPolling() {
@@ -1011,26 +1103,33 @@
 						formgateOk = true;
 						fgStopPolling();
 						closeModals();
-						if ( fgHref ) {
-							window.location.href = fgHref;
+						// Replay the click rather than navigating: the next gate
+						// in the chain (terms, lead capture) — or the zip builder,
+						// or the plain navigation — takes over from here.
+						if ( fgEl ) {
+							fgEl.click();
 						}
 					} )
 					.catch( function () {} );
 			}
 
-			// Capture phase, after the terms handler: both gates can be on, and
-			// terms runs first by design.
+			// Capture phase. The zip button is covered too — its route runs the
+			// same per-document gate, and skipping the dialog there would
+			// produce an empty archive rather than a refusal.
 			root.addEventListener( 'click', function ( e ) {
 				if ( formgateOk ) {
 					return;
 				}
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
 				if ( ! link ) {
 					return;
 				}
+				if ( link.classList.contains( 'fdk-zip-btn' ) && ! selectedIds().length ) {
+					return; // Nothing selected — let the zip button's own no-op run.
+				}
 				e.preventDefault();
 				e.stopPropagation();
-				fgHref = link.getAttribute( 'href' ) || '';
+				fgEl = link;
 				formgateModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
 				fgStopPolling();
@@ -1069,15 +1168,23 @@
 		if ( termsOn && termsModal ) {
 			var termsPendingHref = '';
 			var termsPendingDoc = null;
+			var termsPendingZip = false;
 
 			// Capture phase: run ahead of the lead handler bound on the same root.
+			// The zip button is intercepted too: the /zip route runs the same
+			// per-document gate, so an unaccepted zip would come back empty
+			// rather than asking for the acceptance.
 			root.addEventListener( 'click', function ( e ) {
 				if ( termsToken ) {
-					return; // Already agreed this page view.
+					return; // Already agreed this page view (the cookie covers the rest).
 				}
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
 				if ( ! link ) {
 					return;
+				}
+				termsPendingZip = link.classList.contains( 'fdk-zip-btn' );
+				if ( termsPendingZip && ! selectedIds().length ) {
+					return; // Nothing selected — let the zip button's own no-op run.
 				}
 				e.preventDefault();
 				e.stopPropagation();
@@ -1128,14 +1235,20 @@
 						closeModals();
 						if ( leadsOn && leadModal ) {
 							// Hand off: the lead flow now owns the click.
-							pendingDoc = termsPendingDoc;
-							pendingZip = false;
+							pendingDoc = termsPendingZip ? null : termsPendingDoc;
+							pendingZip = termsPendingZip;
 							leadModal.hidden = false;
 							document.body.classList.add( 'fdk-modal-open' );
 							var first = leadModal.querySelector( 'input' );
 							if ( first ) {
 								first.focus();
 							}
+							return;
+						}
+						if ( termsPendingZip ) {
+							// The acceptance cookie set by /terms authorises every
+							// document in the archive.
+							requestZip( '' );
 							return;
 						}
 						window.location.href = withTermsToken( termsPendingHref );

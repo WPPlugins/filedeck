@@ -29,6 +29,26 @@ class FileDeck_Shortcode {
 	 * @return string
 	 */
 	public static function render( $atts ) {
+		// Network libraries: render another site's library in place. Free core
+		// carries the plumbing but the capability is off until the premium
+		// build flips the filter — and it only ever crosses to a blog that
+		// exists and runs FileDeck (the switched render fails soft to ''
+		// otherwise). Access rules, download routes and signed links all
+		// evaluate ON THE TARGET SITE: the rendered URLs point there, and a
+		// network's sites share auth salts, so its own gates do the enforcing.
+		if ( is_array( $atts ) && ! empty( $atts['site'] ) && is_multisite() && apply_filters( 'filedeck_network_libraries', false ) ) {
+			$fdk_site = absint( $atts['site'] );
+			unset( $atts['site'] );
+			if ( $fdk_site && get_current_blog_id() !== $fdk_site && get_blog_details( $fdk_site ) ) {
+				switch_to_blog( $fdk_site );
+				$fdk_out = class_exists( 'FileDeck_Post_Type' ) && post_type_exists( FileDeck_Post_Type::POST_TYPE )
+					? self::render( $atts )
+					: '';
+				restore_current_blog();
+				return $fdk_out;
+			}
+		}
+
 		$atts = shortcode_atts(
 			array(
 				'layout'                => '',

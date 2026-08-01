@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.42.0
+ * Version:           2.51.0
  * Requires at least: 6.1
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.42.0' );
+define( 'FILEDECK_VERSION', '2.51.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -174,6 +174,8 @@ require_once FILEDECK_DIR . 'includes/class-filedeck-assets.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-single.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-upload.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-widgets.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-cli.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-builders.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-review-prompt.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-onboarding.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-sample-content.php';
@@ -205,6 +207,8 @@ function filedeck_init() {
 	FileDeck_Single::init();
 	FileDeck_Upload::init();
 	FileDeck_Widgets::init();
+	FileDeck_CLI::init();
+	FileDeck_Builders::init();
 	if ( is_admin() ) {
 		FileDeck_Review_Prompt::init();
 	}

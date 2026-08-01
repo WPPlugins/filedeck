@@ -1,0 +1,23 @@
+<!-- FileDeck: translation-plugin configuration (WPML, Polylang and friends
+     all read this file). Declares what is translatable and how document meta
+     behaves when a document is translated: file references and counters are
+     COPIED (a translation points at the same file), never "translated". -->
+<wpml-config>
+	<custom-types>
+		<custom-type translate="1">filedeck_document</custom-type>
+	</custom-types>
+	<taxonomies>
+		<taxonomy translate="1">filedeck_category</taxonomy>
+		<taxonomy translate="1">filedeck_tag</taxonomy>
+	</taxonomies>
+	<custom-fields>
+		<custom-field action="copy">_filedeck_file_id</custom-field>
+		<custom-field action="copy">_filedeck_external_url</custom-field>
+		<custom-field action="copy">_filedeck_file_size</custom-field>
+		<custom-field action="copy">_filedeck_file_type</custom-field>
+		<custom-field action="copy">_filedeck_visibility</custom-field>
+		<custom-field action="copy">_filedeck_expiry</custom-field>
+		<custom-field action="copy">_filedeck_download_limit</custom-field>
+		<custom-field action="ignore">_filedeck_downloads</custom-field>
+	</custom-fields>
+</wpml-config>

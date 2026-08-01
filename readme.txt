@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.42.0
+Stable tag: 2.51.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,20 +59,20 @@ If you're looking for a Download Monitor alternative, a WordPress Download Manag
 Upgrade for the features organizations need — from $59/year, and your renewal never increases:
 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
-* **Access control & protected files** – role and password restrictions with a deny-all vault and signed, expiring download links — direct file URLs stop working
+* **Access control & protected files** – role and password restrictions (on categories or any single document) with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
 * **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
-* **Downloads toolkit** – email/webhook download notifications, daily quotas, lead capture and multi-select zip downloads
+* **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, and multi-select zip downloads
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
 * **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), analytics dashboard, optional GA4 events, CSV export
-* **Cloud storage** – browse and attach files from Amazon S3, Dropbox, Google Drive and OneDrive
+* **Cloud storage** – browse and attach files from Amazon S3 or any S3-compatible service (Cloudflare R2, Wasabi, DigitalOcean Spaces), plus Dropbox, Google Drive, OneDrive, SharePoint document libraries and Box
 * **Publish & embed** – put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, or a custom front end) with one line of code; embeds show public documents only
 
-Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds semantic search and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
+Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds records governance — retention schedules, access certification, transmittals, acknowledgment tracking and PDF accessibility screening — plus semantic search, smart collections and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
 
 Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Pro, Document Library Lite, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area, FileBird, and FileBird Document Library are trademarks of their respective owners; FileDeck is not affiliated with or endorsed by them.
 
@@ -118,8 +118,10 @@ Freemius terms: https://freemius.com/terms/ — privacy policy: https://freemius
 **FileDeck usage ping** — only if you opted in to usage tracking above (and never otherwise), FileDeck sends a small anonymous ping to `https://in.getfiledeck.com/telemetry` once a week to guide the product roadmap. It contains only the plugin/PHP/WordPress versions, the plan tier, a bucketed document count (e.g. "11–50"), and a handful of on/off feature flags (search index, OCR, AI mode, subscriptions). It never includes document contents, file names, URLs, emails, IP-based profiles, or any personal data. Declining or opting out of Freemius tracking disables it completely, and developers can switch it off with the `filedeck_telemetry_enabled` filter.
 FileDeck privacy policy: https://www.getfiledeck.com/privacy/
 
-**Cloud storage (Pro, optional)** — if you connect a cloud provider under Documents → Cloud storage, FileDeck contacts that provider's API using credentials you supply, only to list folders and fetch files you choose. Amazon S3 (`*.amazonaws.com`), Dropbox (`api.dropboxapi.com`, OAuth via `dropbox.com`), Google Drive (`googleapis.com`, OAuth via `accounts.google.com`), and Microsoft OneDrive (`graph.microsoft.com`, OAuth via `login.microsoftonline.com`). Nothing is sent to these services unless you set up a connection.
+**Cloud storage (Pro, optional)** — if you connect a cloud provider under Documents → Cloud storage, FileDeck contacts that provider's API using credentials you supply, only to list folders and fetch files you choose. Amazon S3 (`*.amazonaws.com`, or the S3-compatible endpoint you configure), Dropbox (`api.dropboxapi.com`, OAuth via `dropbox.com`), Google Drive (`googleapis.com`, OAuth via `accounts.google.com`), and Microsoft OneDrive and SharePoint Online (`graph.microsoft.com`, OAuth via `login.microsoftonline.com`), and Box (`api.box.com`, OAuth via `account.box.com`; terms: https://www.box.com/legal/termsofservice). Nothing is sent to these services unless you set up a connection.
 Amazon S3 terms: https://aws.amazon.com/service-terms/ — Dropbox: https://www.dropbox.com/terms — Google: https://policies.google.com/terms — Microsoft: https://www.microsoft.com/servicesagreement
+
+**Bot protection & mailing lists (Pro, optional)** — if you add Cloudflare Turnstile keys, the token from a completed check is verified against `challenges.cloudflare.com` (Turnstile terms: https://www.cloudflare.com/website-terms/). If you connect a mailing-list provider, captured lead names and emails are sent to the provider you chose — Mailchimp (`api.mailchimp.com`, https://mailchimp.com/legal/) or Brevo (`api.brevo.com`, https://www.brevo.com/legal/termsofuse/). Both are off until you configure them.
 
 The optional Pro **AI features** (semantic search and Ask this library) are not part of this free plugin. If you upgrade and enable them with your own API key, the document text you choose to index is sent to the AI provider you pick (OpenAI, Anthropic, or Voyage) to create embeddings and answers. They are off by default and never active in the free version.
 
@@ -159,6 +161,54 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.51.0 =
+* Improved: the AI tier is now described as what it has become — records governance (retention schedules, access certification, transmittals, acknowledgment tracking, PDF accessibility screening) alongside search by meaning. No functional change; the tier's capabilities were understated everywhere it was described.
+
+= 2.50.0 =
+Security and hardening release following an adversarial review of everything added in 2.43.0–2.49.0. All findings are in Pro code; the free build is unaffected.
+* Fixed (Pro, multisite): signed download links are now scoped to the site that issued them. On a network, wp_salt() is shared across every site while post IDs are per-site, so a link issued for one site's document could be replayed against another site's unrelated document with the same ID — and a signature deliberately bypasses passwords, access rules and every download gate. Single-site installs are unchanged, so existing links (including emailed transmittals) keep working; on a network, links issued before this release stop verifying.
+* Fixed (Pro): restoring an earlier version could replace a document's file while another user held a check-out lock, with no warning. Restores now respect the lock and say who holds it.
+* Fixed (Pro): vault offload now uses unguessable object keys, and removes the bucket copy when a file is deleted, its document is deleted or trashed, it stops being protected, or retention archives it. Previously the mirror could outlive the document — which would have made a retention "erasure" untrue.
+* Fixed (Pro): the folder importer's scan can no longer be trapped by a symlink loop (a concern now that the daily re-scan runs it unattended), never descends outside its configured root, and never follows a symlinked file. A file is also re-checked immediately before it is copied, closing a swap window.
+* Fixed (Pro): S3-compatible endpoints pointing at loopback, private or link-local addresses are refused, and every S3 request now rejects unsafe URLs.
+* Fixed (Pro): transmittal numbers are allocated atomically in the database, so two simultaneous issues can no longer receive the same number.
+* Improved (Pro): a document refused because its download limit is spent is now recorded in the activity log (once per day), so an owner sees it rather than hearing about it from a recipient.
+* Improved (AI): values the model proposes for custom fields now start unticked — they are read out of the document's own text, so they are accepted deliberately rather than by a fast click.
+* Improved: bot protection is now described accurately as friction rather than an access control — the grant it issues is not bound to the visitor, and the documentation says so.
+
+= 2.49.0 =
+* Added (Pro): SharePoint and Box as cloud storage providers — browse SharePoint Online document libraries (via Microsoft Graph, the same plumbing as OneDrive) and Box folders, attach files, and serve downloads through short-lived per-click links. The full cloud set is now S3 + S3-compatible, Dropbox, Google Drive, OneDrive, SharePoint and Box.
+* Added (free): native Document Library elements for Bricks and Divi — the library in each builder's own palette, rendering through the same pipeline as the block and shortcode. Registration is defensive: without the builder present, nothing loads.
+* Added (free): translation readiness, declared — a bundled wpml-config.xml tells WPML, Polylang and compatible plugins that documents and categories are translatable and exactly how document data behaves on translation (file references copied, counters per-language).
+
+= 2.48.0 =
+* Added (Pro): vault offload — mirror protected files into your connected S3-compatible bucket (S3, R2, Wasabi, Spaces, MinIO) and serve downloads by short-lived presigned link. Every access gate still runs on your server first; local files remain for previews, search and checksums; watermarked serving deliberately stays local so stamping is never bypassed. Requires write (s3:PutObject) credentials.
+* Added (Pro): multisite shared libraries — render any network site's library on any other with [filedeck_library site="2"]. One central library, no copies: the central site's access rules, gates and activity log do the enforcing.
+
+= 2.47.0 =
+* Added (Pro): server-folder import — point FileDeck at a folder inside wp-content/uploads and every file becomes a document, sub-folders becoming nested categories. Optional daily re-scan makes it a drop folder: SFTP a file in, it appears in the library. Additive and one-way; confined to uploads by the same safety rules as the Advanced File Manager importer.
+* Added (Pro): a formal developer surface — `wp filedeck status` and `wp filedeck list` join the existing import/reindex/event commands, and a new developer reference documents the REST routes, signed webhooks and the filters worth scripting against.
+
+= 2.46.0 =
+* Added (AI): smart collections — save a plain-language query ("everything a new contractor needs") as a self-updating collection and publish it anywhere with one shortcode. Matching is semantic, the document list refreshes daily and on demand, resolution runs as an anonymous visitor so restricted documents are never baked into a public page, and page views never call the AI provider.
+* Improved (AI): auto-metadata extraction — the suggestions box now also proposes values for your custom fields (dates, reference numbers, document types) read from the document text. Each proposal is pre-validated against the field's type and individually approved; nothing is written without your say-so.
+
+= 2.45.0 =
+* Added (AI): retention schedules — set a period in years on a category (or per document) and documents are archived or trashed automatically when it runs out. Two locks (rule + global switch), a preview screen of what is due before anything is enforced, capped per day, trash-not-delete, and every action audited to the activity log.
+* Added (AI): access certification — every restricted category and exactly who can reach it in one screen, with one-click quarterly attestations and a CSV evidence export. Records who reviewed and when; never edits access itself.
+* Added (AI): transmittals — numbered document packages (TX-0001…) issued to named recipients for a stated purpose, emailed as expiring signed links, with a durable register and CSV export.
+* Added (Pro): document check-out — claim a document while preparing its next revision; nobody else can replace the file until check-in. Admin release, 7-day auto-expiry, logged.
+
+= 2.44.0 =
+* Fixed (Pro): the terms gate and multi-select zip downloads now work together. An acceptance is carried by a cookie, so it covers zip archives (which previously came back empty when terms were required), later downloads on other pages, and second downloads on the same page. The terms and form-gate dialogs now also open when the zip button is clicked, instead of the archive silently skipping every document.
+
+= 2.43.0 =
+* Added (Pro): bot protection for downloads — an optional Cloudflare Turnstile check before the first download of a visit, which raises the cost of scripted scraping (it is friction, not an access control: the grant lasts an hour and is not bound to the visitor). One pass unlocks an hour; logged-in users and signed share links are never challenged, and multi-select zips are covered. Documents → Settings → Downloads.
+* Added (Pro): mailing-list sync — captured download leads can be pushed straight to a Mailchimp audience or Brevo list. Double opt-in by default, existing contacts are never re-subscribed, and a "Send a test contact" button reports the provider's actual response.
+* Added (Pro): S3-compatible cloud storage — point the S3 connection at Cloudflare R2, Wasabi, DigitalOcean Spaces, MinIO or any other S3-speaking service via a custom endpoint (path-style addressing, presigned links included).
+* Added (Pro): per-document download limits — expire a document after a set number of downloads. Applies to everyone, signed share links included; raise or clear the limit to reopen it.
+* Improved: a document protected with WordPress's own post password is now treated as restricted — its file moves into the protected vault, so the raw uploads URL stops resolving, and listings withhold its excerpt, filename and thumbnail until unlocked.
 
 = 2.42.0 =
 * Improved (free): large libraries render page 1 with far less database work. The cost used to climb both with the size of the library and with how much information each document carried, so libraries using custom fields, expiry dates and access rules paid the most. In testing on a 10,000-document library the server-side work behind page 1 fell to roughly a ninth of what it was, and the check that decides when to switch to server-side paging is now flat regardless of library size. Same documents, same order, same access rules.

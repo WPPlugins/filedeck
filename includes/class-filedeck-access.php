@@ -834,6 +834,15 @@ class FileDeck_Access {
 		if ( get_post_meta( $post_id, '_filedeck_visibility', true ) ) {
 			return true;
 		}
+		// A WordPress post password counts: the download route already refuses
+		// it (validate() checks post_password_required), and treating it as a
+		// restriction is what moves the file into the protected vault — without
+		// this, a password-protected document's file stayed reachable at its
+		// raw uploads URL, an ungated second door past the password.
+		$post = get_post( $post_id );
+		if ( $post && '' !== (string) $post->post_password ) {
+			return true;
+		}
 		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
 		if ( $terms && ! is_wp_error( $terms ) ) {
 			foreach ( $terms as $term ) {

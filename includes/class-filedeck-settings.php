@@ -223,6 +223,12 @@ class FileDeck_Settings {
 			'verify_downloads'       => 0,
 			'turnstile_site_key'     => '',
 			'turnstile_secret'       => '',
+			'botgate_downloads'      => 0,
+			'retention_enabled'      => 0,
+			'offload_enabled'        => 0,
+			'esp_provider'           => '',
+			'esp_list_id'            => '',
+			'esp_double_optin'       => 1,
 			'notify_downloads'       => 0,
 			'notify_email'           => '',
 			'notify_webhook'         => '',
@@ -548,7 +554,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -651,6 +657,20 @@ class FileDeck_Settings {
 		// can render empty and the secret never appears in admin page source.
 		$submitted_turnstile       = isset( $input['turnstile_secret'] ) ? sanitize_text_field( trim( (string) $input['turnstile_secret'] ) ) : '';
 		$clean['turnstile_secret'] = '' !== $submitted_turnstile ? $submitted_turnstile : (string) $existing['turnstile_secret'];
+
+		// Mailing-list push: provider whitelisted, list id plain text, API key in
+		// the non-autoloaded secrets option (never echoed back into the form).
+		$esp_provider          = isset( $input['esp_provider'] ) ? sanitize_key( $input['esp_provider'] ) : '';
+		$clean['esp_provider'] = in_array( $esp_provider, array( 'mailchimp', 'brevo' ), true ) ? $esp_provider : '';
+		$clean['esp_list_id']  = isset( $input['esp_list_id'] ) ? sanitize_text_field( trim( (string) $input['esp_list_id'] ) ) : '';
+		if ( ! empty( $input['esp_api_key_clear'] ) ) {
+			self::set_secret( 'esp_api_key', '' );
+		} else {
+			$submitted_esp_key = isset( $input['esp_api_key'] ) ? sanitize_text_field( trim( (string) $input['esp_api_key'] ) ) : '';
+			if ( '' !== $submitted_esp_key ) {
+				self::set_secret( 'esp_api_key', $submitted_esp_key );
+			}
+		}
 
 		// OCR service connection (Pro). Endpoint is the service base URL —
 		// require https so documents are never sent in cleartext (and to blunt
