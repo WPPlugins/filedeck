@@ -1,0 +1,156 @@
+<?php
+/**
+ * The library query's postmeta predicates, as correlated subqueries.
+ *
+ * WHY THIS EXISTS
+ *
+ * Every library query has to answer three questions about postmeta: is the
+ * document unexpired, does it have something to download, and may this visitor
+ * see it. Expressed as a WP_Query `meta_query` each is an OR'd pair of clauses,
+ * and that is where it went wrong.
+ *
+ * WP_Meta_Query puts the meta_key of an OR'd clause in the WHERE, not in the
+ * JOIN's ON — and one `NOT EXISTS` clause anywhere in the query turns every
+ * INNER JOIN into a LEFT JOIN, which stops the optimiser pushing those WHERE
+ * predicates down into the join. The result is an unrestricted
+ * `LEFT JOIN wp_postmeta ON (posts.ID = mt.post_id)` per OR'd clause, so the
+ * database builds (meta rows per document)^(number of such joins) rows, then
+ * GROUP BYs them back down to one row per document — to return 25.
+ *
+ * Measured at 10,000 documents carrying 4 meta rows each: 160,000 intermediate
+ * rows, 386 ms in that single query, ~95% of the whole page-1 render. It grows
+ * with the library AND with how much metadata each document carries, which is
+ * the worse half — the benchmark's synthetic documents are unusually bare, so a
+ * real library is hit harder than the measurement suggests.
+ *
+ * A correlated `EXISTS (SELECT 1 FROM wp_postmeta WHERE post_id = ... AND
+ * meta_key = ...)` asks the same question against the `post_id` index, returns
+ * at the first matching row, multiplies nothing, and needs no GROUP BY.
+ *
+ * The clause vocabulary here is deliberately tiny — the three rules the library
+ * actually needs, named — rather than a general meta_query replacement. Callers
+ * declare rules in `$query_args[ FileDeck_Query::VAR ]`; this class is the only
+ * place that turns them into SQL.
+ *
+ * @package FileDeck
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Correlated-subquery WHERE clauses for library queries.
+ */
+class FileDeck_Query {
+
+	/**
+	 * WP_Query var carrying the declared clauses.
+	 */
+	const VAR = 'filedeck_where';
+
+	/**
+	 * Hook the filter.
+	 */
+	public static function init() {
+		add_filter( 'posts_where', array( __CLASS__, 'apply' ), 10, 2 );
+	}
+
+	/**
+	 * Merge declared clauses into a query args array.
+	 *
+	 * @param array $query_args WP_Query args.
+	 * @param array $clauses    Clauses to add (see apply()).
+	 * @return array
+	 */
+	public static function add( $query_args, $clauses ) {
+		$existing = isset( $query_args[ self::VAR ] ) && is_array( $query_args[ self::VAR ] )
+			? $query_args[ self::VAR ]
+			: array();
+
+		$query_args[ self::VAR ] = array_merge( $existing, (array) $clauses );
+
+		// These clauses reach SQL through `posts_where`, so a query that
+		// suppresses filters would silently drop them — and two of the three are
+		// access rules, which would fail OPEN. get_posts() suppresses filters by
+		// default, so this is one careless call site away at all times. Pin it.
+		$query_args['suppress_filters'] = false;
+
+		return $query_args;
+	}
+
+	/**
+	 * Turn declared clauses into SQL.
+	 *
+	 * Recognised clauses:
+	 *
+	 * - `unexpired => true`
+	 *     No `_filedeck_expiry` at all, or one that has not passed. Matches the
+	 *     meta_query it replaced exactly, including the edge case that an
+	 *     EXISTING but unparseable expiry value hides the document (CAST returns
+	 *     NULL, the comparison fails) — that behaviour is preserved on purpose,
+	 *     because changing it here would silently republish documents.
+	 * - `has_file => true`
+	 *     A `_filedeck_file_id` or a `_filedeck_external_url`. A document with
+	 *     neither renders as an empty, un-clickable row.
+	 * - `visibility_not_in => string[]`
+	 *     No `_filedeck_visibility`, or one whose value is outside the given
+	 *     list. The SQL counterpart of the per-row access check, needed because
+	 *     paginated totals must be computable in the query.
+	 *
+	 * @param string   $where Existing WHERE.
+	 * @param WP_Query $query Query.
+	 * @return string
+	 */
+	public static function apply( $where, $query ) {
+		global $wpdb;
+
+		$clauses = $query->get( self::VAR );
+		if ( empty( $clauses ) || ! is_array( $clauses ) ) {
+			return $where;
+		}
+
+		$posts = $wpdb->posts;
+		$meta  = $wpdb->postmeta;
+
+		// Each statement below is one long line on purpose. The only interpolations
+		// are $wpdb table names and, for the IN list, a placeholder string built
+		// from the replacement array itself; every VALUE is a %s placeholder. A
+		// suppression has to sit at the END of the line it covers — PHPCS reports a
+		// multi-line string at its first line, and an own-line `phpcs:ignore` before
+		// it does not reach that token — so wrapping these strings for readability
+		// silently un-suppresses them.
+		if ( ! empty( $clauses['unexpired'] ) ) {
+			$where .= $wpdb->prepare(
+				" AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_exp WHERE fdk_exp.post_id = {$posts}.ID AND fdk_exp.meta_key = %s ) OR EXISTS ( SELECT 1 FROM {$meta} fdk_exp2 WHERE fdk_exp2.post_id = {$posts}.ID AND fdk_exp2.meta_key = %s AND CAST( fdk_exp2.meta_value AS DATE ) >= %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_expiry',
+				'_filedeck_expiry',
+				current_time( 'Y-m-d' )
+			);
+		}
+
+		if ( ! empty( $clauses['has_file'] ) ) {
+			$where .= $wpdb->prepare(
+				" AND EXISTS ( SELECT 1 FROM {$meta} fdk_file WHERE fdk_file.post_id = {$posts}.ID AND fdk_file.meta_key IN ( %s, %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names from $wpdb.
+				'_filedeck_file_id',
+				'_filedeck_external_url'
+			);
+		}
+
+		if ( ! empty( $clauses['visibility_not_in'] ) ) {
+			$values = array_values( array_filter( array_map( 'strval', (array) $clauses['visibility_not_in'] ) ) );
+			if ( $values ) {
+				$placeholders = implode( ', ', array_fill( 0, count( $values ), '%s' ) );
+				// One %s per value, with the matching replacements passed as the
+				// single array argument $wpdb->prepare() accepts. PHPCS cannot count
+				// a placeholder list it did not see written literally, so it reports
+				// the replacement count as wrong; both are derived from $values and
+				// cannot disagree.
+				$where .= $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- placeholder list and replacements are both built from $values.
+					" AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_vis WHERE fdk_vis.post_id = {$posts}.ID AND fdk_vis.meta_key = %s ) OR EXISTS ( SELECT 1 FROM {$meta} fdk_vis2 WHERE fdk_vis2.post_id = {$posts}.ID AND fdk_vis2.meta_key = %s AND fdk_vis2.meta_value NOT IN ( {$placeholders} ) ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names plus a placeholder list built from $values.
+					array_merge( array( '_filedeck_visibility', '_filedeck_visibility' ), $values )
+				);
+			}
+		}
+
+		return $where;
+	}
+}

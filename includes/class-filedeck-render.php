@@ -510,32 +510,16 @@ class FileDeck_Render {
 		// Exclude expired documents, and documents with neither a file nor an
 		// external link (a fileless document renders as an empty, un-clickable
 		// row — hide it from libraries until it has something to download).
-		$query_args['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-			'relation' => 'AND',
+		//
+		// Correlated subqueries, not a meta_query: as OR'd meta clauses these
+		// cost the database (meta rows per document)^(clauses) intermediate rows
+		// over the WHOLE library to return one page. See FileDeck_Query.
+		$query_args = FileDeck_Query::add(
+			$query_args,
 			array(
-				'relation' => 'OR',
-				array(
-					'key'     => '_filedeck_expiry',
-					'compare' => 'NOT EXISTS',
-				),
-				array(
-					'key'     => '_filedeck_expiry',
-					'value'   => current_time( 'Y-m-d' ),
-					'compare' => '>=',
-					'type'    => 'DATE',
-				),
-			),
-			array(
-				'relation' => 'OR',
-				array(
-					'key'     => '_filedeck_file_id',
-					'compare' => 'EXISTS',
-				),
-				array(
-					'key'     => '_filedeck_external_url',
-					'compare' => 'EXISTS',
-				),
-			),
+				'unexpired' => true,
+				'has_file'  => true,
+			)
 		);
 
 		// Client areas are private portals, not teaser content: for anyone not
@@ -668,7 +652,12 @@ class FileDeck_Render {
 		}
 		$query_args['fields']         = 'ids';
 		$query_args['posts_per_page'] = $threshold + 1;
-		$query_args['orderby']        = 'ID';
+		// No order at all, not even by ID. This asks "are there more than N?",
+		// and any ORDER BY makes the database rank the WHOLE library before
+		// honouring the LIMIT — which is how a probe capped at 501 rows still
+		// grew with library size (2.6ms at 1k, 22.9ms at 10k on MySQL).
+		$query_args['orderby']        = 'none';
+		$query_args['no_found_rows']  = true;
 
 		$query = new WP_Query( $query_args );
 		return count( $query->posts ) > $threshold;
@@ -687,8 +676,8 @@ class FileDeck_Render {
 	 */
 	protected static function apply_visitor_exclusions( $query_args, $anonymous = false ) {
 		$ex = $anonymous ? FileDeck_Access::anonymous_query_exclusions() : FileDeck_Access::visitor_query_exclusions();
-		if ( ! empty( $ex['meta_query'] ) ) {
-			$query_args['meta_query'][] = $ex['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required to exclude restricted documents from paginated queries.
+		if ( ! empty( $ex['where'] ) ) {
+			$query_args = FileDeck_Query::add( $query_args, $ex['where'] );
 		}
 		if ( ! empty( $ex['tax_query'] ) ) {
 			$query_args['tax_query'] = array_merge( isset( $query_args['tax_query'] ) ? $query_args['tax_query'] : array(), $ex['tax_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- same, category restrictions.

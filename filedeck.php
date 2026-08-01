@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.41.0
+ * Version:           2.42.0
  * Requires at least: 6.1
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.41.0' );
+define( 'FILEDECK_VERSION', '2.42.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -165,6 +165,7 @@ require_once FILEDECK_DIR . 'includes/class-filedeck-admin.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-admin-hubs.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-settings.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-access.php';
+require_once FILEDECK_DIR . 'includes/class-filedeck-query.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-render.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-shortcode.php';
 require_once FILEDECK_DIR . 'includes/class-filedeck-block.php';
@@ -196,6 +197,7 @@ function filedeck_init() {
 	FileDeck_Post_Type::init();
 	FileDeck_Settings::init();
 	FileDeck_Access::init();
+	FileDeck_Query::init();
 	FileDeck_Shortcode::init();
 	FileDeck_Block::init();
 	FileDeck_REST::init();

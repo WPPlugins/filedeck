@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.41.0
+Stable tag: 2.42.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -159,6 +159,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.42.0 =
+* Improved (free): large libraries render page 1 with far less database work. The cost used to climb both with the size of the library and with how much information each document carried, so libraries using custom fields, expiry dates and access rules paid the most. In testing on a 10,000-document library the server-side work behind page 1 fell to roughly a ninth of what it was, and the check that decides when to switch to server-side paging is now flat regardless of library size. Same documents, same order, same access rules.
 
 = 2.41.0 =
 * Added (AI): PDF accessibility screening. Documents → Accessibility scans every PDF in your library and lists the ones that fail machine-checkable tests — untagged for screen readers, no document language, no title, or a scan with no text — naming the WCAG criterion each relates to. It is a screening tool, not a compliance check: it finds documents that certainly need work, it cannot certify the rest. Runs locally in background batches; no AI provider is called and no document content leaves your server.

@@ -152,7 +152,7 @@ class FileDeck_Access {
 	 * be expressed inside a meta OR in one WP_Query). They remain reachable via
 	 * their single page and the palette.
 	 *
-	 * @return array{meta_query?:array,tax_query?:array}
+	 * @return array{where?:array,tax_query?:array}
 	 */
 	public static function visitor_query_exclusions() {
 		if ( current_user_can( 'manage_options' ) ) {
@@ -161,21 +161,15 @@ class FileDeck_Access {
 
 		$ex = array();
 
-		// Per-document visibility. NOT IN (rather than NOT EXISTS alone) keeps
-		// docs whose meta exists but is empty visible.
-		$hidden           = is_user_logged_in() ? array( 'author' ) : array( 'logged_in', 'author' );
-		$ex['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required for server-mode pagination.
-			'relation' => 'OR',
-			array(
-				'key'     => '_filedeck_visibility',
-				'compare' => 'NOT EXISTS',
-			),
-			array(
-				'key'     => '_filedeck_visibility',
-				'value'   => $hidden,
-				'compare' => 'NOT IN',
-			),
-		);
+		// Per-document visibility. "Outside this list" (rather than "no meta at
+		// all") keeps docs whose meta exists but is empty visible.
+		//
+		// A FileDeck_Query clause rather than a meta_query: this runs on the
+		// paginated library query, where an OR'd meta clause makes the database
+		// multiply out one row per postmeta row per document across the whole
+		// library. See FileDeck_Query for the measurement.
+		$hidden      = is_user_logged_in() ? array( 'author' ) : array( 'logged_in', 'author' );
+		$ex['where'] = array( 'visibility_not_in' => $hidden );
 
 		// Category restrictions the visitor fails (wrong/no role, a locked
 		// password category, or a client area they're not assigned to).
@@ -207,25 +201,14 @@ class FileDeck_Access {
 	 * be identical for every viewer because cross-site iframes cannot carry our
 	 * cookies reliably.
 	 *
-	 * Same NOT IN shape as visitor_query_exclusions(): docs whose visibility
-	 * meta exists but is empty stay visible (they are public).
+	 * Same shape as visitor_query_exclusions(): docs whose visibility meta
+	 * exists but is empty stay visible (they are public).
 	 *
-	 * @return array{meta_query?:array,tax_query?:array}
+	 * @return array{where?:array,tax_query?:array}
 	 */
 	public static function anonymous_query_exclusions() {
-		$ex               = array();
-		$ex['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- required for embed-context pagination.
-			'relation' => 'OR',
-			array(
-				'key'     => '_filedeck_visibility',
-				'compare' => 'NOT EXISTS',
-			),
-			array(
-				'key'     => '_filedeck_visibility',
-				'value'   => array( 'logged_in', 'author' ),
-				'compare' => 'NOT IN',
-			),
-		);
+		$ex          = array();
+		$ex['where'] = array( 'visibility_not_in' => array( 'logged_in', 'author' ) );
 
 		// Every restricted category fails for an anonymous visitor: role and
 		// client-area restrictions definitionally, password locks because the
