@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.51.0
+Stable tag: 2.51.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -35,7 +35,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Unlimited documents** – no cap; search scales automatically as your library grows
 * **Download tracking** – per-document download counts
 * **Force download or open in browser** – choose per document whether the button saves the file or displays it in the browser, instead of leaving it to each visitor's browser defaults
-* **Gutenberg block + shortcode + Elementor widget** – native block with live preview, a `[filedeck]` shortcode, and a "FileDeck Library" Elementor widget — all with the same layout, filter and column options
+* **Gutenberg block + shortcode + Elementor, Bricks & Divi** – native block with live preview, a `[filedeck]` shortcode, and native Document Library elements for Elementor, Bricks and Divi — all with the same layout, filter and column options
 * **⌘K command palette** – site-wide quick-search overlay that jumps straight to any document
 * **Sidebar widgets** – Recent Documents and Top Downloads widgets for any sidebar; access-aware, so restricted documents never show to someone who cannot open them
 * **QR codes** – generate a printable QR for any document (offline, nothing leaves your site) for noticeboards and posters
@@ -161,6 +161,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.51.1 =
+* Fixed (docs): the plugin description named only Elementor among the page builders, though native Bricks and Divi elements shipped in 2.49.0.
 
 = 2.51.0 =
 * Improved: the AI tier is now described as what it has become — records governance (retention schedules, access certification, transmittals, acknowledgment tracking, PDF accessibility screening) alongside search by meaning. No functional change; the tier's capabilities were understated everywhere it was described.
