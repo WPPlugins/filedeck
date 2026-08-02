@@ -226,6 +226,12 @@ class FileDeck_Sample_Content {
 			}
 		}
 
+		if ( $created ) {
+			// Permanent "was ever loaded" marker for the telemetry wave gates —
+			// is_installed() goes false again once the samples are removed.
+			update_option( 'filedeck_sample_loaded', time(), false );
+		}
+
 		return $created;
 	}
 
@@ -404,6 +410,11 @@ class FileDeck_Sample_Content {
 	public static function handle_install() {
 		self::guard( 'filedeck_sample_install' );
 		$created = self::install();
+		// Loading samples from the setup wizard counts as finishing it — the
+		// library now has content, so the "finish setup" reminder would be noise.
+		if ( ! empty( $_GET['filedeck_setup'] ) && class_exists( 'FileDeck_Onboarding' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- guard() verified the nonce above.
+			FileDeck_Onboarding::mark_done( 'completed' );
+		}
 		self::back( $created ? 'sample-added' : 'sample-exists' );
 	}
 
@@ -449,10 +460,15 @@ class FileDeck_Sample_Content {
 	/**
 	 * URL for the install action.
 	 *
+	 * @param array $args Extra query args to carry through (e.g. the wizard flag).
 	 * @return string
 	 */
-	public static function install_url() {
-		return wp_nonce_url( admin_url( 'admin-post.php?action=filedeck_sample_install' ), 'filedeck_sample_install' );
+	public static function install_url( $args = array() ) {
+		$url = admin_url( 'admin-post.php?action=filedeck_sample_install' );
+		if ( $args ) {
+			$url = add_query_arg( $args, $url );
+		}
+		return wp_nonce_url( $url, 'filedeck_sample_install' );
 	}
 
 	/**

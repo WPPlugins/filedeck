@@ -3,8 +3,13 @@
  * First-run onboarding wizard (free).
  *
  * A lightweight 3-step setup shown once after activation: welcome, pick a
- * default layout + accent colour, then add the first document. Skippable and
- * dismissed permanently once finished.
+ * default layout + accent colour, then get documents in — one-click migration
+ * when another document plugin's data is detected (Pro builds), the
+ * drag-and-drop uploader, a single document, or the sample library. Pro and
+ * AI sites get a short "set up next" list for the tier features that need a
+ * decision (search index, access rules, cloud storage, the AI provider key).
+ * Skippable and dismissed permanently once finished; every exit records an
+ * outcome so the weekly telemetry ping can report whether the wizard converts.
  *
  * @package FileDeck
  */
@@ -17,6 +22,8 @@ defined( 'ABSPATH' ) || exit;
 class FileDeck_Onboarding {
 
 	const DONE_OPTION       = 'filedeck_onboarding_done';
+	const OUTCOME_OPTION    = 'filedeck_onboarding_outcome';
+	const STARTED_OPTION    = 'filedeck_onboarding_started';
 	const REDIRECT_TRANSIENT = 'filedeck_activation_redirect';
 	const PAGE              = 'filedeck-setup';
 
@@ -27,6 +34,7 @@ class FileDeck_Onboarding {
 		add_action( 'admin_menu', array( __CLASS__, 'register_page' ) );
 		add_action( 'admin_init', array( __CLASS__, 'maybe_redirect' ) );
 		add_action( 'admin_init', array( __CLASS__, 'maybe_dismiss' ) );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_finish' ) );
 		add_action( 'admin_post_filedeck_onboarding_save', array( __CLASS__, 'handle_save' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'setup_notice' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue' ) );
@@ -57,7 +65,7 @@ class FileDeck_Onboarding {
 		$start   = admin_url( 'admin.php?page=' . self::PAGE );
 		$dismiss = wp_nonce_url( add_query_arg( 'filedeck_dismiss_setup', 1 ), 'filedeck_dismiss_setup' );
 		echo '<div class="notice notice-info"><p><strong>' . esc_html__( 'Finish setting up FileDeck', 'filedeck' ) . '</strong> — ';
-		esc_html_e( 'pick a layout and add your first document in under a minute.', 'filedeck' );
+		esc_html_e( 'pick a layout and add your first documents in under a minute.', 'filedeck' );
 		echo ' <a class="button button-primary" style="margin-left:.5em" href="' . esc_url( $start ) . '">' . esc_html__( 'Open setup', 'filedeck' ) . '</a>';
 		echo ' <a href="' . esc_url( $dismiss ) . '" style="margin-left:.5em">' . esc_html__( 'Dismiss', 'filedeck' ) . '</a>';
 		echo '</p></div>';
@@ -73,7 +81,7 @@ class FileDeck_Onboarding {
 		if ( ! current_user_can( 'manage_options' ) || ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ), 'filedeck_dismiss_setup' ) ) {
 			return;
 		}
-		update_option( self::DONE_OPTION, 1 );
+		self::mark_done( 'dismissed' );
 		wp_safe_redirect( remove_query_arg( array( 'filedeck_dismiss_setup', '_wpnonce' ) ) );
 		exit;
 	}
@@ -118,6 +126,10 @@ class FileDeck_Onboarding {
 .fdk-thumb--folders i{position:relative}
 .fdk-thumb--folders i::before{content:"";position:absolute;left:6px;top:3px;width:10px;height:60%;background:#cbd5e1;border-radius:2px}
 .fdk-layout-card span{font-weight:600;color:#1e293b}
+.fdk-setup-card{background:#f6f7f7;border:1px solid #dcdcde;border-left:4px solid #1e40af;border-radius:4px;padding:1em 1.2em;margin:1em 0 1.4em}
+.fdk-setup-card h3{margin-top:0}
+.fdk-next-steps{margin:.6em 0 0;list-style:disc;padding-left:1.2em}
+.fdk-next-steps li{margin-bottom:.5em}
 CSS;
 	}
 
@@ -195,10 +207,167 @@ CSS;
 	}
 
 	/**
-	 * Mark the wizard finished (called from the URL on the final step / skip).
+	 * Mark the wizard finished, recording how it ended.
+	 *
+	 * 'completed' always wins; the weaker outcomes ('skipped', 'dismissed')
+	 * only fill an empty slot — so someone who skips and later comes back
+	 * through the reminder and finishes counts as completed.
+	 *
+	 * @param string $outcome One of 'completed', 'skipped', 'dismissed'.
 	 */
-	protected static function finish() {
+	public static function mark_done( $outcome = 'completed' ) {
 		update_option( self::DONE_OPTION, 1 );
+		if ( 'completed' === $outcome || ! get_option( self::OUTCOME_OPTION ) ) {
+			update_option( self::OUTCOME_OPTION, $outcome, false );
+		}
+	}
+
+	/**
+	 * The wizard exit URL: marks the wizard done with an outcome, then sends
+	 * the user on to $next (see the whitelist in render()).
+	 *
+	 * @param string $outcome 'completed' or 'skipped'.
+	 * @param string $next    Destination key: 'library', 'upload' or 'add'
+	 *                        (anything else falls back to the documents list).
+	 * @return string
+	 */
+	protected static function done_url( $outcome, $next ) {
+		return wp_nonce_url(
+			add_query_arg(
+				array(
+					'page'    => self::PAGE,
+					'step'    => 'done',
+					'outcome' => $outcome,
+					'next'    => $next,
+				),
+				admin_url( 'admin.php' )
+			),
+			'filedeck_onboarding_done'
+		);
+	}
+
+	/**
+	 * Front-end URL of the auto-created Document Library page, or '' if it is
+	 * gone or unpublished.
+	 *
+	 * @return string
+	 */
+	protected static function library_url() {
+		$page_id = (int) get_option( 'filedeck_library_page_id' );
+		if ( $page_id && 'publish' === get_post_status( $page_id ) ) {
+			$url = get_permalink( $page_id );
+			if ( $url ) {
+				return $url;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Other document plugins with importable data on this site, from the Pro
+	 * one-click importer adapters. Empty in the free build (the adapter classes
+	 * are stripped) and when nothing is detected.
+	 *
+	 * @return array<int,array{label:string,count:int}>
+	 */
+	protected static function detected_sources() {
+		if ( ! class_exists( 'FileDeck_Importers' ) ) {
+			return array();
+		}
+		$found = array();
+		foreach ( FileDeck_Importers::sources() as $key => $source ) {
+			// The server-folder importer is a standing tool, not a sign the
+			// site is switching from another plugin.
+			if ( 'server-folder' === $key ) {
+				continue;
+			}
+			if ( ! $source->is_available() ) {
+				continue;
+			}
+			$count = (int) $source->count();
+			if ( $count > 0 ) {
+				$found[] = array(
+					'label' => $source->label(),
+					'count' => $count,
+				);
+			}
+		}
+		return $found;
+	}
+
+	/**
+	 * Tier-aware "set up next" items for step 3: the Pro/AI features that need
+	 * a decision before they do anything. Empty on free builds/plans.
+	 *
+	 * @return array<int,array{url:string,title:string,desc:string}>
+	 */
+	protected static function next_steps() {
+		if ( ! class_exists( 'FileDeck_License' ) || ! FileDeck_License::is_pro() ) {
+			return array();
+		}
+		$cpt   = 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
+		$steps = array();
+
+		if ( class_exists( 'FileDeck_Search' ) && method_exists( 'FileDeck_Search', 'panel_url' ) ) {
+			$steps[] = array(
+				'url'   => FileDeck_Search::panel_url(),
+				'title' => __( 'Build the content search index', 'filedeck' ),
+				'desc'  => __( 'so visitors can search inside your PDFs and Office files, not just titles.', 'filedeck' ),
+			);
+		}
+		if ( class_exists( 'FileDeck_Access_UI' ) ) {
+			$steps[] = array(
+				'url'   => admin_url( 'edit-tags.php?taxonomy=' . FileDeck_Post_Type::TAX_CAT . '&post_type=' . FileDeck_Post_Type::POST_TYPE ),
+				'title' => __( 'Restrict access', 'filedeck' ),
+				'desc'  => __( 'limit any category to logged-in roles or a password from its category screen.', 'filedeck' ),
+			);
+		}
+		if ( class_exists( 'FileDeck_Cloud' ) ) {
+			$steps[] = array(
+				'url'   => admin_url( $cpt . '&page=filedeck-cloud' ),
+				'title' => __( 'Connect cloud storage', 'filedeck' ),
+				'desc'  => __( 'bring in documents from a cloud drive or bucket you already use.', 'filedeck' ),
+			);
+		}
+		if ( FileDeck_License::is_ai() && class_exists( 'FileDeck_Settings_Pro' ) ) {
+			$steps[] = array(
+				'url'   => admin_url( $cpt . '&page=filedeck-settings' ) . '#fdk-panel-ai-search',
+				'title' => __( 'Switch on AI search', 'filedeck' ),
+				'desc'  => __( 'choose a provider and add your API key — the AI features stay off until you do.', 'filedeck' ),
+			);
+		}
+		return $steps;
+	}
+
+	/**
+	 * Finish the wizard from a nonce-carrying exit link (admin_init, so the
+	 * redirect fires before any admin output — inside render() the headers are
+	 * already sent and wp_safe_redirect() cannot work).
+	 */
+	public static function maybe_finish() {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$step = isset( $_GET['step'] ) ? sanitize_key( wp_unslash( $_GET['step'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( self::PAGE !== $page || 'done' !== $step ) {
+			return;
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		check_admin_referer( 'filedeck_onboarding_done' );
+
+		$outcome = ( isset( $_GET['outcome'] ) && 'skipped' === sanitize_key( wp_unslash( $_GET['outcome'] ) ) ) ? 'skipped' : 'completed';
+		self::mark_done( $outcome );
+
+		$cpt     = 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
+		$next    = isset( $_GET['next'] ) ? sanitize_key( wp_unslash( $_GET['next'] ) ) : '';
+		$targets = array(
+			'library' => self::library_url(),
+			'upload'  => admin_url( $cpt . '&page=' . FileDeck_Upload::SLUG ),
+			'add'     => admin_url( 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE ),
+		);
+		$target  = ( isset( $targets[ $next ] ) && '' !== $targets[ $next ] ) ? $targets[ $next ] : admin_url( $cpt );
+		wp_safe_redirect( $target );
+		exit;
 	}
 
 	/**
@@ -209,18 +378,15 @@ CSS;
 			return;
 		}
 
-		$step  = isset( $_GET['step'] ) ? absint( $_GET['step'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$s     = FileDeck_Settings::get();
-		$cpt   = 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
-		$docs  = admin_url( $cpt );
-		$add   = admin_url( 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE );
-		$skip  = wp_nonce_url( admin_url( 'admin.php?page=' . self::PAGE . '&step=done' ), 'filedeck_onboarding_done' );
+		$step = isset( $_GET['step'] ) ? absint( $_GET['step'] ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$s    = FileDeck_Settings::get();
+		$cpt  = 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE;
+		$skip = self::done_url( 'skipped', 'docs' );
 
-		if ( 'done' === ( isset( $_GET['step'] ) ? sanitize_text_field( wp_unslash( $_GET['step'] ) ) : '' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			check_admin_referer( 'filedeck_onboarding_done' );
-			self::finish();
-			wp_safe_redirect( $docs );
-			exit;
+		// First render = the wizard was actually seen; lets the telemetry flag
+		// distinguish "opened it and left" from "never saw it".
+		if ( ! get_option( self::STARTED_OPTION ) ) {
+			update_option( self::STARTED_OPTION, time(), false );
 		}
 		?>
 		<div class="wrap" style="max-width:640px;">
@@ -275,11 +441,40 @@ CSS;
 
 			<?php elseif ( 3 === $step ) : ?>
 
-				<h2><?php esc_html_e( 'Add your first document', 'filedeck' ); ?></h2>
-				<p><?php esc_html_e( 'You’re all set. Add a document, then drop the Document Library block (or the [filedeck] shortcode) on any page.', 'filedeck' ); ?></p>
+				<h2><?php esc_html_e( 'Add your documents', 'filedeck' ); ?></h2>
+
+				<?php $fdk_sources = self::detected_sources(); ?>
+				<?php if ( $fdk_sources ) : ?>
+					<div class="fdk-setup-card">
+						<h3><?php esc_html_e( 'Switching from another plugin?', 'filedeck' ); ?></h3>
+						<p style="margin-top:0;">
+							<?php
+							$fdk_bits = array();
+							foreach ( $fdk_sources as $fdk_src ) {
+								$fdk_bits[] = sprintf(
+									/* translators: 1: source plugin name, 2: number of importable items */
+									__( '%1$s (%2$s items)', 'filedeck' ),
+									$fdk_src['label'],
+									number_format_i18n( $fdk_src['count'] )
+								);
+							}
+							printf(
+								/* translators: %s: comma-separated list of detected plugins with item counts */
+								esc_html__( 'We found importable documents on this site: %s. FileDeck can copy them into your new library in one click — the original plugin and its data are left untouched.', 'filedeck' ),
+								esc_html( implode( ', ', $fdk_bits ) )
+							);
+							?>
+						</p>
+						<p style="margin-bottom:0;">
+							<a class="button button-primary" href="<?php echo esc_url( admin_url( $cpt . '&page=filedeck-migrate' ) ); ?>"><?php esc_html_e( 'Open the migration tool', 'filedeck' ); ?></a>
+						</p>
+					</div>
+				<?php endif; ?>
+
+				<p><?php esc_html_e( 'Your Document Library page is already live — every document you add appears there. The fastest way in is the uploader: drop in a folder’s worth of files and each one becomes a document. (You can also put the Document Library block, the [filedeck] shortcode, or the Elementor widget on any other page.)', 'filedeck' ); ?></p>
 				<p style="margin-top:1.5em;">
-					<a class="button button-primary button-hero" href="<?php echo esc_url( $add ); ?>"><?php esc_html_e( 'Add a document', 'filedeck' ); ?></a>
-					<a class="button button-hero" style="margin-left:0.5em;" href="<?php echo esc_url( $skip ); ?>"><?php esc_html_e( 'Finish', 'filedeck' ); ?></a>
+					<a class="button button-primary button-hero" href="<?php echo esc_url( self::done_url( 'completed', 'upload' ) ); ?>"><?php esc_html_e( 'Upload files', 'filedeck' ); ?></a>
+					<a class="button button-hero" style="margin-left:0.5em;" href="<?php echo esc_url( self::done_url( 'completed', 'add' ) ); ?>"><?php esc_html_e( 'Add one document', 'filedeck' ); ?></a>
 				</p>
 
 				<?php
@@ -292,14 +487,30 @@ CSS;
 					<h3 style="margin-bottom:.3em;"><?php esc_html_e( 'Not ready with your own files?', 'filedeck' ); ?></h3>
 					<p style="margin-top:0;"><?php esc_html_e( 'Load a sample library of nine documents in three categories, so you can try search, filters and every layout straight away. You can remove it in one click whenever you like.', 'filedeck' ); ?></p>
 					<p>
-						<a class="button" href="<?php echo esc_url( FileDeck_Sample_Content::install_url() ); ?>"><?php esc_html_e( 'Load sample library', 'filedeck' ); ?></a>
+						<a class="button" href="<?php echo esc_url( FileDeck_Sample_Content::install_url( array( 'filedeck_setup' => 1 ) ) ); ?>"><?php esc_html_e( 'Load sample library', 'filedeck' ); ?></a>
 					</p>
 				<?php endif; ?>
+
+				<?php $fdk_next = self::next_steps(); ?>
+				<?php if ( $fdk_next ) : ?>
+					<hr style="margin:2em 0;" />
+					<h3 style="margin-bottom:.3em;"><?php esc_html_e( 'Your plan includes more — worth setting up next', 'filedeck' ); ?></h3>
+					<ul class="fdk-next-steps">
+						<?php foreach ( $fdk_next as $fdk_item ) : ?>
+							<li><a href="<?php echo esc_url( $fdk_item['url'] ); ?>"><strong><?php echo esc_html( $fdk_item['title'] ); ?></strong></a> — <?php echo esc_html( $fdk_item['desc'] ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+
+				<hr style="margin:2em 0;" />
+				<p>
+					<a class="button" href="<?php echo esc_url( self::done_url( 'completed', 'library' ) ); ?>"><?php esc_html_e( 'Finish & view your library', 'filedeck' ); ?></a>
+				</p>
 
 			<?php else : ?>
 
 				<h2><?php esc_html_e( 'Your document library is ready', 'filedeck' ); ?></h2>
-				<p><?php esc_html_e( 'FileDeck created a “Document Library” page for you automatically. In the next two steps you’ll pick a layout and add your first document — under a minute.', 'filedeck' ); ?></p>
+				<p><?php esc_html_e( 'FileDeck created a “Document Library” page for you automatically. In the next two steps you’ll pick a layout and add your first documents — under a minute.', 'filedeck' ); ?></p>
 				<p style="margin-top:1.5em;">
 					<a class="button button-primary button-hero" href="<?php echo esc_url( admin_url( 'admin.php?page=' . self::PAGE . '&step=2' ) ); ?>"><?php esc_html_e( 'Get started', 'filedeck' ); ?></a>
 					<a class="button-link" style="margin-left:1em;" href="<?php echo esc_url( $skip ); ?>"><?php esc_html_e( 'Skip setup', 'filedeck' ); ?></a>

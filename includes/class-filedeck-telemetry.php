@@ -150,6 +150,21 @@ class FileDeck_Telemetry {
 
 		$doc_count = (int) wp_count_posts( FileDeck_Post_Type::POST_TYPE )->publish;
 
+		// How the setup wizard ended, for the onboarding funnel: 'completed' /
+		// 'skipped' / 'dismissed' (recorded per exit since 2.52.0), 'done' for
+		// installs that finished before outcomes were recorded, 'started' for
+		// opened-but-never-finished, 'pending' for never seen.
+		$onboarding = (string) get_option( FileDeck_Onboarding::OUTCOME_OPTION );
+		if ( '' === $onboarding ) {
+			if ( get_option( FileDeck_Onboarding::DONE_OPTION ) ) {
+				$onboarding = 'done';
+			} else {
+				$onboarding = get_option( FileDeck_Onboarding::STARTED_OPTION ) ? 'started' : 'pending';
+			}
+		}
+
+		$sample_lib = get_option( 'filedeck_sample_loaded' ) || FileDeck_Sample_Content::is_installed();
+
 		return array(
 			'v'            => '1',
 			'plugin'       => FILEDECK_VERSION,
@@ -161,6 +176,8 @@ class FileDeck_Telemetry {
 			'ocr'          => $ocr_on ? 1 : 0,
 			'ai_mode'      => isset( $s['ai_mode'] ) ? (string) $s['ai_mode'] : 'off',
 			'subscriptions'=> $subs_used ? 1 : 0,
+			'onboarding'   => $onboarding,
+			'sample_lib'   => $sample_lib ? 1 : 0,
 		);
 	}
 
