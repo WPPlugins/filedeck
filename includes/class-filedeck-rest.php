@@ -132,6 +132,18 @@ class FileDeck_REST {
 			);
 		}
 
+		/**
+		 * A visitor search was answered (any public search surface).
+		 *
+		 * Free core only announces; the premium build's search-analytics
+		 * listener records it (popular searches + content gaps).
+		 *
+		 * @param string $query   The query as typed (trimmed).
+		 * @param int    $total   Number of results.
+		 * @param string $source  Which surface: 'palette' or 'library'.
+		 */
+		do_action( 'filedeck_public_search', $q, count( $results ), 'palette' );
+
 		return new WP_REST_Response( array( 'results' => $results ) );
 	}
 
@@ -200,10 +212,19 @@ class FileDeck_REST {
 		$params['facets'] = $facets;
 		$params['ranges'] = $ranges;
 
+		$fragment = FileDeck_Render::render_fragment( $ctx, $params );
+
+		// See the palette handler for the contract. When Pro content search is
+		// active the front end also hits /search for the same keystrokes; the
+		// listener's collapse window merges the pair into one logged search.
+		if ( '' !== trim( $params['q'] ) ) {
+			do_action( 'filedeck_public_search', trim( $params['q'] ), (int) $fragment['total'], 'library' );
+		}
+
 		// Deliberately no Cache-Control: two "anonymous" visitors can differ
 		// (category-password unlock cookies), so a shared cache must not serve
 		// one visitor's rows to another.
-		return new WP_REST_Response( FileDeck_Render::render_fragment( $ctx, $params ) );
+		return new WP_REST_Response( $fragment );
 	}
 
 	/**

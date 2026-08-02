@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.52.0
+Stable tag: 2.53.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -70,6 +70,8 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
 * **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), analytics dashboard, optional GA4 events, CSV export
+* **Search analytics** – popular searches and a content-gap report of searches that found nothing, fed by every search box: library search, the command palette, full-text and AI search
+* **Document feedback** – anonymous "Was this helpful?" votes on document pages, with a least-helpful report (off until you enable it)
 * **Cloud storage** – browse and attach files from Amazon S3 or any S3-compatible service (Cloudflare R2, Wasabi, DigitalOcean Spaces), plus Dropbox, Google Drive, OneDrive, SharePoint document libraries and Box
 * **Publish & embed** – put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, or a custom front end) with one line of code; embeds show public documents only
 
@@ -162,6 +164,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.53.0 =
+* New (Pro): "Was this helpful?" votes on single document pages — anonymous yes/no, off by default, with a least-helpful report on the Analytics screen.
+* Improved (Pro): search analytics now cover every search surface — the library search box and the command palette feed the popular-searches and content-gaps reports alongside full-text and AI search, with crawler traffic filtered out. A "Searches with no results" table joins the Analytics screen.
 
 = 2.52.0 =
 * Improved: the setup wizard's last step now leads with drag-and-drop bulk upload, offers one-click migration when it detects another document plugin's data (Pro), points Pro & AI sites at their next setup steps, and its Finish button lands on your live library page.

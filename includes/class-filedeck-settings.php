@@ -185,6 +185,7 @@ class FileDeck_Settings {
 			'pagination_mode'        => 'numbers',
 			'enable_preview'         => 0,
 			'enable_hovercard'       => 1,
+			'enable_feedback'        => 0,
 			'enable_multi_download'  => 1,
 			'pdf_thumbnails'         => 1,
 			'search_on_click'        => 1,
@@ -554,7 +555,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
