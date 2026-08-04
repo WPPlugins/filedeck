@@ -1488,3 +1488,22 @@ body.fdk-modal-open {
 	--fdk-radius-lg: 8px;
 	font-size: 0.95em;
 }
+
+/* Popular/recent documents block (filedeck/popular) — the widget list on a page. */
+.fdk-popular-block .fdk-widget-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.fdk-popular-block .fdk-widget-item {
+	padding: 0.45em 0;
+	border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+.fdk-popular-block .fdk-widget-item:last-child {
+	border-bottom: 0;
+}
+.fdk-popular-block .fdk-widget-count {
+	opacity: 0.6;
+	font-size: 0.9em;
+	margin-left: 0.35em;
+}

@@ -86,4 +86,73 @@
 			return null; // Dynamic block.
 		}
 	} );
+
+	var ToggleControl = wp.components.ToggleControl;
+
+	registerBlockType( 'filedeck/popular', {
+		title: __( 'Popular Documents', 'filedeck' ),
+		description: __( 'A compact list of your most-downloaded (or newest) documents — the sidebar widget, usable on any page.', 'filedeck' ),
+		icon: 'chart-bar',
+		category: 'widgets',
+		keywords: [ __( 'popular', 'filedeck' ), __( 'top downloads', 'filedeck' ), __( 'documents', 'filedeck' ) ],
+
+		edit: function ( props ) {
+			var atts = props.attributes;
+
+			return el(
+				'div',
+				useBlockProps(),
+				el(
+					InspectorControls,
+					null,
+					el(
+						PanelBody,
+						{ title: __( 'List settings', 'filedeck' ) },
+						el( SelectControl, {
+							label: __( 'Order by', 'filedeck' ),
+							value: atts.orderBy,
+							options: [
+								{ label: __( 'Most downloaded', 'filedeck' ), value: 'downloads' },
+								{ label: __( 'Newest', 'filedeck' ), value: 'date' }
+							],
+							onChange: function ( value ) {
+								props.setAttributes( { orderBy: value } );
+							}
+						} ),
+						el( RangeControl, {
+							label: __( 'Number to show', 'filedeck' ),
+							min: 1,
+							max: 20,
+							value: atts.number,
+							onChange: function ( value ) {
+								props.setAttributes( { number: value } );
+							}
+						} ),
+						el( TextControl, {
+							label: __( 'Limit to category (slug)', 'filedeck' ),
+							value: atts.category,
+							onChange: function ( value ) {
+								props.setAttributes( { category: value } );
+							}
+						} ),
+						el( ToggleControl, {
+							label: __( 'Show download counts', 'filedeck' ),
+							checked: !! atts.showCount,
+							onChange: function ( value ) {
+								props.setAttributes( { showCount: !! value } );
+							}
+						} )
+					)
+				),
+				el( ServerSideRender, {
+					block: 'filedeck/popular',
+					attributes: atts
+				} )
+			);
+		},
+
+		save: function () {
+			return null; // Dynamic block.
+		}
+	} );
 } )();

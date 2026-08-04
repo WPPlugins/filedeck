@@ -4,15 +4,15 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.53.0
+Stable tag: 2.54.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A searchable document library & download manager — show PDFs or any files in table, grid, gallery or folder layouts, with instant search.
+Document libraries, tracked downloads and client portals — show any files in searchable table, grid, gallery or folder layouts.
 
 == Description ==
 
-FileDeck is a WordPress document library plugin that turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
+FileDeck is a WordPress plugin for documents, downloads and client portals. It turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts; tracks and protects every download; and gives each client a private document portal. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
 
 **See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
@@ -38,7 +38,7 @@ FileDeck is a WordPress document library plugin that turns file collections into
 * **Gutenberg block + shortcode + Elementor, Bricks & Divi** – native block with live preview, a `[filedeck]` shortcode, and native Document Library elements for Elementor, Bricks and Divi — all with the same layout, filter and column options
 * **Translation-ready** – documents and categories translate with WPML, Polylang and compatible plugins; a bundled `wpml-config.xml` declares exactly how document data behaves (one file, many languages)
 * **⌘K command palette** – site-wide quick-search overlay that jumps straight to any document
-* **Sidebar widgets** – Recent Documents and Top Downloads widgets for any sidebar; access-aware, so restricted documents never show to someone who cannot open them
+* **Sidebar widgets & Popular Documents block** – Recent Documents and Top Downloads widgets for any sidebar, plus a Popular Documents block that puts the most-downloaded (or newest) list on any page; access-aware, so restricted documents never show to someone who cannot open them
 * **QR codes** – generate a printable QR for any document (offline, nothing leaves your site) for noticeboards and posters
 * **Shareable filtered views** – search/filter state lives in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
 * **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL
@@ -54,6 +54,8 @@ FileDeck is a WordPress document library plugin that turns file collections into
 = Switching from another plugin? =
 
 If you're looking for a Download Monitor alternative, a WordPress Download Manager alternative, or a Document Library Pro alternative, FileDeck Pro imports your existing library in one click — documents, nested categories, tags, files, and (where the source records them) download counts and access rules — read straight from your own database. Shared Files libraries import the same way. No export files, no column mapping, safe to re-run, and [we'll help you move free](https://www.getfiledeck.com/switch/) if you'd like a hand.
+
+**Using Simple File List?** It was closed on wordpress.org in July 2026 and no longer receives updates or support. FileDeck imports your entire Simple File List library in one click — files, folders and descriptions — straight from your own database.
 
 = FileDeck Pro =
 
@@ -164,6 +166,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.54.0 =
+* New: a Popular Documents block — the most-downloaded (or newest) documents as a compact list on any page, access-aware like the sidebar widgets it extends.
 
 = 2.53.0 =
 * New (Pro): "Was this helpful?" votes on single document pages — anonymous yes/no, off by default, with a least-helpful report on the Analytics screen.

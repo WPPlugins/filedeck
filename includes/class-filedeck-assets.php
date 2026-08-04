@@ -94,6 +94,7 @@ class FileDeck_Assets {
 					has_shortcode( (string) $post->post_content, 'filedeck' )
 					|| has_shortcode( (string) $post->post_content, 'filedeck_embed' )
 					|| has_block( 'filedeck/library', $post )
+					|| has_block( 'filedeck/popular', $post )
 					|| has_block( 'filedeck/embed', $post )
 				) ) ) {
 				wp_enqueue_style( 'filedeck' );

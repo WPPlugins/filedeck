@@ -77,6 +77,76 @@ class FileDeck_Block {
 				),
 			)
 		);
+
+		// Popular / recent documents: the sidebar widgets' compact list as a
+		// block, so a "popular downloads" strip can sit on any page (a resource
+		// hub, a docs landing page) without a widget area.
+		register_block_type(
+			'filedeck/popular',
+			array(
+				'api_version'     => 2,
+				'editor_script'   => 'filedeck-block',
+				'render_callback' => array( __CLASS__, 'render_popular' ),
+				'supports'        => array(
+					'spacing' => array( 'margin' => true ),
+				),
+				'attributes'      => array(
+					'orderBy'   => array(
+						'type'    => 'string',
+						'default' => 'downloads',
+					),
+					'number'    => array(
+						'type'    => 'number',
+						'default' => 5,
+					),
+					'category'  => array(
+						'type'    => 'string',
+						'default' => '',
+					),
+					'showCount' => array(
+						'type'    => 'boolean',
+						'default' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Server render for filedeck/popular. Reuses the widget list (same markup,
+	 * same FileDeck_Access gate), wrapped for block styling.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return string
+	 */
+	public static function render_popular( $attributes ) {
+		$orderby  = ( isset( $attributes['orderBy'] ) && 'date' === $attributes['orderBy'] ) ? 'date' : 'downloads';
+		$instance = array(
+			'number'     => isset( $attributes['number'] ) ? (int) $attributes['number'] : 5,
+			'category'   => isset( $attributes['category'] ) ? (string) $attributes['category'] : '',
+			'show_count' => ! empty( $attributes['showCount'] ),
+		);
+
+		ob_start();
+		FileDeck_Widgets::render_list( $instance, $orderby );
+		$list = trim( (string) ob_get_clean() );
+
+		if ( '' === $list ) {
+			// The editor preview (a REST server-side render) should say why the
+			// block is blank; the public page should simply render nothing.
+			if ( defined( 'REST_REQUEST' ) && REST_REQUEST && current_user_can( 'edit_posts' ) ) {
+				return '<p>' . esc_html__( 'No matching documents yet — the list appears once documents exist (and visitors only ever see documents they can access).', 'filedeck' ) . '</p>';
+			}
+			return '';
+		}
+
+		// Block themes render the template before wp_enqueue_scripts, so the
+		// style handle may not even be registered yet — flag the existing
+		// late-enqueue fallback instead of enqueuing directly, and the eager
+		// has_block() path in FileDeck_Assets covers the no-FOUC case.
+		FileDeck_Render::$needs_assets = true;
+
+		return '<div class="fdk-popular-block">' . $list . '</div>';
 	}
 
 	/**
