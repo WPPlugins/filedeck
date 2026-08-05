@@ -4,7 +4,7 @@ Tags: document library, download manager, document gallery, document search, cli
 Requires at least: 6.1
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.54.0
+Stable tag: 2.54.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -166,6 +166,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.54.1 =
+* Fixed: searching from a [filedeck_search] box on a site using plain permalinks now lands on the library with the results, instead of on the homepage.
 
 = 2.54.0 =
 * New: a Popular Documents block — the most-downloaded (or newest) documents as a compact list on any page, access-aware like the sidebar widgets it extends.

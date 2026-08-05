@@ -146,9 +146,24 @@ class FileDeck_Shortcode {
 			return '';
 		}
 
+		// A GET form REPLACES the action URL's query string with its fields,
+		// so on plain-permalink sites (?page_id=123) the submit used to land
+		// on the homepage instead of the library. Re-emit the target's query
+		// args as hidden inputs so they survive the submit.
+		$target_query = array();
+		$query_string = (string) wp_parse_url( $target, PHP_URL_QUERY );
+		if ( '' !== $query_string ) {
+			parse_str( $query_string, $target_query );
+		}
+
 		ob_start();
 		?>
 		<form class="fdk-standalone-search" method="get" action="<?php echo esc_url( $target ); ?>">
+			<?php foreach ( $target_query as $fdk_key => $fdk_value ) : ?>
+				<?php if ( is_scalar( $fdk_value ) && 'filedeck_s' !== $fdk_key ) : ?>
+					<input type="hidden" name="<?php echo esc_attr( $fdk_key ); ?>" value="<?php echo esc_attr( (string) $fdk_value ); ?>" />
+				<?php endif; ?>
+			<?php endforeach; ?>
 			<input type="search" name="filedeck_s" placeholder="<?php echo esc_attr( $atts['placeholder'] ); ?>"
 				aria-label="<?php echo esc_attr( $atts['placeholder'] ); ?>" />
 			<button type="submit" class="fdk-dl-button"><?php esc_html_e( 'Search', 'filedeck' ); ?></button>
