@@ -155,16 +155,41 @@ class FileDeck_Single {
 		$protected = ( $file_id && class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( $post_id ) );
 		$dl_url    = $protected ? FileDeck_Files::signed_url( $post_id ) : rest_url( 'filedeck/v1/download/' . $post_id );
 
-		// With lead capture on, a plain endpoint link 403s ("provide your details
-		// first"). Route the button through the library's lead flow: wrap it in a
-		// minimal .filedeck root with the lead modal so filedeck.js intercepts the
-		// click, captures the lead, and redirects to the tokenised download URL.
+		// With a download gate on, a plain endpoint link 403s ("provide your
+		// details first", "accept the terms first", …). Route the button through
+		// the library's own gate flow: wrap it in a minimal .filedeck root
+		// carrying the same data attributes and modals the library renders, so
+		// filedeck.js intercepts the click, runs the gate, and then proceeds to
+		// the download.
+		//
+		// Lead capture was originally special-cased here on its own. The terms,
+		// form and bot gates refuse the SAME route but had no acceptance UI on
+		// this page, so their download button was a permanent dead end — a 403
+		// with nothing on the page that could ever satisfy it. Driving all of
+		// them off the shared hooks keeps a future gate working here by default.
 		$lead_gated = ! $protected && class_exists( 'FileDeck_Leads' ) && FileDeck_Leads::enabled();
 
-		$root_attrs = $lead_gated
-			? ' filedeck" data-leads="1" data-layout="table" data-per-page="1" data-lead-url="' . esc_url( rest_url( 'filedeck/v1/lead' ) ) . '"'
+		// A signed link is itself the authorization, so a protected document
+		// needs no gate UI.
+		$gate_data = $protected ? array() : (array) apply_filters( 'filedeck_library_data', array(), array() );
+		$gated     = $lead_gated || ! empty( $gate_data );
+
+		$gate_attrs = '';
+		foreach ( $gate_data as $gate_key => $gate_value ) {
+			$gate_attrs .= sprintf(
+				' data-%s="%s"',
+				esc_attr( sanitize_key( $gate_key ) ),
+				esc_attr( (string) $gate_value )
+			);
+		}
+		if ( $lead_gated ) {
+			$gate_attrs .= ' data-leads="1" data-lead-url="' . esc_url( rest_url( 'filedeck/v1/lead' ) ) . '"';
+		}
+
+		$root_attrs = $gated
+			? ' filedeck" data-layout="table" data-per-page="1"' . $gate_attrs
 			: '"';
-		$dl_attrs   = $lead_gated
+		$dl_attrs   = $gated
 			? sprintf( ' data-doc="%s" data-title="%s"', esc_attr( (string) $post_id ), esc_attr( get_the_title( $post_id ) ) )
 			: '';
 
@@ -187,6 +212,14 @@ class FileDeck_Single {
 				. '<button type="submit" class="fdk-dl-button">' . esc_html__( 'Download', 'filedeck' ) . '</button>'
 				. '<div class="fdk-lead-msg" aria-live="polite" hidden></div>'
 				. '</form></div></div>';
+		}
+		if ( $gated ) {
+			// The terms / form / bot gate modals, from the same hook the library
+			// fires — so each gate ships its acceptance UI here automatically.
+			ob_start();
+			/** This action is documented in includes/class-filedeck-render.php */
+			do_action( 'filedeck_library_modals', array() );
+			$html .= (string) ob_get_clean();
 		}
 		$html .= '</div>';
 

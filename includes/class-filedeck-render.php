@@ -257,8 +257,13 @@ class FileDeck_Render {
 			data-hovercard="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_hovercard'] ) ? '1' : '0' ); ?>"
 			data-loadmore="<?php echo esc_attr( $features['loadmore'] ? '1' : '0' ); ?>"
 			data-leads="<?php echo esc_attr( $features['leads'] ? '1' : '0' ); ?>"
-			data-zip-url="<?php echo esc_url( rest_url( 'filedeck/v1/zip' ) ); ?>"
-			data-lead-url="<?php echo esc_url( rest_url( 'filedeck/v1/lead' ) ); ?>"
+			<?php // Only advertise an endpoint the build actually registers — the free edition strips both routes, and data-search-url below is gated the same way. The JS reads these only from handlers that need the Pro UI (the zip button, the lead form), neither of which renders here. ?>
+			<?php if ( class_exists( 'FileDeck_Zip' ) ) : ?>
+				data-zip-url="<?php echo esc_url( rest_url( 'filedeck/v1/zip' ) ); ?>"
+			<?php endif; ?>
+			<?php if ( class_exists( 'FileDeck_Leads' ) ) : ?>
+				data-lead-url="<?php echo esc_url( rest_url( 'filedeck/v1/lead' ) ); ?>"
+			<?php endif; ?>
 			<?php
 			/**
 			 * Extra data attributes on the library root, as key => value.

@@ -943,10 +943,27 @@
 					node.controls = true;
 					node.src = src;
 				} else {
-					node = document.createElement( 'iframe' );
 					// data-page is set transiently by the hit-navigation button;
 					// browser PDF viewers open at #page=N and ignore it otherwise.
 					var atPage = parseInt( btn.getAttribute( 'data-page' ), 10 );
+					if ( ! ( atPage > 0 ) ) {
+						atPage = 0;
+					}
+					// Extension point. The Publish embed registers a renderer
+					// here because its iframe is sandboxed, and Chrome will not
+					// run its PDF viewer inside a sandboxed frame. Undefined
+					// everywhere else, so ordinary library pages keep using the
+					// browser's own viewer — the better experience wherever it
+					// is actually allowed to load.
+					if (
+						'function' === typeof window.filedeckPreviewRenderer &&
+						window.filedeckPreviewRenderer( body, src, atPage )
+					) {
+						previewModal.hidden = false;
+						document.body.classList.add( 'fdk-modal-open' );
+						return;
+					}
+					node = document.createElement( 'iframe' );
 					node.src = atPage > 0 ? src.split( '#' )[ 0 ] + '#page=' + atPage : src;
 					node.setAttribute( 'title', 'Document preview' );
 				}

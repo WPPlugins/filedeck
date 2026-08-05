@@ -30,3 +30,34 @@ body.fdk-embed-body .filedeck {
 body.fdk-embed-body a {
 	color: #1e40af;
 }
+
+/*
+ * PDF preview rendered by pdf.js (assets/js/filedeck-embed-preview.js).
+ *
+ * Embed-only: the sandboxed iframe cannot run Chrome's PDF viewer, so this
+ * view draws the pages itself. Scoped to the embed body so ordinary library
+ * pages, which still use the browser's viewer, are untouched.
+ */
+body.fdk-embed-body .fdk-pdf {
+	max-height: 70vh;
+	overflow: auto;
+	background: #f1f5f9;
+	-webkit-overflow-scrolling: touch;
+}
+
+body.fdk-embed-body .fdk-pdf-page {
+	position: relative;
+	margin: 12px auto;
+	background: #fff;
+	box-shadow: 0 1px 6px rgba( 0, 0, 0, 0.25 );
+}
+
+body.fdk-embed-body .fdk-pdf-page canvas {
+	display: block;
+}
+
+body.fdk-embed-body .fdk-pdf-loading {
+	padding: 24px;
+	text-align: center;
+	color: #475569;
+}

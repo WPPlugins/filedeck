@@ -1,10 +1,10 @@
 === FileDeck – Document Library & Download Manager ===
 Contributors: josephlines
 Tags: document library, download manager, document gallery, document search, client portal
-Requires at least: 6.1
+Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.54.1
+Stable tag: 2.56.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -166,6 +166,21 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.56.0 =
+* Changed: FileDeck now requires WordPress 6.4 or newer. Custom fields did not work correctly on 6.1–6.3; sites on those versions will not be offered this update and should upgrade WordPress first.
+
+= 2.55.3 =
+* Fixed: PDF previews now open inside embedded libraries. Browsers refuse to run their built-in PDF viewer inside an embedded frame, so embeds render the document themselves — text stays selectable and searchable. Libraries on your own pages are unchanged.
+
+= 2.55.2 =
+* Security and reliability improvements for front-end submissions: existing documents are now repaired automatically after updating, completing the 2.55.1 fix. No action needed.
+
+= 2.55.1 =
+* Security and reliability improvements for front-end submissions. If your site accepts client uploads, updating is recommended.
+
+= 2.55.0 =
+* Fixed (Pro): with the terms, form or bot-protection gate switched on, the Download button on a single document page had no way to present the acceptance step, so the download could not be completed from that page. All three now behave there as they do in a library.
 
 = 2.54.1 =
 * Fixed: searching from a [filedeck_search] box on a site using plain permalinks now lands on the library with the results, instead of on the homepage.
