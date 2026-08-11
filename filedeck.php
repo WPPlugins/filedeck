@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.56.0
+ * Version:           2.57.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.56.0' );
+define( 'FILEDECK_VERSION', '2.57.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -141,11 +141,14 @@ function filedeck_uninstall_cleanup() {
 		// Pro lifecycle options.
 		delete_option( 'filedeck_health_report' );
 		delete_option( 'filedeck_rewrite_v' );
+		delete_option( 'filedeck_thumb_last_error' );
+		delete_transient( 'filedeck_thumb_probe' );
 
 		// One-time migration/backfill flags — otherwise they linger after a
 		// "delete all data" uninstall + reinstall and suppress a needed re-run.
 		delete_option( 'filedeck_prefix_migrated' );
 		delete_option( 'filedeck_search_blobs_built' );
+		delete_option( 'filedeck_thumbs_revoked' );
 	}
 
 	delete_option( 'filedeck_settings' );
@@ -155,6 +158,25 @@ function filedeck_uninstall_cleanup() {
 	delete_option( 'filedeck_onboarding_outcome' );
 	delete_option( 'filedeck_onboarding_started' );
 	delete_option( 'filedeck_sample_loaded' );
+
+	// Cloud provider credentials: the S3 secret access key, and each OAuth
+	// provider's client secret and refresh token. Encrypted at rest, but keyed
+	// off this site's own salts — so leaving them behind on an uninstalled site
+	// leaves standing access to the customer's cloud storage, which is the
+	// opposite of what uninstalling is for. (This runs unconditionally, not
+	// under delete_data: a credential is not "your content", and there is
+	// nothing left to authenticate for once the plugin is gone.)
+	//
+	// Enumerated by name prefix rather than hard-coded: the provider classes
+	// live in the stripped Pro tree, so a fixed list here would go stale the
+	// next time a provider is added — the exact way the uninstall CPT list and
+	// the telemetry whitelist both drifted. delete_option() per name rather
+	// than one DELETE ... LIKE, so a persistent object cache is invalidated.
+	global $wpdb; // Declared again: the one above is scoped inside the delete_data branch.
+	$fdk_cloud_opts = $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name = 'filedeck_cloud' OR option_name LIKE 'filedeck\\_cloud\\_%'" ); // phpcs:ignore WordPress.DB
+	foreach ( (array) $fdk_cloud_opts as $fdk_cloud_opt ) {
+		delete_option( $fdk_cloud_opt );
+	}
 }
 if ( function_exists( 'filedeck_fs' ) ) {
 	filedeck_fs()->add_action( 'after_uninstall', 'filedeck_uninstall_cleanup' );

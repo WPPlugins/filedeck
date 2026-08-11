@@ -239,6 +239,11 @@
 			}
 			var q = searchInput ? searchInput.value.trim() : '';
 			if ( q.length < 2 ) {
+				// Invalidate any in-flight content search FIRST. Without this
+				// the pending Promise.all still matched the old seq and applied
+				// its hits after the search had already been cleared — stale
+				// results reappearing over an empty query.
+				contentSeq++;
 				contentIds = null;
 				contentHits = {};
 				paintHits();
@@ -1070,7 +1075,16 @@
 					return;
 				}
 				e.preventDefault();
-				e.stopPropagation();
+				// stopImmediatePropagation, not stopPropagation: the bot gate,
+				// form gate and terms gate are three capture listeners on THIS
+				// SAME element, and stopPropagation only stops an event moving
+				// to OTHER elements. All three used to open at once. That is
+				// worse than untidy — the terms gate navigates by itself rather
+				// than replaying the click, so a visitor could complete terms
+				// and be sent to the download with no Turnstile grant, arriving
+				// at a 403 instead of a file. One gate takes the click, then
+				// hands it on with link.click() when it completes.
+				e.stopImmediatePropagation();
 				bgLink = link;
 				botgateModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
@@ -1145,7 +1159,9 @@
 					return; // Nothing selected — let the zip button's own no-op run.
 				}
 				e.preventDefault();
-				e.stopPropagation();
+				// See the bot gate above: same-element capture listeners, so
+				// only stopImmediatePropagation keeps the gates sequential.
+				e.stopImmediatePropagation();
 				fgEl = link;
 				formgateModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
@@ -1179,7 +1195,11 @@
 			if ( ! termsToken || ! url ) {
 				return url;
 			}
-			return url + ( url.indexOf( '?' ) === -1 ? '?' : '&' ) + 'fdk_tt=' + encodeURIComponent( termsToken );
+			// filedeck_tt, not fdk_tt: the fdk_ prefix is retired for query
+			// params (it survives only for CSS classes, data-fdk-* attributes
+			// and the signed-link params). The server still accepts the old
+			// name for one release, so a cached page keeps working.
+			return url + ( url.indexOf( '?' ) === -1 ? '?' : '&' ) + 'filedeck_tt=' + encodeURIComponent( termsToken );
 		}
 
 		if ( termsOn && termsModal ) {
@@ -1204,7 +1224,9 @@
 					return; // Nothing selected — let the zip button's own no-op run.
 				}
 				e.preventDefault();
-				e.stopPropagation();
+				// See the bot gate above: same-element capture listeners, so
+				// only stopImmediatePropagation keeps the gates sequential.
+				e.stopImmediatePropagation();
 				termsPendingHref = link.getAttribute( 'href' ) || '';
 				termsPendingDoc = link.getAttribute( 'data-doc' );
 				termsModal.hidden = false;
@@ -1650,7 +1672,14 @@
 					gaEvent( 'file_download', {
 						file_name: dl.getAttribute( 'data-title' ) || '',
 						file_extension: ( item && item.type ) ? String( item.type ).toLowerCase() : '',
-						link_url: dl.getAttribute( 'href' ) || '',
+						// Path only. A protected document's href carries fdk_sig
+						// and fdk_exp — a short-lived bearer capability that
+						// skips access rules, category passwords, terms and the
+						// bot gate. Sending the whole href handed that token to
+						// Google, and to everyone with access to the GA
+						// property. item_id already identifies the document, so
+						// no analytical value is lost.
+						link_url: ( dl.getAttribute( 'href' ) || '' ).split( '?' )[ 0 ],
 						item_id: id
 					} );
 					return;

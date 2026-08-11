@@ -228,6 +228,32 @@ class FileDeck_REST {
 	}
 
 	/**
+	 * Document lifecycle state, with NO side effects: '' (available),
+	 * 'expired', or 'limit'.
+	 *
+	 * Split out of validate() so a render path can ask the same question
+	 * without answering it. validate() fires filedeck_download_limit_reached,
+	 * which FileDeck_Log subscribes to and writes an audit row for, throttled
+	 * to one row per document per day — so calling validate() merely to decide
+	 * whether to draw a button would log a refusal that never happened AND
+	 * consume that day's slot, hiding the real one.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return string '', 'expired' or 'limit'.
+	 */
+	public static function lifecycle_state( $post_id ) {
+		$expiry = (string) get_post_meta( $post_id, '_filedeck_expiry', true );
+		if ( $expiry && $expiry < current_time( 'Y-m-d' ) ) {
+			return 'expired';
+		}
+		$dl_limit = (int) get_post_meta( $post_id, '_filedeck_download_limit', true );
+		if ( $dl_limit > 0 && (int) get_post_meta( $post_id, '_filedeck_downloads', true ) >= $dl_limit ) {
+			return 'limit';
+		}
+		return '';
+	}
+
+	/**
 	 * Validate a document is downloadable by the current visitor.
 	 *
 	 * @param int $post_id Document ID.
@@ -240,17 +266,18 @@ class FileDeck_REST {
 			return new WP_Error( 'filedeck_not_found', __( 'Document not found.', 'filedeck' ), array( 'status' => 404 ) );
 		}
 
-		// Expiry.
-		$expiry = (string) get_post_meta( $post_id, '_filedeck_expiry', true );
-		if ( $expiry && $expiry < current_time( 'Y-m-d' ) ) {
+		// Expiry, and the download limit below: both are document lifecycle
+		// rather than per-visitor authorization, so they bind signed share
+		// links too (checked before the $signed early-return further down).
+		// The state itself comes from lifecycle_state(); the SIDE EFFECT (the
+		// refusal action) stays here, where a refusal is actually happening.
+		$state = self::lifecycle_state( $post_id );
+		if ( 'expired' === $state ) {
 			return new WP_Error( 'filedeck_expired', __( 'This document has expired.', 'filedeck' ), array( 'status' => 410 ) );
 		}
 
-		// Download limit: expire after N downloads. Document lifecycle like the
-		// date expiry above, not per-visitor authorization — so it binds signed
-		// share links too (checked before the $signed early-return below).
 		$dl_limit = (int) get_post_meta( $post_id, '_filedeck_download_limit', true );
-		if ( $dl_limit > 0 && (int) get_post_meta( $post_id, '_filedeck_downloads', true ) >= $dl_limit ) {
+		if ( 'limit' === $state ) {
 			/**
 			 * A document has been refused because its download limit is spent.
 			 *
@@ -785,7 +812,7 @@ class FileDeck_REST {
 	 * @param int    $ttl Lifetime in seconds.
 	 * @return int New counter value.
 	 */
-	protected static function bump_counter( $key, $ttl ) {
+	public static function bump_counter( $key, $ttl ) {
 		// A real (external) object cache has an atomic INCR in the backend.
 		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
 			wp_cache_add( $key, 0, 'filedeck', $ttl );
@@ -813,6 +840,26 @@ class FileDeck_REST {
 		// autoloaded, so `alloptions` is not involved.)
 		wp_cache_delete( $name, 'options' );
 		return (int) get_option( $name, 1 );
+	}
+
+	/**
+	 * Read a counter written by bump_counter().
+	 *
+	 * MUST be paired with it: bump_counter() has two storage paths, and they
+	 * are not both readable with get_transient(). On a site with an external
+	 * object cache it writes to cache group 'filedeck', while get_transient()
+	 * reads group 'transient' — so a reader using get_transient() would see 0
+	 * forever, and whatever ceiling it guards would silently stop enforcing on
+	 * exactly the busy sites that need it.
+	 *
+	 * @param string $key Transient key.
+	 * @return int Current counter value (0 when unset).
+	 */
+	public static function counter( $key ) {
+		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
+			return (int) wp_cache_get( $key, 'filedeck' );
+		}
+		return (int) get_transient( $key );
 	}
 
 	/**

@@ -855,8 +855,14 @@ class FileDeck_Render {
 		// — tighter than the metadata cap — so document text dropped out of
 		// results first, and invisibly.
 		if ( strlen( $q ) >= 2 && class_exists( 'FileDeck_Search' ) ) {
-			$content = array_map( 'intval', (array) FileDeck_Search::search( $q, array(), $limit + 1 ) );
-			if ( count( $content ) > $limit ) {
+			// Ask search() whether IT capped, as well as counting what came
+			// back: its SQL cap lands before its access filter, so a result set
+			// shorter than the limit is not proof there was no more. Counting
+			// alone meant the "showing the first N" notice could never fire on
+			// a content-capped search.
+			$content_capped = false;
+			$content        = array_map( 'intval', (array) FileDeck_Search::search( $q, array(), $limit + 1, $content_capped ) );
+			if ( $content_capped || count( $content ) > $limit ) {
 				$truncated = true;
 			}
 			$ids = array_merge( $ids, $content );
@@ -1803,6 +1809,27 @@ class FileDeck_Render {
 	}
 
 	/**
+	 * Columns whose content must not appear at all for a non-viewer.
+	 *
+	 * title/link/preview/select carry a padlock instead and are handled
+	 * elsewhere; these would otherwise render the document's own content.
+	 *
+	 * The single expression of the rule, because it has two consumers that
+	 * must agree: render_cell(), which blanks the cell body, and sort_value(),
+	 * which feeds the same <td>'s data-sort attribute. They did not agree —
+	 * a padlocked custom-field cell published its real value in data-sort,
+	 * where view-source reads it just fine.
+	 *
+	 * @param string $col Column key.
+	 * @return bool
+	 */
+	protected static function sensitive_col( $col ) {
+		return in_array( $col, array( 'content', 'excerpt', 'filename', 'tags' ), true )
+			|| 0 === strpos( $col, 'cf:' )
+			|| 0 === strpos( $col, 'tax:' );
+	}
+
+	/**
 	 * Machine-sortable value for a cell.
 	 *
 	 * @param array  $d   Doc row.
@@ -1810,6 +1837,14 @@ class FileDeck_Render {
 	 * @return string
 	 */
 	protected static function sort_value( $d, $col ) {
+		// The sort key is published in the row's data-sort attribute, so it is
+		// as public as the cell body. Most columns are safe because build_row()
+		// already blanks them for a non-viewer, but the cf: branch below reads
+		// postmeta directly and bypassed that — the padlocked cell and its own
+		// data-sort disagreed, and the attribute won.
+		if ( empty( $d['can_view'] ) && self::sensitive_col( $col ) ) {
+			return '';
+		}
 		switch ( $col ) {
 			case 'size':
 			case 'downloads':
@@ -1847,14 +1882,9 @@ class FileDeck_Render {
 		// title/link/preview/select show a padlock elsewhere, but excerpt, body,
 		// filename, tags and dynamic custom-field / taxonomy columns would
 		// otherwise render in full. Blank those for non-viewers.
-		if ( empty( $d['can_view'] ) ) {
-			$sensitive = in_array( $col, array( 'content', 'excerpt', 'filename', 'tags' ), true )
-				|| 0 === strpos( $col, 'cf:' )
-				|| 0 === strpos( $col, 'tax:' );
-			if ( $sensitive ) {
-				echo '<span class="fdk-cell-locked" aria-hidden="true">—</span>';
-				return;
-			}
+		if ( empty( $d['can_view'] ) && self::sensitive_col( $col ) ) {
+			echo '<span class="fdk-cell-locked" aria-hidden="true">—</span>';
+			return;
 		}
 
 		// Dynamic custom-field / taxonomy columns.

@@ -42,11 +42,13 @@ class FileDeck_Access {
 		//   - wp/v2/search    — its own WP_Query; permission_callback returns true
 		//   - wp/v2/media     — attachments, so rest_{cpt}_query never applies
 		//   - wp-sitemap.xml  — public CPT is enumerated by default
+		//   - oembed/1.0/embed — resolves a URL to a post with no query at all
 		// Anything added later that lists documents must be added here too; see
 		// the note on query_exclusions().
 		add_filter( 'rest_post_search_query', array( __CLASS__, 'filter_rest_search_query' ), 10, 2 );
 		add_filter( 'rest_attachment_query', array( __CLASS__, 'filter_rest_attachment_query' ), 10, 2 );
 		add_filter( 'wp_sitemaps_posts_query_args', array( __CLASS__, 'filter_sitemap_query' ), 10, 2 );
+		add_filter( 'oembed_response_data', array( __CLASS__, 'filter_oembed_response' ), 10, 2 );
 
 		// A restricted category's NAME is itself sensitive — client-area names
 		// especially (see FileDeck_Render's "must not appear even padlocked"
@@ -238,7 +240,7 @@ class FileDeck_Access {
 	 * @return int[]
 	 */
 	public static function anonymous_excluded_term_ids() {
-		return self::restricted_category_ids();
+		return self::with_descendants( self::restricted_category_ids() );
 	}
 
 	/**
@@ -428,7 +430,10 @@ class FileDeck_Access {
 	 * @return array
 	 */
 	protected static function exclude_restricted_terms( $args ) {
-		$restricted = self::restricted_category_ids();
+		// Descendants too: a child of a restricted category inherits the
+		// restriction (see restriction_chain()), and WP_Term_Query expands
+		// nothing on its own (see with_descendants()).
+		$restricted = self::with_descendants( self::restricted_category_ids() );
 		if ( ! $restricted ) {
 			return $args;
 		}
@@ -549,7 +554,51 @@ class FileDeck_Access {
 		if ( preg_match( '#^/wp/v2/media/(\d+)$#', $route, $m ) && self::is_vaulted_attachment( (int) $m[1] ) ) {
 			return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to view this file.', 'filedeck' ), array( 'status' => 403 ) );
 		}
+		// Single-item term read: the list is filtered by filter_rest_term_query,
+		// but /wp/v2/<rest_base>/<id> bypasses the list query entirely — so a
+		// restricted client area's NAME was still readable by id. Fail-closed
+		// on the same set that filter is built from, not per-visitor.
+		$tax  = get_taxonomy( FileDeck_Post_Type::TAX_CAT );
+		$base = ( $tax && ! empty( $tax->rest_base ) ) ? (string) $tax->rest_base : FileDeck_Post_Type::TAX_CAT;
+		if ( preg_match( '#^/wp/v2/' . preg_quote( $base, '#' ) . '/(\d+)$#', $route, $m )
+			&& in_array( (int) $m[1], self::with_descendants( self::restricted_category_ids() ), true ) ) {
+			return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to view this category.', 'filedeck' ), array( 'status' => 403 ) );
+		}
 		return $result;
+	}
+
+	/**
+	 * Strip the oEmbed response for a restricted document.
+	 *
+	 * /wp-json/oembed/1.0/embed?url=… resolves any public, embeddable post and
+	 * returns its title, author display name and author URL without consulting
+	 * this class at all — it runs no query, so none of the filters above see
+	 * it. An anonymous caller could walk ?p=<id> (document ids are sequential)
+	 * and read the title of every restricted document, which is precisely the
+	 * disclosure filter_rest_search_query() exists to prevent: in a document
+	 * library the title is frequently the sensitive part.
+	 *
+	 * The embed iframe itself was never the hole — its src is a singular
+	 * front-end request, so gate_single() already 404s it. Only the JSON needed
+	 * closing.
+	 *
+	 * Fail-closed on is_restricted() rather than per-visitor can_view(): the
+	 * oEmbed response is publicly cacheable, so a manager's request must not
+	 * warm a cache that anonymous callers then read. Core turns a falsy return
+	 * into a 404 in both WP_oEmbed_Controller::get_item() and
+	 * get_oembed_response_data_for_url().
+	 *
+	 * @param array   $data Response data.
+	 * @param WP_Post $post Post the URL resolved to.
+	 * @return array|false
+	 */
+	public static function filter_oembed_response( $data, $post ) {
+		if ( $post instanceof WP_Post
+			&& FileDeck_Post_Type::POST_TYPE === $post->post_type
+			&& self::is_restricted( $post->ID ) ) {
+			return false;
+		}
+		return $data;
 	}
 
 	/**
@@ -742,6 +791,8 @@ class FileDeck_Access {
 		}
 
 		// Category restrictions (roles + password + client-area assignment).
+		// term_allowed() walks each term's ancestors, so a document filed only
+		// in a sub-category still answers to the parent's rules.
 		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
 		if ( $terms && ! is_wp_error( $terms ) ) {
 			foreach ( $terms as $term ) {
@@ -769,10 +820,97 @@ class FileDeck_Access {
 	 * everything before they reach this, and a helper that silently returned
 	 * true for admins would be a trap for the next caller.
 	 *
+	 * Restrictions are INHERITED: a category is clear only if the visitor also
+	 * clears every ancestor. See restriction_chain() for why.
+	 *
 	 * @param int $term_id Category term ID.
 	 * @return bool
 	 */
 	public static function term_allowed( $term_id ) {
+		foreach ( self::restriction_chain( (int) $term_id ) as $id ) {
+			if ( ! self::term_clear( $id ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * A term plus every ancestor of it — the set of categories whose
+	 * restrictions apply to anything filed in that term.
+	 *
+	 * WordPress does not inherit term meta down a hierarchy, so a restriction
+	 * set on "Acme Corp" is invisible when you read the meta of its child
+	 * "Smith v Jones". The SQL half of every rule in this class, however,
+	 * already behaves as though it does: each exclusion clause is a
+	 * WP_Tax_Query term_id clause on a hierarchical taxonomy, and core's
+	 * clean_query() expands those to descendants (include_children defaults to
+	 * true) regardless of operator. So a NOT IN on a restricted parent already
+	 * excluded its children's documents from every listing.
+	 *
+	 * Without this walk the two halves disagreed, and they disagreed in the
+	 * direction that fails open: a document filed only in a sub-category of a
+	 * client area was hidden from every library, core search, wp/v2 list and
+	 * the sitemap — so the owner saw it correctly protected — while can_view()
+	 * waved anonymous visitors through to the download route, the single page
+	 * and the wp/v2 single read, and is_restricted() being false meant the file
+	 * was never moved into the vault, leaving its raw uploads URL live. Nested
+	 * client categories are documented behaviour (the KB's secure-client-folders
+	 * article uses exactly this shape), so this was reachable by following the
+	 * instructions.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return int[] The term followed by its ancestors, nearest first.
+	 */
+	protected static function restriction_chain( $term_id ) {
+		$term_id = (int) $term_id;
+		if ( ! $term_id ) {
+			return array();
+		}
+		$chain = array( $term_id );
+		foreach ( get_ancestors( $term_id, FileDeck_Post_Type::TAX_CAT, 'taxonomy' ) as $ancestor ) {
+			$chain[] = (int) $ancestor;
+		}
+		return $chain;
+	}
+
+	/**
+	 * A set of term ids plus every descendant of each — restriction_chain()
+	 * pointed the other way, for the surfaces that hide term NAMES.
+	 *
+	 * The document surfaces don't need this: they exclude via WP_Tax_Query,
+	 * which expands to descendants on its own. The term surfaces do, because
+	 * WP_Term_Query's `exclude`/`include` and wp_dropdown_categories' `exclude`
+	 * take literal ids and expand nothing — so a client area's own name was
+	 * suppressed while its child's ("Smith v Jones") stayed listed in the wp/v2
+	 * term list, term search, sitemap and every category dropdown.
+	 *
+	 * @param int[] $term_ids Term IDs.
+	 * @return int[] Deduplicated ids including descendants.
+	 */
+	protected static function with_descendants( $term_ids ) {
+		$out = array();
+		foreach ( (array) $term_ids as $term_id ) {
+			$term_id = (int) $term_id;
+			$out[]   = $term_id;
+			$kids    = get_term_children( $term_id, FileDeck_Post_Type::TAX_CAT );
+			if ( $kids && ! is_wp_error( $kids ) ) {
+				foreach ( $kids as $child ) {
+					$out[] = (int) $child;
+				}
+			}
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * Whether the visitor clears ONE category's own restrictions, ignoring the
+	 * hierarchy. Callers want term_allowed(); this is its per-term step.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return bool
+	 */
+	protected static function term_clear( $term_id ) {
 		$term_id = (int) $term_id;
 
 		$roles = get_term_meta( $term_id, self::TERM_ROLES, true );
@@ -806,7 +944,10 @@ class FileDeck_Access {
 				$failing[] = $term_id;
 			}
 		}
-		return $failing;
+		// Descendants inherit the assignment requirement, and this list is used
+		// as a literal `exclude` on category dropdowns as well as a tax_query
+		// (which would have expanded them anyway).
+		return self::with_descendants( $failing );
 	}
 
 	/**
@@ -843,13 +984,19 @@ class FileDeck_Access {
 		if ( $post && '' !== (string) $post->post_password ) {
 			return true;
 		}
+		// Ancestors count: a restriction on a parent category applies to a
+		// document filed only in its child (see restriction_chain()). This
+		// drives vaulting via FileDeck_Files::should_protect(), so missing an
+		// inherited restriction here left the file at a public uploads URL.
 		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
 		if ( $terms && ! is_wp_error( $terms ) ) {
 			foreach ( $terms as $term ) {
-				if ( get_term_meta( $term->term_id, self::TERM_ROLES, true )
-					|| get_term_meta( $term->term_id, self::TERM_PASSWORD, true )
-					|| get_term_meta( $term->term_id, self::TERM_USER, true ) ) {
-					return true;
+				foreach ( self::restriction_chain( (int) $term->term_id ) as $term_id ) {
+					if ( get_term_meta( $term_id, self::TERM_ROLES, true )
+						|| get_term_meta( $term_id, self::TERM_PASSWORD, true )
+						|| get_term_meta( $term_id, self::TERM_USER, true ) ) {
+						return true;
+					}
 				}
 			}
 		}

@@ -13,6 +13,21 @@ defined( 'ABSPATH' ) || exit;
 class FileDeck_Settings {
 
 	const OPTION  = 'filedeck_settings';
+	/**
+	 * Hidden marker the premium settings panels stamp into the form. Its
+	 * absence tells sanitize() that the Pro fields were never offered, so their
+	 * stored values must be kept rather than read as "unchecked". See
+	 * sanitize() and pro_keys().
+	 */
+	const PRO_RENDERED = '_pro_rendered';
+	/**
+	 * Hidden marker the settings FORM stamps. Distinguishes a real admin
+	 * submission (where an absent checkbox means "unchecked") from a
+	 * programmatic sanitize() call passing a full settings array (where an
+	 * absent key means nothing at all). Only a submission carrying this, but
+	 * not PRO_RENDERED, triggers the Pro-settings fallback.
+	 */
+	const FORM_MARKER  = '_form';
 	const SECRETS = 'filedeck_secrets';
 
 	/**
@@ -749,7 +764,99 @@ class FileDeck_Settings {
 		$clean['log_anonymize_ip']    = ! empty( $input['log_anonymize_ip'] ) ? 1 : 0;
 		$clean['verify_downloads']    = ! empty( $input['verify_downloads'] ) ? 1 : 0;
 
+		// Every rule above reads an absent field as "unchecked" or "cleared".
+		// That is right for the free-core fields, which are always in the form —
+		// but the Pro fields are rendered by FileDeck_Settings_Pro, and when that
+		// UI is gone (a lapsed licence, or the free build over data Pro wrote)
+		// the form carries none of them. One Save then zeroed all 51 at once:
+		// terms gates, the bot gate, form gating, retention, download logging,
+		// hide-restricted-documents, and the webhook/quota/API-key blocks — and
+		// they stayed off when the licence came back, because the stored values
+		// were gone.
+		//
+		// A blanket "an absent key keeps its stored value" would be wrong: it
+		// would make every checkbox impossible to UNcheck. So the Pro panels
+		// stamp a marker into the form, and it is the absence of that marker —
+		// not of any individual field — that triggers the fallback.
+		// Gated on FORM_MARKER as well: a programmatic caller passing a full
+		// settings array (the test suite, WP-CLI, a migration) carries neither
+		// marker, and for those an absent key means nothing at all — restoring
+		// from $existing there would make Pro settings unwritable in code.
+		if ( ! empty( $input[ self::FORM_MARKER ] ) && empty( $input[ self::PRO_RENDERED ] ) ) {
+			foreach ( self::pro_keys() as $pro_key ) {
+				if ( array_key_exists( $pro_key, $existing ) ) {
+					$clean[ $pro_key ] = $existing[ $pro_key ];
+				}
+			}
+		}
+		unset( $clean[ self::PRO_RENDERED ], $clean[ self::FORM_MARKER ] );
+
 		return $clean;
+	}
+
+	/**
+	 * Settings owned exclusively by the premium build's panels.
+	 *
+	 * Kept as a list because it is the answer to "what did this form NOT
+	 * offer?", which cannot be derived from $input — that is precisely the
+	 * information that goes missing. There is deliberately no overlap with the
+	 * free-core fields; a key rendered by both would be preserved when the
+	 * visitor had in fact just unchecked it.
+	 *
+	 * @return string[]
+	 */
+	public static function pro_keys() {
+		return array(
+			'ai_ask_enabled',
+			'ai_chat_key',
+			'ai_chat_model',
+			'ai_chat_provider',
+			'ai_key',
+			'ai_mode',
+			'ai_model',
+			'ai_provider',
+			'ai_redact',
+			'approval_gate',
+			'botgate_downloads',
+			'digest_frequency',
+			'download_log',
+			'enable_feedback',
+			'enable_multi_download',
+			'esp_api_key',
+			'esp_double_optin',
+			'esp_list_id',
+			'esp_provider',
+			'event_secret',
+			'event_types',
+			'event_webhook',
+			'expiry_unpublish',
+			'formgate_enabled',
+			'formgate_shortcode',
+			'ga_events',
+			'hide_protected',
+			'lead_capture',
+			'lead_webhook',
+			'log_anonymize_ip',
+			'log_retention_days',
+			'notify_downloads',
+			'notify_email',
+			'notify_webhook',
+			'ocr_enabled',
+			'ocr_endpoint',
+			'ocr_key',
+			'offload_enabled',
+			'pdf_thumbnails',
+			'quota_roles',
+			'quota_visitor',
+			'retention_enabled',
+			'subscriptions',
+			'terms_required',
+			'terms_text',
+			'turnstile_secret',
+			'turnstile_site_key',
+			'verify_downloads',
+			'watermark_downloads',
+		);
 	}
 
 	/**
@@ -926,6 +1033,8 @@ class FileDeck_Settings {
 
 				<form method="post" action="options.php">
 					<?php settings_fields( 'filedeck' ); ?>
+					<?php // Marks this as a real settings-form submission, so sanitize() can tell "the user unchecked it" from "this caller never had the field". Programmatic sanitize() calls carry neither marker and are left alone. ?>
+					<input type="hidden" name="<?php echo esc_attr( self::OPTION ); ?>[<?php echo esc_attr( self::FORM_MARKER ); ?>]" value="1" />
 
 					<div class="fdk-settings-panel is-active" id="fdk-panel-display" data-fdk-panel="display" role="tabpanel">
 				<h2><?php esc_html_e( 'Display', 'filedeck' ); ?></h2>

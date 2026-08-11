@@ -38,8 +38,22 @@ class FileDeck_Upgrade {
 	protected static function migrate_prefixes() {
 		global $wpdb;
 
-		// Cheap probe: sites installed at 2.0.0+ have nothing to migrate.
+		// Cheap probe: sites installed at 2.0.0+ have nothing to migrate. Posts
+		// OR taxonomy OR options — all three, because the flag below is written
+		// on both branches and never reconsidered.
+		//
+		// The taxonomy arm is not redundant. At 1.x the OPTIONS were already
+		// filedeck_*; the only fdk_ options that ever existed were the
+		// onboarding flag and six Pro-only ones. So a free 1.x site that never
+		// finished the wizard has no fdk_ option at all — and if it also has no
+		// fdk_document rows (categories created before any document was added,
+		// or every document since deleted) both original arms missed. The flag
+		// was then set permanently and the fdk_category / fdk_tag terms, with
+		// their fdk_allowed_roles and fdk_password term meta, were never
+		// renamed: invisible forever, because that taxonomy no longer exists,
+		// leaving the owner to rebuild their categories by hand.
 		$has_old = $wpdb->get_var( "SELECT ID FROM {$wpdb->posts} WHERE post_type IN ('fdk_document','fdk_lead') LIMIT 1" ) // phpcs:ignore WordPress.DB
+			|| $wpdb->get_var( "SELECT term_taxonomy_id FROM {$wpdb->term_taxonomy} WHERE taxonomy IN ('fdk_category','fdk_tag') LIMIT 1" ) // phpcs:ignore WordPress.DB
 			|| $wpdb->get_var( "SELECT option_id FROM {$wpdb->options} WHERE option_name LIKE 'fdk\\_%' LIMIT 1" ); // phpcs:ignore WordPress.DB
 		if ( ! $has_old ) {
 			update_option( self::FLAG, FILEDECK_VERSION, true );

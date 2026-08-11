@@ -274,17 +274,54 @@ class FileDeck_Sample_Content {
 			)
 		);
 		foreach ( (array) $terms as $term_id ) {
-			$term = get_term( $term_id, FileDeck_Post_Type::TAX_CAT );
-			if ( $term && ! is_wp_error( $term ) && 0 === (int) $term->count ) {
-				wp_delete_term( $term_id, FileDeck_Post_Type::TAX_CAT );
-			} else {
+			if ( self::term_has_documents( (int) $term_id ) ) {
 				// Kept, because the user put their own documents in it — but it
 				// is no longer ours, so drop the marker.
 				delete_term_meta( $term_id, self::MARKER );
+			} else {
+				wp_delete_term( $term_id, FileDeck_Post_Type::TAX_CAT );
 			}
 		}
 
 		return $removed;
+	}
+
+	/**
+	 * Whether a category still holds any document, in ANY status.
+	 *
+	 * $term->count is PUBLISH-only, so it read 0 for a category whose only
+	 * remaining members were the user's own drafts or pending documents — and
+	 * removing the sample library then deleted that category out from under
+	 * them, unfiling work they had filed by hand.
+	 *
+	 * include_children is false deliberately: wp_delete_term() re-parents a
+	 * term's children rather than deleting them, so a child's contents are not
+	 * the parent's business.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return bool
+	 */
+	protected static function term_has_documents( $term_id ) {
+		$ids = get_posts(
+			array(
+				'post_type'   => FileDeck_Post_Type::POST_TYPE,
+				// Every status, including trash and auto-draft — the same idiom
+				// filedeck_uninstall_cleanup() uses. Restoring a trashed
+				// document has to restore its filing with it.
+				'post_status' => array_keys( get_post_stati() ),
+				'numberposts' => 1,
+				'fields'      => 'ids',
+				'tax_query'   => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- a one-off admin action.
+					array(
+						'taxonomy'         => FileDeck_Post_Type::TAX_CAT,
+						'field'            => 'term_id',
+						'terms'            => (int) $term_id,
+						'include_children' => false,
+					),
+				),
+			)
+		);
+		return ! empty( $ids );
 	}
 
 	/**

@@ -366,6 +366,16 @@ a.fdk-cat:hover {
 	background: var(--fdk-surface);
 }
 
+/* An explicit `display` beats the user agent's [hidden] { display: none }, so
+   every card stayed on screen while search, filtering and the pager set hidden
+   on it: the result count and pager updated correctly and the grid did not, and
+   "No documents found." rendered above a full, unfiltered grid. Same shape as
+   the .fdk-table tr[hidden] rule further down. Any component that sets its own
+   display and is toggled via [hidden] needs one of these. */
+.fdk-card[hidden] {
+	display: none;
+}
+
 .fdk-card-title {
 	font-size: 1.05em;
 	margin: 0;
@@ -1173,6 +1183,14 @@ body.fdk-modal-open {
 .fdk-hovercard .fdk-hc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fdk-hovercard .fdk-hc-title { font-weight: 600; line-height: 1.3; margin-bottom: 3px; }
 .fdk-hovercard .fdk-hc-meta { color: var(--fdk-muted); font-size: 12px; }
+
+/* Same trap as .fdk-card[hidden]: the display:flex above defeated the [hidden]
+   attribute hideCard() sets, so the hover preview could never be dismissed —
+   and because it is pointer-events:none it could not be clicked away either,
+   leaving it stuck on screen until reload. */
+.fdk-hovercard[hidden] {
+	display: none;
+}
 
 .fdk-qr { display: inline-block; }
 .fdk-qr .fdk-qr-img { line-height: 0; }

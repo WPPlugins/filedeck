@@ -73,6 +73,21 @@ class FileDeck_Widgets {
 			);
 		}
 
+		// The lifecycle rules every library render applies (see
+		// FileDeck_Render::query_args()). Without them these widgets — and the
+		// filedeck/popular block, which calls straight through to here —
+		// advertised documents the library deliberately hides: an expired one,
+		// whose download route answers 410, and a fileless one, which is a dead
+		// link. FileDeck_Query::add() also pins suppress_filters => false, which
+		// its posts_where clauses require to run at all.
+		$args = FileDeck_Query::add(
+			$args,
+			array(
+				'unexpired' => true,
+				'has_file'  => true,
+			)
+		);
+
 		$q = new WP_Query( $args );
 		if ( ! $q->have_posts() ) {
 			return;

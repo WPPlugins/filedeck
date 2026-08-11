@@ -1,10 +1,10 @@
 === FileDeck – Document Library & Download Manager ===
 Contributors: josephlines
-Tags: document library, download manager, document gallery, document search, client portal
+Tags: document library, download manager, document management, document search, client portal
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.56.0
+Stable tag: 2.57.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Document libraries, tracked downloads and client portals — show any files in s
 
 == Description ==
 
-FileDeck is a WordPress plugin for documents, downloads and client portals. It turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts; tracks and protects every download; and gives each client a private document portal. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes.
+FileDeck is a WordPress plugin for documents, downloads and client portals. It turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts; tracks and protects every download; and gives each client a private document portal. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes. For teams that need more than a file list, Pro adds document management proper — version history, review and approval cycles, scheduled expiry and a full audit trail.
 
 **See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
@@ -166,6 +166,35 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.57.0 =
+* Changed: category restrictions now apply to sub-categories. A restriction set on a category — a role, a password, or a client area — covers documents filed in any category beneath it, and those sub-categories no longer appear in category lists or dropdowns for people who cannot see the parent. Note: files in those sub-categories move into protected storage, so raw file URLs shared outside FileDeck stop resolving; download links in your library, client portals and emails are unaffected.
+* Fixed: server-folder imports (and the daily re-scan) now identify each file by its path rather than its position in the folder listing. Adding a file that sorted before an existing one used to shift everything after it, so the new file was skipped and another document was imported twice. Documents imported before this release are recognised and carried over on the first re-scan.
+* Fixed: saving Settings while a licence is expired no longer switches off premium features. Terms gating, the bot gate, form gating, retention, download logging and the webhook, quota and API-key settings are kept, so they work again as soon as the licence is renewed.
+* Fixed: a zip download listing the same document more than once counted it as several downloads, sent a notification for each, and used up that document's download limit faster than it should. Each document now counts once per zip.
+* Fixed: retention rules set to "move to trash" now archive the document instead on sites where WordPress's trash is switched off (EMPTY_TRASH_DAYS set to 0). On those sites the document was deleted permanently even though the retention screen offers a recovery window and the activity log recorded it as trashed.
+* Fixed: editing or quick-editing a document category no longer clears its default review cycle, which used to drop every document inheriting that cycle off the review screen and out of the digest.
+* Improved: the review screen and the daily lifecycle job use less memory on large libraries, so retention enforcement cannot be starved by them.
+* Fixed: searching and filtering a grid or gallery library now narrows it. The result count, pager and "no matches" message all responded, but the cards stayed on screen, so a search over a grid appeared to do nothing. Table layouts were unaffected.
+* Fixed: the hover preview card can be dismissed again — it could stay on screen until the page was reloaded.
+* Fixed: when more than one download gate is enabled they now appear one at a time rather than together, and completing them in sequence delivers the file.
+* Changed: download events sent to Google Analytics record the document's address without its query string.
+* Fixed: documents whose extracted text is not valid UTF-8 (older Office exports, spreadsheets saved in a Windows encoding) are now indexed properly. They previously counted as indexed but were searched as if empty, so content search never matched anything inside them. Rebuild your search index under Documents → Settings → Search Index to pick up affected documents.
+* Fixed: rebuilding the search index records progress after each document rather than per batch, so one slow document can no longer stall a rebuild that then restarts from the same place indefinitely.
+* Fixed: AI summary suggestions on the document editor are rate-limited and count against the same daily AI budget as Ask.
+* Improved: content searches over very large result sets do less database work.
+* Fixed: the Recent and Popular sidebar widgets, the Popular block and the public changelog no longer list expired documents or documents with no file attached — the library has always hidden both.
+* Fixed: a single document page no longer shows a Download button for a document that has expired or used up its download limit; it explains why instead.
+* Fixed: removing the sample library no longer deletes a category that still holds your own drafts (it counted only published documents).
+* Fixed: a number custom field now sorts negative values correctly — they previously sorted backwards among themselves and below every positive value.
+* Fixed: a "user" custom field no longer lists your site's user accounts on the public submission form.
+* Fixed: transmittal numbers can no longer be issued twice under simultaneous use, and daily download quotas are counted accurately when several downloads start at the same moment.
+* Fixed: uninstalling FileDeck now also removes stored cloud-storage credentials.
+* Fixed: sites upgrading from FileDeck 1.x — the one-time data migration now also detects installs whose only legacy data was categories, which it could previously skip permanently.
+* Security and reliability improvements across access control, front-end submission, the one-click importers and CSV import.
+
+= 2.56.1 =
+* Fixed: PDF thumbnail failures are no longer silent. If your server reports PDF support but cannot actually render (missing Ghostscript, or ImageMagick's security policy blocks PDFs), Settings now shows the last error instead of looking healthy while nothing appears. Support detection now performs a real test render, so the "Generate missing thumbnails" button only shows when generation will actually work.
 
 = 2.56.0 =
 * Changed: FileDeck now requires WordPress 6.4 or newer. Custom fields did not work correctly on 6.1–6.3; sites on those versions will not be offered this update and should upgrade WordPress first.

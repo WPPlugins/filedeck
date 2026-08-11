@@ -131,6 +131,24 @@ class FileDeck_Single {
 			return $content;
 		}
 
+		// Document lifecycle. Every library surface hides an expired document
+		// and the download route answers 410 for both of these — but the single
+		// page went on drawing a Download button, so the one surface a visitor
+		// could still reach the document through offered a button that could
+		// only ever fail.
+		//
+		// lifecycle_state(), not validate(): validate() fires the refusal
+		// action, FileDeck_Log writes an audit row for it (throttled to one per
+		// document per day), and a page view is not a refusal — it would log
+		// one that never happened and use up the slot the real one needs.
+		$fdk_state = FileDeck_REST::lifecycle_state( $post_id );
+		if ( 'expired' === $fdk_state ) {
+			return $content . '<p class="fdk-single-unavailable">' . esc_html__( 'This document has expired and is no longer available for download.', 'filedeck' ) . '</p>';
+		}
+		if ( 'limit' === $fdk_state ) {
+			return $content . '<p class="fdk-single-unavailable">' . esc_html__( 'This document has reached its download limit and is no longer available.', 'filedeck' ) . '</p>';
+		}
+
 		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );
 		$external_url = (string) get_post_meta( $post_id, '_filedeck_external_url', true );
 
