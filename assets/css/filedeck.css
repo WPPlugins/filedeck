@@ -681,6 +681,21 @@ a.fdk-cat:hover {
 	color: var(--fdk-accent-contrast);
 }
 
+/* Previous/Next, and the ellipsis standing in for the pages the window drops.
+   The gap is deliberately not a .fdk-page — the delegated click handler keys
+   off that class, and a gap is not a destination. */
+.fdk-page[disabled] {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.fdk-page-gap {
+	padding: 0.35em 0.35em;
+	color: var(--fdk-muted);
+	font-size: 0.9em;
+	user-select: none;
+}
+
 .fdk-empty {
 	color: var(--fdk-muted);
 	font-style: italic;

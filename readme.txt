@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.57.0
+Stable tag: 2.58.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Document libraries, tracked downloads and client portals — show any files in s
 
 FileDeck is a WordPress plugin for documents, downloads and client portals. It turns file collections into a fast, searchable document library with table, grid, gallery and folder layouts; tracks and protects every download; and gives each client a private document portal. List policies, guides, minutes, forms, resources, or any downloadable files — a PDF library, an Office-document archive, a mixed media collection — with instant search that filters as you type, and have a professional document library on your site in minutes. For teams that need more than a file list, Pro adds document management proper — version history, review and approval cycles, scheduled expiry and a full audit trail.
 
-**See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — a real 66-document library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
+**See it in action:** try the [live demo](https://www.getfiledeck.com/demo/) — the real plugin with a full sample library, no signup — or read the [documentation](https://www.getfiledeck.com/docs/).
 
 **A free version that's actually usable.** Every layout, every filter, and the Gutenberg block are free, and you can list as many documents as you like. Nothing essential is locked away just to force an upgrade.
 
@@ -55,7 +55,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 
 If you're looking for a Download Monitor alternative, a WordPress Download Manager alternative, or a Document Library Pro alternative, FileDeck Pro imports your existing library in one click — documents, nested categories, tags, files, and (where the source records them) download counts and access rules — read straight from your own database. Shared Files libraries import the same way. No export files, no column mapping, safe to re-run, and [we'll help you move free](https://www.getfiledeck.com/switch/) if you'd like a hand.
 
-**Using Simple File List?** It was closed on wordpress.org in July 2026 and no longer receives updates or support. FileDeck imports your entire Simple File List library in one click — files, folders and descriptions — straight from your own database.
+**Using Simple File List?** Its wordpress.org listing has been closed since 23 July 2026 (marked temporary, pending review), so it can't currently be installed or updated from the directory. If you'd rather move, FileDeck imports your entire Simple File List library in one click — files, folders and descriptions — straight from your own database.
 
 = FileDeck Pro =
 
@@ -166,6 +166,11 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.58.0 =
+* Changed: pagination now shows a window around the current page (first/last, neighbours, an ellipsis for the rest) with Previous and Next controls, instead of one button per page — a few thousand documents previously produced hundreds of numbered buttons. Keyboard focus stays on the control you used.
+* Fixed: automatic retention walks its candidate documents in batches. With a retention rule on a broad category — the usual setup — the nightly pass previously loaded details for every document in that category at once, which on a large library could exhaust memory and stop the pass. Which documents are due is unchanged.
+* Fixed: vault offload sizes its mirror limit against the server's PHP memory instead of a flat 100 MB, so one large file can no longer exhaust memory and abort the whole nightly mirroring run. Files above the limit keep streaming locally as before, each is noted once in the activity log, and they no longer use up that day's mirroring budget. If you filter `filedeck_offload_max_bytes` relative to the value it is given, it now receives the memory-derived limit rather than a fixed 100 MB.
 
 = 2.57.0 =
 * Changed: category restrictions now apply to sub-categories. A restriction set on a category — a role, a password, or a client area — covers documents filed in any category beneath it, and those sub-categories no longer appear in category lists or dropdowns for people who cannot see the parent. Note: files in those sub-categories move into protected storage, so raw file URLs shared outside FileDeck stop resolving; download links in your library, client portals and emails are unaffected.

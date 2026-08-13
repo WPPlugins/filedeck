@@ -16,6 +16,56 @@
 		return s.normalize ? s.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ) : s;
 	}
 
+	// A localized string with an English fallback. filedeckL10n is printed by
+	// wp_localize_script, but a page cached from before a key existed will not
+	// carry it.
+	function l10nText( key, fallback ) {
+		var strings = window.filedeckL10n || {};
+		return strings[ key ] || fallback;
+	}
+
+	// Pages either side of the current one that stay visible. Everything
+	// outside the window collapses into an ellipsis, so the row's width is
+	// bounded however large the library gets.
+	var PAGE_WINDOW = 2;
+
+	function pageButton( n, current ) {
+		var btn = document.createElement( 'button' );
+		btn.type = 'button';
+		// Text only, never a child element: the delegated click handler reads
+		// classList and data-page off e.target, so a nested span would arrive
+		// as the target instead of the button and the click would be dropped.
+		btn.textContent = String( n );
+		btn.className = n === current ? 'fdk-page is-active' : 'fdk-page';
+		btn.setAttribute( 'data-page', String( n ) );
+		btn.setAttribute( 'aria-label', l10nText( 'pageN', 'Page %d' ).replace( '%d', n ) );
+		if ( n === current ) {
+			btn.setAttribute( 'aria-current', 'page' );
+		}
+		return btn;
+	}
+
+	function stepButton( key, fallback, target, disabled ) {
+		var btn = document.createElement( 'button' );
+		btn.type = 'button';
+		btn.className = 'fdk-page fdk-page-step';
+		btn.textContent = l10nText( key, fallback );
+		// Clamped even when disabled: a disabled button cannot be clicked, but
+		// page 0 / page N+1 has no business existing in the markup either.
+		btn.setAttribute( 'data-page', String( target ) );
+		btn.disabled = !! disabled;
+		return btn;
+	}
+
+	function pageGap() {
+		var span = document.createElement( 'span' );
+		// Deliberately NOT .fdk-page: the delegated handler keys off that class,
+		// and a gap is not a destination.
+		span.className = 'fdk-page-gap';
+		span.textContent = '\u2026';
+		return span;
+	}
+
 	function initLibrary( root ) {
 		var perPage = parseInt( root.getAttribute( 'data-per-page' ), 10 ) || 25;
 		var layout = root.getAttribute( 'data-layout' ) || 'table';
@@ -695,6 +745,11 @@
 			if ( ! pagEl || isFolders ) {
 				return;
 			}
+			// Rebuilding the row drops focus to <body>, stranding a keyboard
+			// user mid-list — but only restore it if focus was already IN here:
+			// this also re-renders on every keystroke in the search box, and
+			// yanking the caret out of that would be worse.
+			var refocus = pagEl.contains( document.activeElement );
 			pagEl.innerHTML = '';
 
 			// Server mode paginates against the server-reported match total;
@@ -727,19 +782,64 @@
 			}
 
 			var totalPages = Math.max( 1, Math.ceil( matchTotal / perPage ) );
-			if ( totalPages <= 1 ) {
+			// `! ( x > 1 )`, not `x <= 1`: a NaN total (a malformed fragment
+			// response) must render nothing rather than fall through the
+			// comparison.
+			if ( ! ( totalPages > 1 ) ) {
 				return;
 			}
-			for ( var i = 1; i <= totalPages; i++ ) {
-				var btn = document.createElement( 'button' );
-				btn.type = 'button';
-				btn.textContent = String( i );
-				btn.className = i === state.page ? 'fdk-page is-active' : 'fdk-page';
-				btn.setAttribute( 'data-page', String( i ) );
-				if ( i === state.page ) {
-					btn.setAttribute( 'aria-current', 'page' );
+
+			// A WINDOW, not one button per page. Server mode exists for
+			// 5,000-document libraries (see FileDeck_Render), and at the default
+			// per_page 25 that printed 200 buttons into a wrapping flex row —
+			// unusable long before it was slow.
+			//
+			// `current` is a LOCAL clamp: never write it back to state.page. In
+			// server mode state.page is the page that was last fetched, and
+			// silently rewriting it here would desync the next fetch from what
+			// the server actually returned.
+			var current = Math.min( Math.max( 1, state.page ), totalPages );
+			var from = Math.max( 1, current - PAGE_WINDOW );
+			var to = Math.min( totalPages, current + PAGE_WINDOW );
+			var pages = []; // Page numbers, with null standing for a gap.
+			var i;
+
+			if ( from > 1 ) {
+				pages.push( 1 );
+				if ( from === 3 ) {
+					pages.push( 2 ); // A one-page gap: print it, an ellipsis costs the same room.
+				} else if ( from > 3 ) {
+					pages.push( null );
 				}
-				pagEl.appendChild( btn );
+			}
+			for ( i = from; i <= to; i++ ) {
+				pages.push( i );
+			}
+			if ( to < totalPages ) {
+				if ( to === totalPages - 2 ) {
+					pages.push( totalPages - 1 );
+				} else if ( to < totalPages - 2 ) {
+					pages.push( null );
+				}
+				pages.push( totalPages );
+			}
+
+			var frag = document.createDocumentFragment();
+			frag.appendChild( stepButton( 'prevPage', 'Previous', Math.max( 1, current - 1 ), current === 1 ) );
+			pages.forEach( function ( n ) {
+				frag.appendChild( null === n ? pageGap() : pageButton( n, current ) );
+			} );
+			frag.appendChild( stepButton( 'nextPage', 'Next', Math.min( totalPages, current + 1 ), current === totalPages ) );
+			pagEl.appendChild( frag );
+
+			if ( refocus ) {
+				var active = pagEl.querySelector( '.fdk-page.is-active' );
+				if ( active ) {
+					// preventScroll: the click handler is part-way through a
+					// smooth scroll to the top of the library, and focusing a
+					// control below the table would drag the page back down.
+					active.focus( { preventScroll: true } );
+				}
 			}
 		}
 
