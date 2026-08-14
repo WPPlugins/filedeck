@@ -1772,7 +1772,7 @@ class FileDeck_Render {
 				}
 			}
 		}
-		ksort( $groups );
+		$groups = self::order_folder_groups( $groups, $group_terms );
 		if ( $uncategorized ) {
 			$groups[ __( 'Other', 'filedeck' ) ] = $uncategorized;
 		}
@@ -1806,6 +1806,47 @@ class FileDeck_Render {
 			<?php
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * Sort folder groups: alphabetical by default; a category given a
+	 * "Folder order" number on its edit screen comes before the unnumbered
+	 * ones, lowest number first. Ties and unnumbered categories keep the
+	 * alphabetical order — uksort alone isn't stable on PHP < 8.0, so the
+	 * pre-sort position breaks ties explicitly. (The "Other" group is
+	 * appended by the caller afterwards, so it always stays last.)
+	 *
+	 * @param array $groups      Doc rows keyed by category name.
+	 * @param array $group_terms Term IDs keyed by category name.
+	 * @return array The reordered groups.
+	 */
+	protected static function order_folder_groups( $groups, $group_terms ) {
+		ksort( $groups );
+
+		$prime = array_filter( array_map( 'intval', $group_terms ) );
+		if ( $prime ) {
+			update_termmeta_cache( array_values( $prime ) );
+		}
+		$order = array();
+		$pos   = array();
+		$i     = 0;
+		foreach ( array_keys( $groups ) as $name ) {
+			$term_id        = ! empty( $group_terms[ $name ] ) ? (int) $group_terms[ $name ] : 0;
+			$meta           = $term_id ? (string) get_term_meta( $term_id, FileDeck_Post_Type::FOLDER_ORDER_META, true ) : '';
+			$order[ $name ] = ( '' === $meta ) ? PHP_INT_MAX : (int) $meta;
+			$pos[ $name ]   = $i++;
+		}
+		uksort(
+			$groups,
+			function ( $a, $b ) use ( $order, $pos ) {
+				if ( $order[ $a ] === $order[ $b ] ) {
+					return $pos[ $a ] - $pos[ $b ];
+				}
+				return ( $order[ $a ] < $order[ $b ] ) ? -1 : 1;
+			}
+		);
+
+		return $groups;
 	}
 
 	/**

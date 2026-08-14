@@ -35,6 +35,13 @@ class FileDeck_Admin {
 		add_action( 'restrict_manage_posts', array( __CLASS__, 'list_filters' ) );
 		add_filter( 'parse_query', array( __CLASS__, 'apply_list_filters' ) );
 
+		// "Folder order" field on the category screens: positions a category's
+		// folder in the Folders layout (numbered first, the rest alphabetical).
+		add_action( FileDeck_Post_Type::TAX_CAT . '_add_form_fields', array( __CLASS__, 'folder_order_add_field' ) );
+		add_action( FileDeck_Post_Type::TAX_CAT . '_edit_form_fields', array( __CLASS__, 'folder_order_edit_field' ), 10, 1 );
+		add_action( 'created_' . FileDeck_Post_Type::TAX_CAT, array( __CLASS__, 'save_folder_order' ) );
+		add_action( 'edited_' . FileDeck_Post_Type::TAX_CAT, array( __CLASS__, 'save_folder_order' ) );
+
 		// First-run empty state + a nudge on fileless published documents.
 		add_action( 'admin_notices', array( __CLASS__, 'empty_state_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'fileless_notice' ) );
@@ -227,6 +234,63 @@ class FileDeck_Admin {
 			'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
 			esc_html( sprintf( /* translators: %d: document count */ _n( '%d document recategorized.', '%d documents recategorized.', $n, 'filedeck' ), $n ) )
 		);
+	}
+
+	/**
+	 * "Folder order" field on the "add category" form.
+	 */
+	public static function folder_order_add_field() {
+		?>
+		<div class="form-field">
+			<label for="filedeck_folder_order"><?php esc_html_e( 'Folder order', 'filedeck' ); ?></label>
+			<input type="number" step="1" name="filedeck_folder_order" id="filedeck_folder_order" value="" style="width:6em" />
+			<p><?php esc_html_e( 'Position of this category in the Folder layout. Folders with a number come first, lowest first; folders without one follow alphabetically.', 'filedeck' ); ?></p>
+		</div>
+		<?php
+		wp_nonce_field( 'filedeck_folder_order_term', 'filedeck_folder_order_nonce' );
+	}
+
+	/**
+	 * "Folder order" field on the "edit category" form.
+	 *
+	 * @param WP_Term $term Category term.
+	 */
+	public static function folder_order_edit_field( $term ) {
+		$val = (string) get_term_meta( $term->term_id, FileDeck_Post_Type::FOLDER_ORDER_META, true );
+		?>
+		<tr class="form-field">
+			<th scope="row"><label for="filedeck_folder_order"><?php esc_html_e( 'Folder order', 'filedeck' ); ?></label></th>
+			<td>
+				<input type="number" step="1" name="filedeck_folder_order" id="filedeck_folder_order" value="<?php echo esc_attr( $val ); ?>" style="width:6em" />
+				<p class="description"><?php esc_html_e( 'Position of this category in the Folder layout. Folders with a number come first, lowest first; folders without one follow alphabetically.', 'filedeck' ); ?></p>
+			</td>
+		</tr>
+		<?php
+		wp_nonce_field( 'filedeck_folder_order_term', 'filedeck_folder_order_nonce' );
+	}
+
+	/**
+	 * Save the category's folder order (blank clears it).
+	 *
+	 * @param int $term_id Term ID.
+	 */
+	public static function save_folder_order( $term_id ) {
+		// Fires on EVERY save of the taxonomy — Quick Edit and programmatic
+		// wp_update_term() included, which don't carry this field. The nonce
+		// proves the request came from a form that does, so those saves can't
+		// read the absent value as "clear the order" (the review-cycle bug).
+		if ( ! isset( $_POST['filedeck_folder_order_nonce'] ) || ! wp_verify_nonce( sanitize_key( $_POST['filedeck_folder_order_nonce'] ), 'filedeck_folder_order_term' ) ) {
+			return;
+		}
+		if ( ! current_user_can( 'manage_categories' ) ) {
+			return;
+		}
+		$raw = isset( $_POST['filedeck_folder_order'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['filedeck_folder_order'] ) ) ) : '';
+		if ( '' === $raw || ! is_numeric( $raw ) ) {
+			delete_term_meta( $term_id, FileDeck_Post_Type::FOLDER_ORDER_META );
+		} else {
+			update_term_meta( $term_id, FileDeck_Post_Type::FOLDER_ORDER_META, (int) $raw );
+		}
 	}
 
 	/**

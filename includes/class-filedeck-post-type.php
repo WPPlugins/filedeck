@@ -17,6 +17,14 @@ class FileDeck_Post_Type {
 	const TAX_TAG   = 'filedeck_tag';
 
 	/**
+	 * Term meta holding a category's manual position in the Folders layout.
+	 * Absent = unordered: those folders follow the numbered ones
+	 * alphabetically. Written by the category-screen field (FileDeck_Admin),
+	 * read by FileDeck_Render::render_folders().
+	 */
+	const FOLDER_ORDER_META = '_filedeck_folder_order';
+
+	/**
 	 * Meta key holding the per-document search blob: the same fields the
 	 * inline client-side index matches (title, excerpt, category/tag names,
 	 * filename, type), accent-folded and lowercased. Server-mode search

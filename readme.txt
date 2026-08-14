@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.58.0
+Stable tag: 2.59.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,7 +28,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 
 = Free features =
 
-* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders by category
+* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders by category, in the order you choose
 * **Instant search** – filters as you type, no page reloads
 * **Filter dropdowns** – categories and tags, plus click-a-category filtering
 * **Sortable columns** – title, date, size, type, downloads, and more
@@ -166,6 +166,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.59.0 =
+* Added: arrange the Folder layout's folders manually — give a category a "Folder order" number on the category edit screen (Documents → Document Categories). Numbered folders come first, lowest number first; folders without a number stay alphabetical, and the "Other" folder stays last.
 
 = 2.58.0 =
 * Changed: pagination now shows a window around the current page (first/last, neighbours, an ellipsis for the rest) with Previous and Next controls, instead of one button per page — a few thousand documents previously produced hundreds of numbered buttons. Keyboard focus stays on the control you used.
