@@ -1821,6 +1821,27 @@
 		document.querySelectorAll( '.filedeck' ).forEach( initLibrary );
 	}
 
+	// Inline embed full-screen toggle. Delegated on the document because embeds
+	// appear on pages with no .filedeck library container at all.
+	document.addEventListener( 'click', function ( e ) {
+		var btn = e.target.closest ? e.target.closest( '.fdk-embed-fs' ) : null;
+		if ( ! btn ) {
+			return;
+		}
+		var frame = btn.closest( '.fdk-embed-frame' );
+		if ( ! frame ) {
+			return;
+		}
+		if ( document.fullscreenElement || document.webkitFullscreenElement ) {
+			( document.exitFullscreen || document.webkitExitFullscreen ).call( document );
+			return;
+		}
+		var request = frame.requestFullscreen || frame.webkitRequestFullscreen;
+		if ( request ) {
+			request.call( frame );
+		}
+	} );
+
 	if ( document.readyState === 'loading' ) {
 		document.addEventListener( 'DOMContentLoaded', boot );
 	} else {

@@ -1276,6 +1276,16 @@ class FileDeck_Render {
 			return true;
 		}
 
+		// Free: external Google Docs/Sheets/Slides/Drive documents — the pasted
+		// share link is swapped for the provider's embeddable form at render
+		// (external_embed_url). YouTube/Vimeo links stay premium, via the filter
+		// below.
+		if ( ! $file_id && $external_url
+			&& 'google' === self::external_embed_provider( $external_url )
+			&& '' !== self::external_embed_url( $external_url ) ) {
+			return true;
+		}
+
 		/**
 		 * Extended preview types (the premium build adds Office, audio, video
 		 * and video-link embeds by hooking this filter).
@@ -2076,6 +2086,12 @@ class FileDeck_Render {
 		$src    = $source['src'];
 		$kind   = $source['kind'];
 
+		// No renderable source (a protected Office file whose external viewers
+		// are blocked) — no button; the row's download link still stands.
+		if ( '' === $src ) {
+			return;
+		}
+
 		// Inline SVG eye, not the eye emoji — emoji glyphs render differently on
 		// every platform and cheapen the row.
 		printf(
@@ -2091,16 +2107,49 @@ class FileDeck_Render {
 	 * Resolve the (kind, src) pair used to render a document preview — both the
 	 * lightbox button and the inline embed go through here, so a document
 	 * previews identically however it is shown, with the same access-guarded
-	 * URL (doc_data already routes restricted files through the signed/streamed
-	 * path via the filedeck_doc_row filter).
+	 * URL.
 	 *
-	 * @param array $d Doc row (from doc_data()).
+	 * @param array  $d      Doc row (from doc_data()).
+	 * @param string $engine Viewer engine override ('' = site default / auto).
 	 * @return array{kind:string,src:string} 'kind' is image|audio|video|iframe.
+	 *                                       'src' is '' when nothing can render
+	 *                                       (callers fall back to the download
+	 *                                       link).
 	 */
-	public static function preview_source( $d ) {
-		$src  = ! empty( $d['file_url'] ) ? $d['file_url'] : ( isset( $d['external'] ) ? $d['external'] : '' );
-		$kind = 'iframe';
-		$type = strtolower( isset( $d['type'] ) ? (string) $d['type'] : '' );
+	public static function preview_source( $d, $engine = '' ) {
+		$file_id = isset( $d['file_id'] ) ? (int) $d['file_id'] : 0;
+		$src     = ! empty( $d['file_url'] ) ? $d['file_url'] : ( isset( $d['external'] ) ? $d['external'] : '' );
+		$kind    = 'iframe';
+		$type    = strtolower( isset( $d['type'] ) ? (string) $d['type'] : '' );
+
+		// External documents from a known provider (Google Docs/Sheets/Slides,
+		// Drive, YouTube, Vimeo): swap the pasted share/watch URL for the
+		// provider's embeddable form — the raw link refuses framing.
+		if ( ! $file_id && '' !== $src ) {
+			$normalized = self::external_embed_url( $src );
+			if ( '' !== $normalized ) {
+				$src = $normalized;
+			}
+			return array(
+				'kind' => $kind,
+				'src'  => $src,
+			);
+		}
+
+		// A vaulted file's public uploads URL is dead (the vault denies it) —
+		// preview through the same signed, expiring URL a download uses. A
+		// view-only row already carries its inline /view route as file_url
+		// (the watermark-stamped, metered stream), so it keeps that — but it
+		// IS vaulted, so it still counts as protected for the external-viewer
+		// rule below.
+		$protected = false;
+		if ( $file_id && ! empty( $d['id'] )
+			&& class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( (int) $d['id'] ) ) {
+			$protected = true;
+			if ( empty( $d['view_only'] ) ) {
+				$src = FileDeck_Files::signed_url( (int) $d['id'] );
+			}
+		}
 
 		if ( in_array( $type, array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg' ), true ) ) {
 			$kind = 'image';
@@ -2108,16 +2157,182 @@ class FileDeck_Render {
 			$kind = 'audio';
 		} elseif ( in_array( $type, array( 'mp4', 'webm', 'mov' ), true ) ) {
 			$kind = 'video';
-		} elseif ( in_array( $type, array( 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx' ), true ) ) {
-			// Microsoft Office Web Viewer renders public Office file URLs.
-			$kind = 'iframe';
-			$src  = 'https://view.officeapps.live.com/op/embed.aspx?src=' . rawurlencode( $src );
+		} elseif ( in_array( $type, array( 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf' ), true ) ) {
+			$engine = self::resolve_engine( $engine, $type );
+
+			// External viewer services (Microsoft/Google) fetch the document
+			// from their own servers: handing them a protected file both
+			// discloses it to a third party and breaks once the signed URL
+			// expires. Blocked by default; a site owner who accepts the
+			// disclosure can allow it.
+			if ( $protected && in_array( $engine, array( 'office', 'google' ), true ) ) {
+				/**
+				 * Allow external viewer services to render protected files.
+				 *
+				 * @param bool   $allow  Default false.
+				 * @param int    $doc_id Document ID.
+				 * @param string $engine Resolved engine ('office'|'google').
+				 */
+				if ( ! apply_filters( 'filedeck_external_viewer_for_protected', false, (int) $d['id'], $engine ) ) {
+					$engine = 'pdf' === $type ? 'native' : '';
+				}
+			}
+
+			if ( 'pdf' === $type ) {
+				if ( 'google' === $engine ) {
+					$src = 'https://docs.google.com/viewer?embedded=true&url=' . rawurlencode( $src );
+				}
+				// Anything else: the browser's built-in viewer renders the URL as-is.
+			} elseif ( '' === $engine ) {
+				// Office file with no permitted external viewer: browsers cannot
+				// render it natively — no source, callers fall back to download.
+				$src = '';
+			} elseif ( 'google' === $engine ) {
+				$src = 'https://docs.google.com/viewer?embedded=true&url=' . rawurlencode( $src );
+			} else {
+				// Microsoft Office Web Viewer renders public Office file URLs.
+				$src = 'https://view.officeapps.live.com/op/embed.aspx?src=' . rawurlencode( $src );
+			}
 		}
 
 		return array(
 			'kind' => $kind,
 			'src'  => $src,
 		);
+	}
+
+	/**
+	 * Resolve which viewer engine renders a PDF/Office document.
+	 *
+	 * Precedence: explicit per-embed value → the site-wide Settings default →
+	 * auto. Then clamped to what can actually render the type: the Office
+	 * viewer cannot render PDFs, browsers cannot render Office files natively
+	 * (choosing "native" for an Office file means "no external services", which
+	 * renders nothing and falls back to the download link).
+	 *
+	 * @param string $engine Requested engine ('', 'native', 'office', 'google').
+	 * @param string $type   File extension.
+	 * @return string Resolved engine: pdf → 'native'|'google' (premium may
+	 *                extend via the filter); office → 'office'|'google'|''.
+	 */
+	protected static function resolve_engine( $engine, $type ) {
+		$engine = strtolower( (string) $engine );
+		if ( ! in_array( $engine, array( 'native', 'office', 'google' ), true ) ) {
+			$settings = FileDeck_Settings::get();
+			$engine   = isset( $settings['embed_engine'] ) ? (string) $settings['embed_engine'] : 'auto';
+			if ( ! in_array( $engine, array( 'native', 'office', 'google' ), true ) ) {
+				$engine = 'auto';
+			}
+		}
+
+		if ( 'pdf' === $type ) {
+			$engine = 'google' === $engine ? 'google' : 'native';
+		} else {
+			// Office types. 'native' deliberately maps to '' (no external
+			// service, nothing renders) — that is the privacy mode, not a bug.
+			if ( 'native' === $engine ) {
+				$engine = '';
+			} elseif ( 'google' !== $engine ) {
+				$engine = 'office';
+			}
+		}
+
+		/**
+		 * Filter the resolved viewer engine. The premium build's PDF.js viewer
+		 * hooks this to claim PDFs; free core resolves to the sets above.
+		 *
+		 * @param string $engine Resolved engine.
+		 * @param string $type   File extension.
+		 */
+		return (string) apply_filters( 'filedeck_embed_engine', $engine, $type );
+	}
+
+	/**
+	 * Which known embeddable provider an external URL belongs to.
+	 *
+	 * @param string $url External URL.
+	 * @return string 'google' | 'youtube' | 'vimeo' | ''.
+	 */
+	public static function external_embed_provider( $url ) {
+		$host = strtolower( (string) wp_parse_url( (string) $url, PHP_URL_HOST ) );
+		if ( 'docs.google.com' === $host || 'drive.google.com' === $host ) {
+			return 'google';
+		}
+		if ( in_array( $host, array( 'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtube-nocookie.com', 'youtube-nocookie.com' ), true ) ) {
+			return 'youtube';
+		}
+		if ( in_array( $host, array( 'vimeo.com', 'www.vimeo.com', 'player.vimeo.com' ), true ) ) {
+			return 'vimeo';
+		}
+		return '';
+	}
+
+	/**
+	 * Normalize an external share/watch URL to its provider's embeddable form.
+	 *
+	 * A pasted Google Docs /edit link, a YouTube watch URL or a vimeo.com page
+	 * URL all refuse framing — each provider has a dedicated embed URL that
+	 * does not. Pure string → string (no post/meta reads), so the integration
+	 * suite asserts it directly.
+	 *
+	 * @param string $url External URL.
+	 * @return string Embeddable https URL, or '' when the URL is not from a
+	 *                known provider / not a recognisable document link.
+	 */
+	public static function external_embed_url( $url ) {
+		$url      = trim( (string) $url );
+		$provider = self::external_embed_provider( $url );
+		if ( '' === $provider ) {
+			return '';
+		}
+		$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
+
+		if ( 'google' === $provider ) {
+			// Published-to-web and already-embeddable URLs pass through.
+			if ( preg_match( '#^/(document|spreadsheets|presentation)/d/e/#', $path )
+				|| preg_match( '#/(preview|embed|pub|pubhtml)/?$#', $path ) ) {
+				return $url;
+			}
+			if ( 'docs.google.com' === $host && preg_match( '#^/(document|spreadsheets|presentation)/d/([a-zA-Z0-9_-]+)#', $path, $m ) ) {
+				$suffix = 'presentation' === $m[1] ? 'embed' : 'preview';
+				return 'https://docs.google.com/' . $m[1] . '/d/' . $m[2] . '/' . $suffix;
+			}
+			if ( 'drive.google.com' === $host ) {
+				if ( preg_match( '#^/file/d/([a-zA-Z0-9_-]+)#', $path, $m ) ) {
+					return 'https://drive.google.com/file/d/' . $m[1] . '/preview';
+				}
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $q );
+				if ( '/open' === rtrim( $path, '/' ) && ! empty( $q['id'] ) && preg_match( '#^[a-zA-Z0-9_-]+$#', (string) $q['id'] ) ) {
+					return 'https://drive.google.com/file/d/' . $q['id'] . '/preview';
+				}
+			}
+			return '';
+		}
+
+		if ( 'youtube' === $provider ) {
+			$video = '';
+			if ( 'youtu.be' === $host ) {
+				preg_match( '#^/([a-zA-Z0-9_-]{6,})#', $path, $m );
+				$video = isset( $m[1] ) ? $m[1] : '';
+			} elseif ( preg_match( '#^/(embed|shorts|live|v)/([a-zA-Z0-9_-]{6,})#', $path, $m ) ) {
+				$video = $m[2];
+			} else {
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $q );
+				if ( ! empty( $q['v'] ) && preg_match( '#^[a-zA-Z0-9_-]{6,}$#', (string) $q['v'] ) ) {
+					$video = (string) $q['v'];
+				}
+			}
+			return '' !== $video ? 'https://www.youtube-nocookie.com/embed/' . $video : '';
+		}
+
+		// Vimeo.
+		if ( 'player.vimeo.com' === $host ) {
+			return preg_match( '#^/video/\d+#', $path ) ? $url : '';
+		}
+		return preg_match( '#^/(?:[a-z]+/)?(\d{6,})#', $path, $m )
+			? 'https://player.vimeo.com/video/' . $m[1]
+			: '';
 	}
 
 	/**
@@ -2175,8 +2390,12 @@ class FileDeck_Render {
 	 * viewer.
 	 *
 	 * @param int   $post_id Document ID.
-	 * @param array $atts    Display atts: height (px, default 600), title (bool,
-	 *                       show caption), link_style (fallback download style).
+	 * @param array $atts    Display atts: height (px, default 600), width ('' =
+	 *                       100%, or e.g. '640px'/'80%'), engine ('' = site
+	 *                       default; 'native'|'office'|'google'), download
+	 *                       (bool, show a download link under the viewer),
+	 *                       fullscreen (bool, default true), title (bool, show
+	 *                       caption), link_style (fallback download style).
 	 * @return string
 	 */
 	public static function render_embed( $post_id, $atts = array() ) {
@@ -2198,10 +2417,14 @@ class FileDeck_Render {
 		$atts       = is_array( $atts ) ? $atts : array();
 		$height     = isset( $atts['height'] ) ? (int) $atts['height'] : 0;
 		$height     = ( $height >= 120 && $height <= 4000 ) ? $height : 600;
+		$width      = isset( $atts['width'] ) ? self::sanitize_embed_width( (string) $atts['width'] ) : '';
+		$engine     = isset( $atts['engine'] ) ? (string) $atts['engine'] : '';
+		$download   = ! empty( $atts['download'] );
+		$fullscreen = ! isset( $atts['fullscreen'] ) || ! empty( $atts['fullscreen'] );
 		$show_title = ! empty( $atts['title'] );
 
-		// Load the frontend CSS/JS (the footer fallback picks this up); the embed
-		// needs the shared stylesheet even though it does not use the library JS.
+		// Load the frontend CSS/JS (the footer fallback picks this up — the
+		// full-screen button rides the shared script).
 		self::$needs_assets = true;
 
 		// Not viewable → padlock, same treatment as every other surface.
@@ -2213,9 +2436,18 @@ class FileDeck_Render {
 			);
 		}
 
-		// Viewable but not a previewable type → offer the download instead of a
-		// broken viewer.
-		if ( empty( $d['previewable'] ) ) {
+		$source = array(
+			'kind' => 'iframe',
+			'src'  => '',
+		);
+		if ( ! empty( $d['previewable'] ) ) {
+			$source = self::preview_source( $d, $engine );
+		}
+
+		// Not a previewable type, or nothing can render it (a protected Office
+		// file whose external viewers are blocked) → offer the download instead
+		// of a broken viewer.
+		if ( '' === $source['src'] ) {
 			ob_start();
 			echo '<div class="fdk fdk-embed fdk-embed-fallback">';
 			self::render_link( $d, array( 'link_style' => isset( $atts['link_style'] ) ? $atts['link_style'] : 'button' ) );
@@ -2223,18 +2455,13 @@ class FileDeck_Render {
 			return (string) ob_get_clean();
 		}
 
-		$source = self::preview_source( $d );
-		$src    = $source['src'];
-		$kind   = $source['kind'];
-		if ( '' === $src ) {
-			return '';
-		}
-
-		$title  = $d['title'];
-		$style  = 'height:' . $height . 'px;';
+		$src   = $source['src'];
+		$kind  = $source['kind'];
+		$title = $d['title'];
+		$style = 'height:' . $height . 'px;';
 
 		ob_start();
-		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '">';
+		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '"' . ( '' !== $width ? ' style="width:' . esc_attr( $width ) . ';"' : '' ) . '>';
 		echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
 
 		switch ( $kind ) {
@@ -2266,13 +2493,49 @@ class FileDeck_Render {
 				break;
 		}
 
+		// Audio strips have no room for an overlay button, and going full screen
+		// on one is meaningless anyway.
+		if ( $fullscreen && 'audio' !== $kind ) {
+			printf(
+				'<button type="button" class="fdk-embed-fs" aria-label="%s" title="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>',
+				esc_attr__( 'Toggle full screen', 'filedeck' ),
+				esc_attr__( 'Full screen', 'filedeck' )
+			);
+		}
+
 		echo '</div>';
+
+		if ( $download && ! empty( $d['dl_url'] ) ) {
+			echo '<div class="fdk-embed-bar">';
+			self::render_link( $d, array( 'link_style' => 'icon_text' ) );
+			echo '</div>';
+		}
+
 		if ( $show_title ) {
 			printf( '<figcaption class="fdk-embed-caption">%s</figcaption>', esc_html( $title ) );
 		}
 		echo '</figure>';
 
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Sanitize an embed width attribute: '640px', '640' (px assumed) or '80%'.
+	 *
+	 * @param string $width Raw attribute.
+	 * @return string Sanitized 'Npx'/'N%', or '' (default: 100% via CSS).
+	 */
+	protected static function sanitize_embed_width( $width ) {
+		$width = strtolower( trim( $width ) );
+		if ( ! preg_match( '/^(\d{1,4})(px|%)?$/', $width, $m ) ) {
+			return '';
+		}
+		$n = (int) $m[1];
+		if ( isset( $m[2] ) && '%' === $m[2] ) {
+			$n = max( 10, min( 100, $n ) );
+			return 100 === $n ? '' : $n . '%';
+		}
+		return max( 120, min( 4000, $n ) ) . 'px';
 	}
 
 	/**

@@ -8,6 +8,18 @@
  * "is the search index on", which is exactly what the gates need — so this adds
  * a handful of boolean flags on top.
  *
+ * TRI-STATE, not boolean. search_index / ocr / subscriptions / ai_mode all
+ * describe Pro-only modules that ops/build-free.sh STRIPS from the free build,
+ * so in a free install the question "is indexing on?" has no answer — the
+ * feature isn't there to be on. Reporting a flat 0 conflated "user has it off"
+ * with "this build cannot have it", and since 100% of installs are free that
+ * pinned every one of these flags to 0 forever: the indexing wave gate read
+ * 0% as hard evidence of no demand when it was really just measuring the
+ * absence of the code. They now report 'n/a' when the module is absent, so a
+ * gate computed over them can be honestly restricted to builds that could
+ * have answered. Do NOT send null — the receiver's is_scalar() whitelist drops
+ * it, which is indistinguishable from an old plugin that never sent the key.
+ *
  * Consent: this ONLY sends when the site has opted in to Freemius usage
  * tracking. If the user skipped or declined Freemius opt-in, nothing is ever
  * sent. It carries no document contents, URLs, emails or IPs — only anonymous
@@ -127,26 +139,54 @@ class FileDeck_Telemetry {
 	}
 
 	/**
+	 * Render a Pro-module flag as a tri-state string.
+	 *
+	 * Sent as a string, never null: the receiver whitelists on is_scalar(), so
+	 * a null would be dropped and read back as "old plugin, key never sent"
+	 * rather than "module absent" — the exact ambiguity this replaces.
+	 *
+	 * @param bool|null $on True/false when the module is present, null when it
+	 *                      was stripped from this build.
+	 * @return string '1', '0', or 'n/a'.
+	 */
+	protected static function flag( $on ) {
+		if ( null === $on ) {
+			return 'n/a';
+		}
+		return $on ? '1' : '0';
+	}
+
+	/**
 	 * Build the anonymous payload of wave-gate flags.
 	 *
 	 * @return array
 	 */
 	public static function payload() {
-		$s = FileDeck_Settings::get();
+		// null = the module isn't in this build, so there is no answer to give.
+		// The guards must stay lazy: the whole point is that these classes do
+		// not exist to be called in a free build.
+		$search_on = null;
+		if ( class_exists( 'FileDeck_Search' ) && method_exists( 'FileDeck_Search', 'indexed_count' ) ) {
+			$search_on = FileDeck_Search::indexed_count() > 0;
+		}
 
-		$search_on = class_exists( 'FileDeck_Search' ) && method_exists( 'FileDeck_Search', 'indexed_count' )
-			? FileDeck_Search::indexed_count() > 0
-			: false;
+		$ocr_on = null;
+		if ( class_exists( 'FileDeck_OCR' ) && method_exists( 'FileDeck_OCR', 'is_enabled' ) ) {
+			$ocr_on = (bool) FileDeck_OCR::is_enabled();
+		}
 
-		$ocr_on = class_exists( 'FileDeck_OCR' ) && method_exists( 'FileDeck_OCR', 'is_enabled' )
-			? FileDeck_OCR::is_enabled()
-			: false;
-
-		$subs_used = false;
+		$subs_used = null;
 		if ( class_exists( 'FileDeck_Subscribe' ) && method_exists( 'FileDeck_Subscribe', 'counts' ) ) {
 			$counts    = FileDeck_Subscribe::counts();
 			$subs_used = ! empty( $counts['active'] );
 		}
+
+		// Settings hold ai_mode in every build, but only the stripped Pro
+		// settings screen can ever write it — so without that module 'off' is
+		// not a user choice, it's the absence of a chooser.
+		$ai_mode = class_exists( 'FileDeck_Embeddings' ) && method_exists( 'FileDeck_Embeddings', 'mode' )
+			? (string) FileDeck_Embeddings::mode()
+			: 'n/a';
 
 		$doc_count = (int) wp_count_posts( FileDeck_Post_Type::POST_TYPE )->publish;
 
@@ -172,10 +212,10 @@ class FileDeck_Telemetry {
 			'wp'           => get_bloginfo( 'version' ),
 			'tier'         => (string) apply_filters( 'filedeck_tier', 'free' ),
 			'docs'         => self::bucket( $doc_count ),
-			'search_index' => $search_on ? 1 : 0,
-			'ocr'          => $ocr_on ? 1 : 0,
-			'ai_mode'      => isset( $s['ai_mode'] ) ? (string) $s['ai_mode'] : 'off',
-			'subscriptions'=> $subs_used ? 1 : 0,
+			'search_index' => self::flag( $search_on ),
+			'ocr'          => self::flag( $ocr_on ),
+			'ai_mode'      => $ai_mode,
+			'subscriptions'=> self::flag( $subs_used ),
 			'onboarding'   => $onboarding,
 			'sample_lib'   => $sample_lib ? 1 : 0,
 		);

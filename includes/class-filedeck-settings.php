@@ -198,6 +198,7 @@ class FileDeck_Settings {
 			'empty_message'          => '',
 			'empty_filtered_message' => '',
 			'pagination_mode'        => 'numbers',
+			'embed_engine'           => 'auto',
 			'enable_preview'         => 0,
 			'enable_hovercard'       => 1,
 			'enable_feedback'        => 0,
@@ -549,6 +550,10 @@ class FileDeck_Settings {
 		$clean['pagination_mode'] = ( isset( $input['pagination_mode'] ) && in_array( $input['pagination_mode'], array( 'numbers', 'loadmore' ), true ) )
 			? $input['pagination_mode']
 			: $defaults['pagination_mode'];
+
+		$clean['embed_engine'] = ( isset( $input['embed_engine'] ) && in_array( $input['embed_engine'], array( 'auto', 'native', 'office', 'google' ), true ) )
+			? $input['embed_engine']
+			: $defaults['embed_engine'];
 
 		$clean['dl_text'] = isset( $input['dl_text'] ) ? sanitize_text_field( $input['dl_text'] ) : '';
 
@@ -1232,6 +1237,19 @@ class FileDeck_Settings {
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_page_length]" value="1" <?php checked( $s['show_page_length'], 1 ); ?> /> <?php esc_html_e( 'Show a “documents per page” dropdown above libraries', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[folders_open]" value="1" <?php checked( $s['folders_open'], 1 ); ?> /> <?php esc_html_e( 'Folders layout: folders start open', 'filedeck' ); ?></label>
 							</fieldset>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-embed-engine"><?php esc_html_e( 'Document viewer', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-embed-engine" name="<?php echo esc_attr( self::OPTION ); ?>[embed_engine]">
+								<option value="auto" <?php selected( $s['embed_engine'], 'auto' ); ?>><?php esc_html_e( 'Automatic — browser viewer for PDFs, Microsoft viewer for Office files', 'filedeck' ); ?></option>
+								<option value="native" <?php selected( $s['embed_engine'], 'native' ); ?>><?php esc_html_e( 'Browser built-in only (never use external viewer services)', 'filedeck' ); ?></option>
+								<option value="google" <?php selected( $s['embed_engine'], 'google' ); ?>><?php esc_html_e( 'Google Docs viewer (PDF and Office files)', 'filedeck' ); ?></option>
+							</select>
+							<p class="description">
+								<?php esc_html_e( 'How previews and inline embeds render PDF and Office documents. External viewers (Microsoft, Google) fetch the file from their own servers, so they need publicly reachable files — protected files never use them. Each embed can override this.', 'filedeck' ); ?>
+							</p>
 						</td>
 					</tr>
 					<?php

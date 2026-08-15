@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.59.0
+Stable tag: 2.60.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,9 +41,10 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 * **Sidebar widgets & Popular Documents block** – Recent Documents and Top Downloads widgets for any sidebar, plus a Popular Documents block that puts the most-downloaded (or newest) list on any page; access-aware, so restricted documents never show to someone who cannot open them
 * **QR codes** – generate a printable QR for any document (offline, nothing leaves your site) for noticeboards and posters
 * **Shareable filtered views** – search/filter state lives in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
-* **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL
+* **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL — pasted Google Docs, Sheets, Slides and Drive links embed as live previews
 * **Custom fields & taxonomies** – add any post meta (cf:field) or taxonomy (tax:slug) as a column
 * **Document previews** – lightbox preview for PDFs and images, and featured images open in a lightbox from the image column
+* **Inline document embed** – embed a single document as an always-visible viewer on any page with the `[filedeck_embed]` shortcode, the Document Embed block or the Elementor widget: PDFs, images and Google links, with width and height controls, an optional download link and a full-screen button
 * **Single document pages** – a clean page with file details and a download button
 * **Standalone search & links** – `[filedeck_search]`, `[filedeck_login]`, and `[filedeck_download]` shortcodes
 * **Styles to match any theme** – a full design-token system: a "Match my theme" preset that inherits your theme's colours, Minimal/Bordered/Compact presets, a built-in light/dark/auto colour scheme, accent + surface + text colours, plus link styles, custom download-button text, empty messages and pagination — no CSS required, and every element is a `--fdk-*` variable when you want to go further
@@ -65,7 +66,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Access control & protected files** – role and password restrictions (on categories or any single document) with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
-* **Automatic PDF thumbnails** – plus Office, audio and video previews on top of the free PDF/image lightbox
+* **Automatic PDF thumbnails** – plus Office, audio and video previews and inline embeds on top of the free PDF/image lightbox and embed
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, and multi-select zip downloads
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
@@ -120,7 +121,7 @@ This plugin can connect to these external services, all only with your opt-in:
 **Freemius** — FileDeck uses Freemius to deliver plugin updates, and (for Pro customers) to activate licenses. On activation you are asked to opt in; if you decline, no data is sent and only anonymous update checks are made. If you opt in, Freemius receives basic environment data (site URL, WordPress/PHP versions, active theme/plugins) to power update delivery and diagnostics. This happens when you activate the plugin, opt in, activate a license, or check for updates.
 Freemius terms: https://freemius.com/terms/ — privacy policy: https://freemius.com/privacy/
 
-**FileDeck usage ping** — only if you opted in to usage tracking above (and never otherwise), FileDeck sends a small anonymous ping to `https://in.getfiledeck.com/telemetry` once a week to guide the product roadmap. It contains only the plugin/PHP/WordPress versions, the plan tier, a bucketed document count (e.g. "11–50"), a handful of on/off feature flags (search index, OCR, AI mode, subscriptions, sample library used), and how the setup wizard ended (completed, skipped, or dismissed). It never includes document contents, file names, URLs, emails, IP-based profiles, or any personal data. Declining or opting out of Freemius tracking disables it completely, and developers can switch it off with the `filedeck_telemetry_enabled` filter.
+**FileDeck usage ping** — only if you opted in to usage tracking above (and never otherwise), FileDeck sends a small anonymous ping to `https://in.getfiledeck.com/telemetry` once a week to guide the product roadmap. It contains only the plugin/PHP/WordPress versions, the plan tier, a bucketed document count (e.g. "11–50"), a handful of feature flags — on, off, or not-applicable when the feature isn't in this build (search index, OCR, AI mode, subscriptions, sample library used), and how the setup wizard ended (completed, skipped, or dismissed). It never includes document contents, file names, URLs, emails, IP-based profiles, or any personal data. Declining or opting out of Freemius tracking disables it completely, and developers can switch it off with the `filedeck_telemetry_enabled` filter.
 FileDeck privacy policy: https://www.getfiledeck.com/privacy/
 
 **Cloud storage (Pro, optional)** — if you connect a cloud provider under Documents → Cloud storage, FileDeck contacts that provider's API using credentials you supply, only to list folders and fetch files you choose. Amazon S3 (`*.amazonaws.com`, or the S3-compatible endpoint you configure), Dropbox (`api.dropboxapi.com`, OAuth via `dropbox.com`), Google Drive (`googleapis.com`, OAuth via `accounts.google.com`), and Microsoft OneDrive and SharePoint Online (`graph.microsoft.com`, OAuth via `login.microsoftonline.com`), and Box (`api.box.com`, OAuth via `account.box.com`; terms: https://www.box.com/legal/termsofservice). Nothing is sent to these services unless you set up a connection.
@@ -166,6 +167,13 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.60.0 =
+* Added: the inline document embed is now a free feature — embed a PDF, image or pasted Google Docs/Sheets/Slides/Drive link as an always-visible viewer with the `[filedeck_embed]` shortcode, the Document Embed block or the Elementor widget. Pro continues to add Office, audio and video embeds.
+* Added: embed display options — width (px or %), an optional download link under the viewer, a full-screen button (on by default), and a per-embed viewer engine.
+* Added: a site-wide "Document viewer" setting (Settings → Features) chooses how PDFs and Office files render: automatic, browser built-in only (no external viewer services), or the Google Docs viewer.
+* Added: pasted Google Docs, Sheets, Slides and Drive share links now embed and preview as live documents (the raw link refuses to display inside a page). YouTube and Vimeo link previews (part of Pro's extended previews) now use each provider's privacy-friendly player instead of a blocked page.
+* Changed: protected files never render through external viewer services (Microsoft/Google) — they fetch the document from their own servers, which would disclose a protected file to a third party. Protected PDFs and images now preview through their signed URLs; protected Office files fall back to a download button. The `filedeck_external_viewer_for_protected` filter restores the old behaviour if you accept the disclosure.
 
 = 2.59.0 =
 * Added: arrange the Folder layout's folders manually — give a category a "Folder order" number on the category edit screen (Documents → Document Categories). Numbered folders come first, lowest number first; folders without a number stay alphabetical, and the "Other" folder stays last.

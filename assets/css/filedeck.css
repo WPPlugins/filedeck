@@ -1417,6 +1417,30 @@ body.fdk-modal-open {
 .fdk-embed-locked,
 .fdk-embed-fallback { padding: 1em; border: 1px dashed var(--fdk-border); border-radius: var(--fdk-radius-sm); }
 .fdk-embed-locked .fdk-lock { color: var(--fdk-muted); }
+.fdk-embed { max-width: 100%; }
+.fdk-embed-fs {
+	position: absolute;
+	top: .5em;
+	right: .5em;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2em;
+	height: 2em;
+	padding: 0;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface, #fff);
+	color: var(--fdk-muted);
+	cursor: pointer;
+	opacity: .75;
+	transition: opacity .15s ease;
+}
+.fdk-embed-fs:hover,
+.fdk-embed-fs:focus-visible { opacity: 1; color: var(--fdk-accent); }
+.fdk-embed-frame:fullscreen { border: 0; border-radius: 0; background: var(--fdk-surface, #fff); }
+.fdk-embed-frame:fullscreen .fdk-embed-media { height: 100%; }
+.fdk-embed-bar { margin-top: .5em; text-align: right; }
 
 /* ------------------------------------------------------------------ dark ---
    Opt-in dark surface. The Display setting adds data-scheme to the container
