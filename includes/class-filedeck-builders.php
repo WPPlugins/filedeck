@@ -37,22 +37,24 @@ class FileDeck_Builders {
 	}
 
 	/**
-	 * Register the Bricks element, when Bricks is active.
+	 * Register the Bricks elements, when Bricks is active.
 	 */
 	public static function register_bricks() {
 		if ( ! class_exists( '\Bricks\Elements' ) || ! is_callable( array( '\Bricks\Elements', 'register_element' ) ) ) {
 			return;
 		}
 		\Bricks\Elements::register_element( FILEDECK_DIR . 'includes/builders/bricks-library.php' );
+		\Bricks\Elements::register_element( FILEDECK_DIR . 'includes/builders/bricks-embed.php' );
 	}
 
 	/**
-	 * Register the Divi module, when Divi's builder is active.
+	 * Register the Divi modules, when Divi's builder is active.
 	 */
 	public static function register_divi() {
 		if ( ! class_exists( 'ET_Builder_Module' ) ) {
 			return;
 		}
 		require_once FILEDECK_DIR . 'includes/builders/divi-library.php';
+		require_once FILEDECK_DIR . 'includes/builders/divi-embed.php';
 	}
 }

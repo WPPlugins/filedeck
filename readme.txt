@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.61.0
+Stable tag: 2.62.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -35,7 +35,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 * **Unlimited documents** – no cap; search scales automatically as your library grows
 * **Download tracking** – per-document download counts
 * **Force download or open in browser** – choose per document whether the button saves the file or displays it in the browser, instead of leaving it to each visitor's browser defaults
-* **Gutenberg block + shortcode + Elementor, Bricks & Divi** – native block with live preview, a `[filedeck]` shortcode, and native Document Library elements for Elementor, Bricks and Divi — all with the same layout, filter and column options
+* **Gutenberg block + shortcode + Elementor, Bricks & Divi** – native block with live preview, a `[filedeck]` shortcode, and native elements for Elementor (Library, Document Embed — also findable as "PDF Viewer" — and Search widgets), Bricks and Divi (Library and Document Embed elements) — all with the same layout, filter and column options
 * **Translation-ready** – documents and categories translate with WPML, Polylang and compatible plugins; a bundled `wpml-config.xml` declares exactly how document data behaves (one file, many languages)
 * **⌘K command palette** – site-wide quick-search overlay that jumps straight to any document
 * **Sidebar widgets & Popular Documents block** – Recent Documents and Top Downloads widgets for any sidebar, plus a Popular Documents block that puts the most-downloaded (or newest) list on any page; access-aware, so restricted documents never show to someone who cannot open them
@@ -168,6 +168,12 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.62.0 =
+* Added: two new Elementor widgets — **FileDeck Search** (a standalone search box that lands on your library page with the query applied) and **FileDeck PDF Viewer** (the Document Embed widget under the name the widget panel is actually searched for; same controls).
+* Added: native **Document Embed** elements for Bricks and Divi alongside the existing Document Library elements — document ID, height/width, optional download link and title caption.
+* Added (Pro): the Elementor Document Embed widget gains a Style tab — frame border, radius, background, and an accent colour for the controls inside the embed.
+* Fixed: with JavaScript unavailable, a FileDeck-viewer embed now falls back to the browser's own PDF display instead of an empty frame.
 
 = 2.61.0 =
 * Added (Pro): the FileDeck viewer — a self-hosted PDF viewer for inline embeds (`engine="pdfjs"`, or site-wide under Settings → Features → Document viewer). Zoom, page navigation, in-document find with highlighted matches, print, and a real selectable text layer, all served from your own site. Because no external viewer service is involved, protected files, signed links, view-only streams and watermarked documents all render.

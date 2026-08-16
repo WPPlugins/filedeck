@@ -76,17 +76,23 @@ class FileDeck_Elementor {
 	}
 
 	/**
-	 * Register the widget with Elementor's widget manager.
+	 * Register the Library + Search widgets with Elementor's widget manager.
+	 * (The Document Embed widget and its PDF Viewer alias register from
+	 * FileDeck_Embed.)
 	 *
 	 * @param object $widgets_manager Elementor widgets manager.
 	 */
 	public static function register_widget( $widgets_manager ) {
-		if ( ! class_exists( '\Elementor\Widget_Base' ) ) {
+		if ( ! class_exists( '\Elementor\Widget_Base' ) || ! method_exists( $widgets_manager, 'register' ) ) {
 			return;
 		}
 		require_once __DIR__ . '/elementor/class-filedeck-elementor-widget.php';
-		if ( class_exists( 'FileDeck_Elementor_Widget' ) && method_exists( $widgets_manager, 'register' ) ) {
+		if ( class_exists( 'FileDeck_Elementor_Widget' ) ) {
 			$widgets_manager->register( new FileDeck_Elementor_Widget() );
+		}
+		require_once __DIR__ . '/elementor/class-filedeck-search-elementor.php';
+		if ( class_exists( 'FileDeck_Search_Elementor_Widget' ) ) {
+			$widgets_manager->register( new FileDeck_Search_Elementor_Widget() );
 		}
 	}
 }

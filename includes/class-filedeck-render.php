@@ -2577,10 +2577,15 @@ class FileDeck_Render {
 			case 'pdfjs':
 				// The premium viewer hydrates this container (it is inherently
 				// lazy — nothing loads until its script boots it, and inside a
-				// closed dialog it waits for the open event).
+				// closed dialog it waits for the open event). Without JS the
+				// noscript iframe keeps the document visible via the browser's
+				// own viewer — the same fallback the script uses on a load
+				// failure.
 				do_action( 'filedeck_embed_pdfjs' );
 				printf(
-					'<div class="fdk-embed-media fdk-pdfjs" data-fdk-src="%s" aria-label="%s"></div>',
+					'<div class="fdk-embed-media fdk-pdfjs" data-fdk-src="%s" aria-label="%s"><noscript><iframe class="fdk-embed-media" src="%s" title="%s"></iframe></noscript></div>',
+					esc_url( $src ),
+					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) ),
 					esc_url( $src ),
 					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
 				);

@@ -48,6 +48,12 @@ class FileDeck_Embed {
 		if ( class_exists( 'FileDeck_Embed_Elementor_Widget' ) ) {
 			$widgets_manager->register( new FileDeck_Embed_Elementor_Widget() );
 		}
+		// The "FileDeck PDF Viewer" alias — same widget, named for what
+		// Elementor's finder is actually asked for. Deliberately the only one.
+		require_once __DIR__ . '/elementor/class-filedeck-pdf-viewer-elementor.php';
+		if ( class_exists( 'FileDeck_PDF_Viewer_Elementor_Widget' ) ) {
+			$widgets_manager->register( new FileDeck_PDF_Viewer_Elementor_Widget() );
+		}
 	}
 
 	/**
