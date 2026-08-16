@@ -1842,6 +1842,43 @@
 		}
 	} );
 
+	// Popup embeds (mode="popup"): a trigger button opens the <dialog>; the
+	// media is lazy — data-fdk-src becomes src on first open, and pdf.js
+	// containers boot on the fdk:embed-open event. Delegated on the document
+	// for the same reason as the full-screen handler.
+	document.addEventListener( 'click', function ( e ) {
+		var closer = e.target.closest ? e.target.closest( '.fdk-embed-dialog-close' ) : null;
+		if ( closer ) {
+			var openDialog = closer.closest( 'dialog' );
+			if ( openDialog && openDialog.close ) {
+				openDialog.close();
+			}
+			return;
+		}
+
+		// Clicking the backdrop: the dialog element itself is the target.
+		if ( e.target.classList && e.target.classList.contains( 'fdk-embed-dialog' ) && e.target.close ) {
+			e.target.close();
+			return;
+		}
+
+		var trigger = e.target.closest ? e.target.closest( '.fdk-embed-open' ) : null;
+		if ( ! trigger ) {
+			return;
+		}
+		var fig = trigger.closest( '.fdk-embed' );
+		var dialog = fig && fig.querySelector( 'dialog.fdk-embed-dialog' );
+		if ( ! dialog || ! dialog.showModal ) {
+			return;
+		}
+		dialog.querySelectorAll( '[data-fdk-src]:not(.fdk-pdfjs)' ).forEach( function ( media ) {
+			media.src = media.getAttribute( 'data-fdk-src' );
+			media.removeAttribute( 'data-fdk-src' );
+		} );
+		dialog.showModal();
+		dialog.dispatchEvent( new CustomEvent( 'fdk:embed-open', { bubbles: true } ) );
+	} );
+
 	if ( document.readyState === 'loading' ) {
 		document.addEventListener( 'DOMContentLoaded', boot );
 	} else {

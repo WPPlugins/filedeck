@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.60.0
+Stable tag: 2.61.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,7 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
 * **Automatic PDF thumbnails** – plus Office, audio and video previews and inline embeds on top of the free PDF/image lightbox and embed
+* **Self-hosted PDF viewer** – embedded PDFs render from your own server with zoom, in-document find, print and full screen; because no external viewer service is involved, protected files, signed links and watermarked documents all display. Popup mode opens any embed in an overlay that loads only when clicked
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, and multi-select zip downloads
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
@@ -167,6 +168,11 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.61.0 =
+* Added (Pro): the FileDeck viewer — a self-hosted PDF viewer for inline embeds (`engine="pdfjs"`, or site-wide under Settings → Features → Document viewer). Zoom, page navigation, in-document find with highlighted matches, print, and a real selectable text layer, all served from your own site. Because no external viewer service is involved, protected files, signed links, view-only streams and watermarked documents all render.
+* Added (Pro): popup mode for the inline embed (`mode="popup"`, or the block/Elementor toggle) — a View button opens the document in an overlay, and the document loads only when opened.
+* Fixed: the bundled pdf.js module files are named .js so servers that don't map the .mjs extension serve them with a JavaScript MIME type; affected the Publish embed's PDF preview on such servers.
 
 = 2.60.0 =
 * Added: the inline document embed is now a free feature — embed a PDF, image or pasted Google Docs/Sheets/Slides/Drive link as an always-visible viewer with the `[filedeck_embed]` shortcode, the Document Embed block or the Elementor widget. Pro continues to add Office, audio and video embeds.

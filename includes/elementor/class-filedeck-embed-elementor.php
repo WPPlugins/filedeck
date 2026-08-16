@@ -140,8 +140,22 @@ class FileDeck_Embed_Elementor_Widget extends \Elementor\Widget_Base {
 					'native' => __( 'Browser built-in (no external services)', 'filedeck' ),
 					'office' => __( 'Microsoft Office viewer (Office files)', 'filedeck' ),
 					'google' => __( 'Google Docs viewer', 'filedeck' ),
+					'pdfjs'  => __( 'FileDeck viewer — self-hosted, zoom/find/print (Pro, PDFs)', 'filedeck' ),
 				),
 				'description' => __( 'External viewers require the file to be publicly reachable; protected files never use them.', 'filedeck' ),
+			)
+		);
+
+		$this->add_control(
+			'popup',
+			array(
+				'label'        => __( 'Open in a popup (Pro)', 'filedeck' ),
+				'type'         => \Elementor\Controls_Manager::SWITCHER,
+				'label_on'     => __( 'Yes', 'filedeck' ),
+				'label_off'    => __( 'No', 'filedeck' ),
+				'return_value' => 'yes',
+				'default'      => '',
+				'description'  => __( 'Shows a button; the document opens in an overlay and only loads when opened.', 'filedeck' ),
 			)
 		);
 
@@ -218,6 +232,7 @@ class FileDeck_Embed_Elementor_Widget extends \Elementor\Widget_Base {
 				'height'     => $height,
 				'width'      => $width,
 				'engine'     => isset( $s['engine'] ) ? (string) $s['engine'] : '',
+				'mode'       => empty( $s['popup'] ) ? '' : 'popup',
 				'download'   => ! empty( $s['show_download'] ),
 				'fullscreen' => ! empty( $s['show_fullscreen'] ),
 				'title'      => ! empty( $s['show_title'] ),

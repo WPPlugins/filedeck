@@ -2109,14 +2109,18 @@ class FileDeck_Render {
 	 * previews identically however it is shown, with the same access-guarded
 	 * URL.
 	 *
-	 * @param array  $d      Doc row (from doc_data()).
-	 * @param string $engine Viewer engine override ('' = site default / auto).
-	 * @return array{kind:string,src:string} 'kind' is image|audio|video|iframe.
+	 * @param array  $d       Doc row (from doc_data()).
+	 * @param string $engine  Viewer engine override ('' = site default / auto).
+	 * @param string $context 'preview' (lightbox, the default) or 'embed'
+	 *                        (inline embed) — engines that need to hydrate a
+	 *                        whole viewer (Pro's pdfjs) only claim the embed.
+	 * @return array{kind:string,src:string} 'kind' is
+	 *                                       image|audio|video|iframe|pdfjs.
 	 *                                       'src' is '' when nothing can render
 	 *                                       (callers fall back to the download
 	 *                                       link).
 	 */
-	public static function preview_source( $d, $engine = '' ) {
+	public static function preview_source( $d, $engine = '', $context = 'preview' ) {
 		$file_id = isset( $d['file_id'] ) ? (int) $d['file_id'] : 0;
 		$src     = ! empty( $d['file_url'] ) ? $d['file_url'] : ( isset( $d['external'] ) ? $d['external'] : '' );
 		$kind    = 'iframe';
@@ -2158,7 +2162,7 @@ class FileDeck_Render {
 		} elseif ( in_array( $type, array( 'mp4', 'webm', 'mov' ), true ) ) {
 			$kind = 'video';
 		} elseif ( in_array( $type, array( 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf' ), true ) ) {
-			$engine = self::resolve_engine( $engine, $type );
+			$engine = self::resolve_engine( $engine, $type, $context );
 
 			// External viewer services (Microsoft/Google) fetch the document
 			// from their own servers: handing them a protected file both
@@ -2181,6 +2185,10 @@ class FileDeck_Render {
 			if ( 'pdf' === $type ) {
 				if ( 'google' === $engine ) {
 					$src = 'https://docs.google.com/viewer?embedded=true&url=' . rawurlencode( $src );
+				} elseif ( 'pdfjs' === $engine ) {
+					// Pro's self-hosted viewer hydrates a container from the raw
+					// (or signed/streamed) URL — no wrapping, different kind.
+					$kind = 'pdfjs';
 				}
 				// Anything else: the browser's built-in viewer renders the URL as-is.
 			} elseif ( '' === $engine ) {
@@ -2210,26 +2218,31 @@ class FileDeck_Render {
 	 * (choosing "native" for an Office file means "no external services", which
 	 * renders nothing and falls back to the download link).
 	 *
-	 * @param string $engine Requested engine ('', 'native', 'office', 'google').
-	 * @param string $type   File extension.
-	 * @return string Resolved engine: pdf → 'native'|'google' (premium may
-	 *                extend via the filter); office → 'office'|'google'|''.
+	 * @param string $engine  Requested engine ('', 'native', 'office',
+	 *                        'google', 'pdfjs').
+	 * @param string $type    File extension.
+	 * @param string $context 'preview' (lightbox) or 'embed' (inline embed).
+	 * @return string Resolved engine: pdf → 'native'|'google' (premium claims
+	 *                'pdfjs' via the filter); office → 'office'|'google'|''.
 	 */
-	protected static function resolve_engine( $engine, $type ) {
+	protected static function resolve_engine( $engine, $type, $context = 'preview' ) {
+		$known  = array( 'native', 'office', 'google', 'pdfjs' );
 		$engine = strtolower( (string) $engine );
-		if ( ! in_array( $engine, array( 'native', 'office', 'google' ), true ) ) {
+		if ( ! in_array( $engine, $known, true ) ) {
 			$settings = FileDeck_Settings::get();
 			$engine   = isset( $settings['embed_engine'] ) ? (string) $settings['embed_engine'] : 'auto';
-			if ( ! in_array( $engine, array( 'native', 'office', 'google' ), true ) ) {
+			if ( ! in_array( $engine, $known, true ) ) {
 				$engine = 'auto';
 			}
 		}
+		$requested = $engine;
 
 		if ( 'pdf' === $type ) {
 			$engine = 'google' === $engine ? 'google' : 'native';
 		} else {
 			// Office types. 'native' deliberately maps to '' (no external
 			// service, nothing renders) — that is the privacy mode, not a bug.
+			// A 'pdfjs' request on an Office file resolves like auto.
 			if ( 'native' === $engine ) {
 				$engine = '';
 			} elseif ( 'google' !== $engine ) {
@@ -2238,13 +2251,18 @@ class FileDeck_Render {
 		}
 
 		/**
-		 * Filter the resolved viewer engine. The premium build's PDF.js viewer
-		 * hooks this to claim PDFs; free core resolves to the sets above.
+		 * Filter the resolved viewer engine. Free core clamps to the sets
+		 * above ('pdfjs' resolves to 'native' without the premium build);
+		 * the premium PDF.js module claims a PDF back from the clamp when
+		 * 'pdfjs' was requested for an inline embed.
 		 *
-		 * @param string $engine Resolved engine.
-		 * @param string $type   File extension.
+		 * @param string $engine    Resolved engine.
+		 * @param string $type      File extension.
+		 * @param string $requested Requested engine before clamping (per-embed
+		 *                          att or the site default).
+		 * @param string $context   'preview' or 'embed'.
 		 */
-		return (string) apply_filters( 'filedeck_embed_engine', $engine, $type );
+		return (string) apply_filters( 'filedeck_embed_engine', $engine, $type, $requested, $context );
 	}
 
 	/**
@@ -2441,7 +2459,7 @@ class FileDeck_Render {
 			'src'  => '',
 		);
 		if ( ! empty( $d['previewable'] ) ) {
-			$source = self::preview_source( $d, $engine );
+			$source = self::preview_source( $d, $engine, 'embed' );
 		}
 
 		// Not a previewable type, or nothing can render it (a protected Office
@@ -2460,47 +2478,50 @@ class FileDeck_Render {
 		$title = $d['title'];
 		$style = 'height:' . $height . 'px;';
 
+		// Popup mode: a trigger button + a <dialog> holding the same frame,
+		// media lazy-loaded on first open. Free core carries the plumbing; the
+		// premium build switches the capability on (filedeck_supports_* flag
+		// pattern) — without it the embed simply renders inline.
+		$popup = isset( $atts['mode'] ) && 'popup' === strtolower( (string) $atts['mode'] )
+			&& apply_filters( 'filedeck_supports_embed_popup', false );
+
 		ob_start();
+
+		if ( $popup ) {
+			echo '<figure class="fdk fdk-embed fdk-embed-popup fdk-embed-' . esc_attr( $kind ) . '"' . ( '' !== $width ? ' style="width:' . esc_attr( $width ) . ';"' : '' ) . '>';
+			printf(
+				'<button type="button" class="fdk-embed-open fdk-dl-button">%s</button>',
+				esc_html( sprintf( /* translators: %s document title */ __( 'View %s', 'filedeck' ), $title ) )
+			);
+			echo '<dialog class="fdk-embed-dialog" aria-label="' . esc_attr( $title ) . '">';
+			printf(
+				'<button type="button" class="fdk-embed-dialog-close" aria-label="%s">&#10005;</button>',
+				esc_attr__( 'Close', 'filedeck' )
+			);
+			echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
+			self::render_embed_media( $kind, $src, $title, true );
+			if ( $fullscreen && 'audio' !== $kind ) {
+				self::render_embed_fs_button();
+			}
+			echo '</div>';
+			if ( $download && ! empty( $d['dl_url'] ) ) {
+				echo '<div class="fdk-embed-bar">';
+				self::render_link( $d, array( 'link_style' => 'icon_text' ) );
+				echo '</div>';
+			}
+			echo '</dialog></figure>';
+			return (string) ob_get_clean();
+		}
+
 		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '"' . ( '' !== $width ? ' style="width:' . esc_attr( $width ) . ';"' : '' ) . '>';
 		echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
 
-		switch ( $kind ) {
-			case 'image':
-				printf(
-					'<img class="fdk-embed-media" src="%s" alt="%s" loading="lazy" />',
-					esc_url( $src ),
-					esc_attr( $title )
-				);
-				break;
-			case 'audio':
-				printf(
-					'<audio class="fdk-embed-media" controls preload="metadata" src="%s"></audio>',
-					esc_url( $src )
-				);
-				break;
-			case 'video':
-				printf(
-					'<video class="fdk-embed-media" controls preload="metadata" src="%s"></video>',
-					esc_url( $src )
-				);
-				break;
-			default:
-				printf(
-					'<iframe class="fdk-embed-media" src="%s" title="%s" loading="lazy" referrerpolicy="no-referrer"></iframe>',
-					esc_url( $src ),
-					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
-				);
-				break;
-		}
+		self::render_embed_media( $kind, $src, $title, false );
 
 		// Audio strips have no room for an overlay button, and going full screen
 		// on one is meaningless anyway.
 		if ( $fullscreen && 'audio' !== $kind ) {
-			printf(
-				'<button type="button" class="fdk-embed-fs" aria-label="%s" title="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>',
-				esc_attr__( 'Toggle full screen', 'filedeck' ),
-				esc_attr__( 'Full screen', 'filedeck' )
-			);
+			self::render_embed_fs_button();
 		}
 
 		echo '</div>';
@@ -2517,6 +2538,73 @@ class FileDeck_Render {
 		echo '</figure>';
 
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Render the embed's media element for a resolved (kind, src) pair.
+	 *
+	 * @param string $kind  image|audio|video|pdfjs|iframe.
+	 * @param string $src   Source URL.
+	 * @param string $title Document title (alt/labels).
+	 * @param bool   $lazy  True inside a closed popup dialog: iframe/img carry
+	 *                      data-fdk-src instead of src and load on first open
+	 *                      (a closed <dialog> still fetches an ordinary src).
+	 */
+	protected static function render_embed_media( $kind, $src, $title, $lazy = false ) {
+		switch ( $kind ) {
+			case 'image':
+				printf(
+					'<img class="fdk-embed-media" %s="%s" alt="%s" loading="lazy" />',
+					$lazy ? 'data-fdk-src' : 'src',
+					esc_url( $src ),
+					esc_attr( $title )
+				);
+				break;
+			case 'audio':
+				printf(
+					'<audio class="fdk-embed-media" controls preload="%s" src="%s"></audio>',
+					$lazy ? 'none' : 'metadata',
+					esc_url( $src )
+				);
+				break;
+			case 'video':
+				printf(
+					'<video class="fdk-embed-media" controls preload="%s" src="%s"></video>',
+					$lazy ? 'none' : 'metadata',
+					esc_url( $src )
+				);
+				break;
+			case 'pdfjs':
+				// The premium viewer hydrates this container (it is inherently
+				// lazy — nothing loads until its script boots it, and inside a
+				// closed dialog it waits for the open event).
+				do_action( 'filedeck_embed_pdfjs' );
+				printf(
+					'<div class="fdk-embed-media fdk-pdfjs" data-fdk-src="%s" aria-label="%s"></div>',
+					esc_url( $src ),
+					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
+				);
+				break;
+			default:
+				printf(
+					'<iframe class="fdk-embed-media" %s="%s" title="%s" loading="lazy" referrerpolicy="no-referrer"></iframe>',
+					$lazy ? 'data-fdk-src' : 'src',
+					esc_url( $src ),
+					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
+				);
+				break;
+		}
+	}
+
+	/**
+	 * The embed frame's full-screen toggle button.
+	 */
+	protected static function render_embed_fs_button() {
+		printf(
+			'<button type="button" class="fdk-embed-fs" aria-label="%s" title="%s"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>',
+			esc_attr__( 'Toggle full screen', 'filedeck' ),
+			esc_attr__( 'Full screen', 'filedeck' )
+		);
 	}
 
 	/**

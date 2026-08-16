@@ -1442,6 +1442,89 @@ body.fdk-modal-open {
 .fdk-embed-frame:fullscreen .fdk-embed-media { height: 100%; }
 .fdk-embed-bar { margin-top: .5em; text-align: right; }
 
+/* Popup embed (mode="popup", Pro): trigger button + <dialog>. */
+.fdk-embed-popup { display: inline-block; }
+.fdk-embed-dialog {
+	width: min(960px, 92vw);
+	max-height: 92vh;
+	padding: 2.25em .75em .75em;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface, #fff);
+}
+.fdk-embed-dialog::backdrop { background: rgba(15, 23, 42, .55); }
+.fdk-embed-dialog .fdk-embed-frame { height: min(70vh, 100%); }
+.fdk-embed-dialog-close {
+	position: absolute;
+	top: .4em;
+	right: .5em;
+	width: 1.8em;
+	height: 1.8em;
+	padding: 0;
+	border: 0;
+	border-radius: var(--fdk-radius-sm);
+	background: transparent;
+	color: var(--fdk-muted);
+	font-size: 1em;
+	line-height: 1;
+	cursor: pointer;
+}
+.fdk-embed-dialog-close:hover { color: var(--fdk-accent); }
+
+/* Self-hosted PDF viewer (engine="pdfjs", Pro). */
+.fdk-pdfjs { display: flex; flex-direction: column; height: 100%; }
+.fdk-pdfjs-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .35em;
+	padding: .4em .5em;
+	border-bottom: 1px solid var(--fdk-border);
+	background: var(--fdk-surface, #fff);
+	font-size: .85em;
+}
+.fdk-pdfjs-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.9em;
+	height: 1.9em;
+	padding: 0;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface, #fff);
+	color: var(--fdk-muted);
+	cursor: pointer;
+}
+.fdk-pdfjs-btn:hover,
+.fdk-pdfjs-btn:focus-visible { color: var(--fdk-accent); }
+.fdk-pdfjs-pages { min-width: 3.5em; text-align: center; color: var(--fdk-muted); }
+.fdk-pdfjs-zoom { display: inline-flex; align-items: center; gap: .35em; margin-left: .5em; }
+.fdk-pdfjs-zoomlabel { min-width: 3em; text-align: center; color: var(--fdk-muted); }
+.fdk-pdfjs-find { display: inline-flex; align-items: center; gap: .35em; margin-left: auto; }
+.fdk-pdfjs-findinput { max-width: 11em; padding: .25em .5em; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-sm); font-size: 1em; }
+.fdk-pdfjs-findcount { color: var(--fdk-muted); white-space: nowrap; }
+.fdk-pdfjs-pageswrap { flex: 1; overflow: auto; padding: .75em 0; }
+.fdk-pdfjs .fdk-pdf-page { position: relative; margin: 0 auto .75em; box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
+.fdk-pdfjs .fdk-pdf-page canvas { display: block; }
+.fdk-pdfjs .textLayer .fdk-find-hit { background: rgba(250, 204, 21, .45); border-radius: 2px; }
+.fdk-pdf-loading { padding: 1em; color: var(--fdk-muted); text-align: center; }
+
+/* Print isolation: the viewer's Print button flags the page, and only the
+   embed prints. visibility (not display) — a hidden ancestor's descendants
+   can be made visible again, which display:none does not allow. */
+@media print {
+	.fdk-printing body * { visibility: hidden !important; }
+	.fdk-printing .fdk-print-target,
+	.fdk-printing .fdk-print-target * { visibility: visible !important; }
+	.fdk-printing .fdk-print-target { position: absolute; top: 0; left: 0; width: 100%; }
+	.fdk-printing .fdk-print-target .fdk-pdfjs-bar,
+	.fdk-printing .fdk-print-target .fdk-embed-fs,
+	.fdk-printing .fdk-print-target .fdk-embed-bar { display: none !important; }
+	.fdk-printing .fdk-print-target .fdk-embed-frame { height: auto !important; border: 0; overflow: visible; }
+	.fdk-printing .fdk-print-target .fdk-pdfjs-pageswrap { overflow: visible; }
+}
+
 /* ------------------------------------------------------------------ dark ---
    Opt-in dark surface. The Display setting adds data-scheme to the container
    (="dark" always, or ="auto" to follow the device). Accent stays your brand

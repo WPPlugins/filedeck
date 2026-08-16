@@ -262,6 +262,27 @@ class FileDeck_Settings {
 	}
 
 	/**
+	 * Site-wide Document viewer choices (Settings → Features).
+	 *
+	 * @return array<string,string> value => label.
+	 */
+	public static function embed_engine_choices() {
+		$choices = array(
+			'auto'   => __( 'Automatic — browser viewer for PDFs, Microsoft viewer for Office files', 'filedeck' ),
+			'native' => __( 'Browser built-in only (never use external viewer services)', 'filedeck' ),
+			'google' => __( 'Google Docs viewer (PDF and Office files)', 'filedeck' ),
+		);
+
+		/**
+		 * Filter the Document viewer choices. The premium build appends its
+		 * self-hosted PDF.js viewer.
+		 *
+		 * @param array $choices value => label.
+		 */
+		return (array) apply_filters( 'filedeck_embed_engine_choices', $choices );
+	}
+
+	/**
 	 * Get merged settings.
 	 *
 	 * @return array
@@ -551,7 +572,10 @@ class FileDeck_Settings {
 			? $input['pagination_mode']
 			: $defaults['pagination_mode'];
 
-		$clean['embed_engine'] = ( isset( $input['embed_engine'] ) && in_array( $input['embed_engine'], array( 'auto', 'native', 'office', 'google' ), true ) )
+		// 'office' is accepted although the site-wide select doesn't offer it:
+		// it is a valid per-embed value and resolves like auto site-wide.
+		$fdk_engines           = array_merge( array_keys( self::embed_engine_choices() ), array( 'office' ) );
+		$clean['embed_engine'] = ( isset( $input['embed_engine'] ) && in_array( $input['embed_engine'], $fdk_engines, true ) )
 			? $input['embed_engine']
 			: $defaults['embed_engine'];
 
@@ -1243,9 +1267,9 @@ class FileDeck_Settings {
 						<th scope="row"><label for="fdk-embed-engine"><?php esc_html_e( 'Document viewer', 'filedeck' ); ?></label></th>
 						<td>
 							<select id="fdk-embed-engine" name="<?php echo esc_attr( self::OPTION ); ?>[embed_engine]">
-								<option value="auto" <?php selected( $s['embed_engine'], 'auto' ); ?>><?php esc_html_e( 'Automatic — browser viewer for PDFs, Microsoft viewer for Office files', 'filedeck' ); ?></option>
-								<option value="native" <?php selected( $s['embed_engine'], 'native' ); ?>><?php esc_html_e( 'Browser built-in only (never use external viewer services)', 'filedeck' ); ?></option>
-								<option value="google" <?php selected( $s['embed_engine'], 'google' ); ?>><?php esc_html_e( 'Google Docs viewer (PDF and Office files)', 'filedeck' ); ?></option>
+								<?php foreach ( self::embed_engine_choices() as $fdk_engine => $fdk_engine_label ) : ?>
+									<option value="<?php echo esc_attr( $fdk_engine ); ?>" <?php selected( $s['embed_engine'], $fdk_engine ); ?>><?php echo esc_html( $fdk_engine_label ); ?></option>
+								<?php endforeach; ?>
 							</select>
 							<p class="description">
 								<?php esc_html_e( 'How previews and inline embeds render PDF and Office documents. External viewers (Microsoft, Google) fetch the file from their own servers, so they need publicly reachable files — protected files never use them. Each embed can override this.', 'filedeck' ); ?>

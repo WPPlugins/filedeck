@@ -36,6 +36,7 @@
 			height: { type: 'number', default: 600 },
 			width: { type: 'string', default: '' },
 			engine: { type: 'string', default: '' },
+			mode: { type: 'string', default: '' },
 			download: { type: 'boolean', default: false },
 			fullscreen: { type: 'boolean', default: true },
 			showTitle: { type: 'boolean', default: false }
@@ -130,10 +131,19 @@
 							{ value: '', label: __( 'Site default', 'filedeck' ) },
 							{ value: 'native', label: __( 'Browser built-in (no external services)', 'filedeck' ) },
 							{ value: 'office', label: __( 'Microsoft Office viewer (Office files)', 'filedeck' ) },
-							{ value: 'google', label: __( 'Google Docs viewer', 'filedeck' ) }
+							{ value: 'google', label: __( 'Google Docs viewer', 'filedeck' ) },
+							{ value: 'pdfjs', label: __( 'FileDeck viewer — self-hosted, zoom/find/print (Pro, PDFs)', 'filedeck' ) }
 						],
 						onChange: function ( value ) {
 							props.setAttributes( { engine: value || '' } );
+						}
+					} ),
+					el( ToggleControl, {
+						label: __( 'Open in a popup (Pro)', 'filedeck' ),
+						help: __( 'Shows a button; the document opens in an overlay and only loads when opened.', 'filedeck' ),
+						checked: 'popup' === atts.mode,
+						onChange: function ( value ) {
+							props.setAttributes( { mode: value ? 'popup' : '' } );
 						}
 					} ),
 					el( ToggleControl, {

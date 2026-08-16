@@ -144,6 +144,10 @@ class FileDeck_Embed {
 						'type'    => 'string',
 						'default' => '',
 					),
+					'mode'       => array(
+						'type'    => 'string',
+						'default' => '',
+					),
 					'download'   => array(
 						'type'    => 'boolean',
 						'default' => false,
@@ -179,6 +183,7 @@ class FileDeck_Embed {
 				'height'     => 600,
 				'width'      => '',
 				'engine'     => '',
+				'mode'       => '',
 				'download'   => false,
 				'fullscreen' => true,
 				'title'      => '',
@@ -204,6 +209,7 @@ class FileDeck_Embed {
 				'height'     => (int) $atts['height'],
 				'width'      => (string) $atts['width'],
 				'engine'     => (string) $atts['engine'],
+				'mode'       => (string) $atts['mode'],
 				'download'   => self::att_on( $atts['download'] ),
 				'fullscreen' => self::att_on( $atts['fullscreen'] ),
 				'title'      => $show_title,
