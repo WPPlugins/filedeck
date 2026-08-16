@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.63.0
+Stable tag: 2.64.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,11 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.64.0 =
+* Added: several libraries on one page now keep independent search/filter/share state — Copy link records each library's own view, a shared link restores each one independently, and pre-2.64.0 links keep working (they target the page's first library).
+* Added: an optional empty-state link (Documents → Settings, or empty_link_text + empty_link_url on the shortcode) so a "can't find it? let us know" message can point at your contact page.
+* Fixed: the empty-state message swap no longer rewrites the whole element, so the link survives search/filter changes.
 
 = 2.63.0 =
 * Added: the FileDeck Library Elementor widget's Categories and Columns are now proper pickers — categories are chosen from a list of your real categories (no slugs), and columns from a list of every available column (they render in FileDeck's standard order; use the shortcode for a custom order). Old text-based values keep rendering unchanged.

@@ -66,7 +66,17 @@
 		return span;
 	}
 
-	function initLibrary( root ) {
+	function initLibrary( root, fdkIdx ) {
+		// URL share-state is per instance: the first library on a page keeps
+		// the legacy global names (filedeck_s, filedeck_cat, …) so existing
+		// bookmarked/shared links keep working, and every later instance
+		// suffixes _i<position> — a page of seven per-section libraries no
+		// longer cross-contaminates its Copy links, and a shared link restores
+		// only the instance it came from. Position is the only stable key:
+		// root ids are regenerated per render.
+		var pkey = function ( name ) {
+			return fdkIdx ? name + '_i' + fdkIdx : name;
+		};
 		var perPage = parseInt( root.getAttribute( 'data-per-page' ), 10 ) || 25;
 		var layout = root.getAttribute( 'data-layout' ) || 'table';
 		var loadMore = root.getAttribute( 'data-loadmore' ) === '1';
@@ -177,9 +187,9 @@
 		} );
 
 		var state = {
-			query: deaccent( param( 'filedeck_s' ).toLowerCase() ),
-			cat: param( 'filedeck_cat' ),
-			tag: param( 'filedeck_tag' ),
+			query: deaccent( param( pkey( 'filedeck_s' ) ).toLowerCase() ),
+			cat: param( pkey( 'filedeck_cat' ) ),
+			tag: param( pkey( 'filedeck_tag' ) ),
 			page: 1,
 			shown: perPage,
 			visible: rows.slice(),
@@ -196,8 +206,8 @@
 		// rows on every fetch, and a selection must survive paging/filtering.
 		var selected = {};
 
-		if ( searchInput && param( 'filedeck_s' ) ) {
-			searchInput.value = param( 'filedeck_s' );
+		if ( searchInput && param( pkey( 'filedeck_s' ) ) ) {
+			searchInput.value = param( pkey( 'filedeck_s' ) );
 		}
 		if ( catSelect && state.cat ) {
 			catSelect.value = state.cat;
@@ -207,7 +217,7 @@
 		}
 		facetSelects.forEach( function ( sel ) {
 			var key = sel.getAttribute( 'data-facet-key' );
-			var v = param( 'filedeck_cf_' + key );
+			var v = param( pkey( 'filedeck_cf_' + key ) );
 			if ( v ) {
 				state.facets[ key ] = v;
 				sel.value = v;
@@ -215,8 +225,8 @@
 		} );
 		rangeFacets.forEach( function ( el ) {
 			var key = el.getAttribute( 'data-facet-key' );
-			var mn = param( 'filedeck_cfmin_' + key );
-			var mx = param( 'filedeck_cfmax_' + key );
+			var mn = param( pkey( 'filedeck_cfmin_' + key ) );
+			var mx = param( pkey( 'filedeck_cfmax_' + key ) );
 			if ( mn || mx ) {
 				state.ranges[ key ] = { min: mn, max: mx };
 				var minEl = el.querySelector( '.fdk-facet-min' );
@@ -242,7 +252,10 @@
 		}
 
 		// Shareable views: reflect the current search/filter state into the URL
-		// so it can be copied/bookmarked, and restored on load (above).
+		// so it can be copied/bookmarked, and restored on load (above). Keys go
+		// through pkey(), so each instance touches only its own params — other
+		// instances' state survives in the URL untouched, and the copied link
+		// reproduces the whole page as it looked.
 		function syncUrl() {
 			if ( ! window.history || ! window.history.replaceState || typeof URL === 'undefined' ) {
 				return;
@@ -250,18 +263,18 @@
 			var url = new URL( window.location.href );
 			var p = url.searchParams;
 			var q = searchInput ? searchInput.value.trim() : '';
-			q ? p.set( 'filedeck_s', q ) : p.delete( 'filedeck_s' );
-			state.cat ? p.set( 'filedeck_cat', state.cat ) : p.delete( 'filedeck_cat' );
-			state.tag ? p.set( 'filedeck_tag', state.tag ) : p.delete( 'filedeck_tag' );
+			q ? p.set( pkey( 'filedeck_s' ), q ) : p.delete( pkey( 'filedeck_s' ) );
+			state.cat ? p.set( pkey( 'filedeck_cat' ), state.cat ) : p.delete( pkey( 'filedeck_cat' ) );
+			state.tag ? p.set( pkey( 'filedeck_tag' ), state.tag ) : p.delete( pkey( 'filedeck_tag' ) );
 			facetSelects.forEach( function ( sel ) {
 				var key = sel.getAttribute( 'data-facet-key' );
-				state.facets[ key ] ? p.set( 'filedeck_cf_' + key, state.facets[ key ] ) : p.delete( 'filedeck_cf_' + key );
+				state.facets[ key ] ? p.set( pkey( 'filedeck_cf_' + key ), state.facets[ key ] ) : p.delete( pkey( 'filedeck_cf_' + key ) );
 			} );
 			rangeFacets.forEach( function ( el ) {
 				var key = el.getAttribute( 'data-facet-key' );
 				var r = state.ranges[ key ] || {};
-				r.min ? p.set( 'filedeck_cfmin_' + key, r.min ) : p.delete( 'filedeck_cfmin_' + key );
-				r.max ? p.set( 'filedeck_cfmax_' + key, r.max ) : p.delete( 'filedeck_cfmax_' + key );
+				r.min ? p.set( pkey( 'filedeck_cfmin_' + key ), r.min ) : p.delete( pkey( 'filedeck_cfmin_' + key ) );
+				r.max ? p.set( pkey( 'filedeck_cfmax_' + key ), r.max ) : p.delete( pkey( 'filedeck_cfmax_' + key ) );
 			} );
 			var qs = p.toString();
 			window.history.replaceState( null, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
@@ -518,15 +531,20 @@
 			} );
 		}
 
-		// Shared empty-state message toggle (inline + server modes).
+		// Shared empty-state message toggle (inline + server modes). The swap
+		// writes to the .fdk-empty-msg span, NOT the container — the container
+		// may also hold the optional CTA link, which a textContent write on it
+		// would wipe. Old page-cached markup has no span; fall back to the
+		// container there (it never carried a link either).
 		function updateEmpty( isEmpty, filtering ) {
 			root.querySelectorAll( '.fdk-empty' ).forEach( function ( el ) {
 				el.hidden = ! isEmpty;
 				if ( ! el.hidden ) {
+					var msgEl = el.querySelector( '.fdk-empty-msg' ) || el;
 					if ( ! el.getAttribute( 'data-default-msg' ) ) {
-						el.setAttribute( 'data-default-msg', el.textContent );
+						el.setAttribute( 'data-default-msg', msgEl.textContent );
 					}
-					el.textContent = ( filtering && emptyFilteredMsg ) ? emptyFilteredMsg : el.getAttribute( 'data-default-msg' );
+					msgEl.textContent = ( filtering && emptyFilteredMsg ) ? emptyFilteredMsg : el.getAttribute( 'data-default-msg' );
 				}
 			} );
 		}

@@ -83,6 +83,8 @@ class FileDeck_Shortcode {
 				'title_link'            => '',
 				'filename_link'         => '',
 				'empty_filtered_message' => '',
+				'empty_link_text'       => '',
+				'empty_link_url'        => '',
 				'dl_text'               => '',
 				'image_lightbox'        => '',
 				'wrap'                  => '',

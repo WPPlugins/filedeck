@@ -1630,7 +1630,31 @@ class FileDeck_Render {
 				<?php self::render_rows( $rows, $cols, $args, $features ); ?>
 			</tbody>
 		</table>
-		<p class="fdk-empty" hidden><?php echo esc_html( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ) ); ?></p>
+		<?php self::empty_state( $args ); ?>
+		<?php
+	}
+
+	/**
+	 * The hidden empty-state element the JS reveals when nothing matches. The
+	 * message lives in its own span so the message swap (default ↔ filtered)
+	 * can't wipe the optional CTA link — a customer wrote "kindly let us
+	 * know?" into the message with nowhere to click; the link is the
+	 * somewhere. Link renders only with BOTH a label and a URL.
+	 *
+	 * @param array $args Display args.
+	 */
+	protected static function empty_state( $args ) {
+		$msg = ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' );
+		?>
+		<p class="fdk-empty" hidden><span class="fdk-empty-msg"><?php echo esc_html( $msg ); ?></span><?php
+		if ( ! empty( $args['empty_link_text'] ) && ! empty( $args['empty_link_url'] ) ) {
+			printf(
+				' <a class="fdk-empty-link" href="%s">%s</a>',
+				esc_url( $args['empty_link_url'] ),
+				esc_html( $args['empty_link_text'] )
+			);
+		}
+		?></p>
 		<?php
 	}
 
@@ -1701,7 +1725,7 @@ class FileDeck_Render {
 		<div class="fdk-cards <?php echo esc_attr( $gallery ? 'fdk-gallery' : 'fdk-grid' ); ?>">
 			<?php self::render_cards( $docs, $columns, $args, $features ); ?>
 		</div>
-		<p class="fdk-empty" hidden><?php echo esc_html( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ) ); ?></p>
+		<?php self::empty_state( $args ); ?>
 		<?php
 	}
 

@@ -197,6 +197,8 @@ class FileDeck_Settings {
 			'style_preset'           => '',
 			'empty_message'          => '',
 			'empty_filtered_message' => '',
+			'empty_link_text'        => '',
+			'empty_link_url'         => '',
 			'pagination_mode'        => 'numbers',
 			'embed_engine'           => 'auto',
 			'enable_preview'         => 0,
@@ -588,6 +590,10 @@ class FileDeck_Settings {
 		$clean['style_preset']           = ( isset( $input['style_preset'] ) && in_array( $input['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) ? $input['style_preset'] : '';
 		$clean['empty_message']          = isset( $input['empty_message'] ) ? sanitize_text_field( $input['empty_message'] ) : '';
 		$clean['empty_filtered_message'] = isset( $input['empty_filtered_message'] ) ? sanitize_text_field( $input['empty_filtered_message'] ) : '';
+		// The empty-state CTA: a customer wrote "kindly let us know?" into the
+		// empty message with nowhere to click — this is the somewhere.
+		$clean['empty_link_text'] = isset( $input['empty_link_text'] ) ? sanitize_text_field( $input['empty_link_text'] ) : '';
+		$clean['empty_link_url']  = isset( $input['empty_link_url'] ) ? esc_url_raw( (string) $input['empty_link_url'] ) : '';
 
 		$clean['grid_columns'] = isset( $input['grid_columns'] ) ? min( 6, absint( $input['grid_columns'] ) ) : 0;
 
@@ -1173,6 +1179,20 @@ class FileDeck_Settings {
 								name="<?php echo esc_attr( self::OPTION ); ?>[empty_filtered_message]"
 								value="<?php echo esc_attr( $s['empty_filtered_message'] ); ?>" />
 							<p class="description"><?php esc_html_e( 'Shown when a search or filter matches nothing. Falls back to the message above.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-empty-link-text"><?php esc_html_e( 'Empty-state link', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-empty-link-text" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[empty_link_text]"
+								value="<?php echo esc_attr( $s['empty_link_text'] ); ?>"
+								placeholder="<?php esc_attr_e( 'Tell us what you were looking for', 'filedeck' ); ?>" />
+							<input type="url" id="fdk-empty-link-url" class="regular-text"
+								name="<?php echo esc_attr( self::OPTION ); ?>[empty_link_url]"
+								value="<?php echo esc_attr( $s['empty_link_url'] ); ?>"
+								placeholder="https://example.com/contact/" />
+							<p class="description"><?php esc_html_e( 'Optional link shown after the empty-state message — point a “let us know” message at your contact page. Needs both a label and a URL.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>

@@ -710,6 +710,13 @@ a.fdk-cat:hover {
 	padding: 1em 0;
 }
 
+/* The optional empty-state CTA: quietly styled but unmistakably a link. */
+.filedeck .fdk-empty-link {
+	color: var(--fdk-accent, #1e40af);
+	font-style: normal;
+	text-decoration: underline;
+}
+
 /* Folders layout */
 .fdk-folders {
 	display: flex;
