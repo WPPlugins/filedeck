@@ -66,9 +66,12 @@ class FileDeck_Elementor_Widget extends \Elementor\Widget_Base {
 		$this->add_control(
 			'category',
 			array(
-				'label'       => __( 'Category slugs', 'filedeck' ),
-				'type'        => \Elementor\Controls_Manager::TEXT,
-				'description' => __( 'Comma-separated category slugs to limit to (optional).', 'filedeck' ),
+				'label'       => __( 'Categories', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::SELECT2,
+				'multiple'    => true,
+				'label_block' => true,
+				'options'     => FileDeck_Elementor::category_options(),
+				'description' => __( 'Show only these categories. Leave empty for the whole library.', 'filedeck' ),
 			)
 		);
 
@@ -76,8 +79,11 @@ class FileDeck_Elementor_Widget extends \Elementor\Widget_Base {
 			'columns',
 			array(
 				'label'       => __( 'Columns', 'filedeck' ),
-				'type'        => \Elementor\Controls_Manager::TEXT,
-				'description' => __( 'Comma-separated: title, excerpt, size, type, date, downloads, link, …', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::SELECT2,
+				'multiple'    => true,
+				'label_block' => true,
+				'options'     => FileDeck_Elementor::column_options(),
+				'description' => __( 'Columns to show. Leave empty for the default set; for a custom column order, use the [filedeck] shortcode.', 'filedeck' ),
 			)
 		);
 

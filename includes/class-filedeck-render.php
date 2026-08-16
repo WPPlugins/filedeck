@@ -300,6 +300,16 @@ class FileDeck_Render {
 				style="<?php echo esc_attr( implode( ' ', $styles ) ); ?>"
 			<?php endif; ?>>
 
+			<?php
+			// Admins get a heads-up when the library is still showing sample
+			// documents — the wp-admin notice never reaches a page-builder-first
+			// user. INSIDE the .filedeck wrapper (its styles are
+			// ancestor-scoped); never in embed context, never for non-admins.
+			if ( empty( $args['embed'] ) ) {
+				echo FileDeck_Sample_Content::front_notice( $docs ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in front_notice().
+			}
+			?>
+
 			<div class="fdk-controls">
 				<span class="fdk-search-field">
 					<svg class="fdk-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
@@ -1316,19 +1326,24 @@ class FileDeck_Render {
 			// Searchable custom-field values (Pro) join the metadata text so the
 			// inline client index matches them too; '' for non-viewers / free build.
 			$extra = (string) apply_filters( 'filedeck_index_text', '', $d );
+			// Entities decode across the WHOLE searchable text, not just the
+			// title: term names arrive escaped ("CAD &amp; 2D models"), and the
+			// encoded leftovers made "amp" a false-positive query on a real
+			// customer library. Decode after the tag strip so a literal
+			// "&lt;b&gt;" in a title can't become a strippable tag.
 			$index[] = array(
 				'id'    => $d['id'],
-				'text'  => strtolower( remove_accents( wp_strip_all_tags( wp_specialchars_decode( $d['title'], ENT_QUOTES ) . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ) ) ),
+				'text'  => strtolower( remove_accents( wp_specialchars_decode( wp_strip_all_tags( $d['title'] . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ), ENT_QUOTES ) ) ),
 				'cats'  => $d['cat_slugs'],
 				'tags'  => $d['tag_slugs'],
 				// Per-doc custom-field facet values for client-side faceting; an
 				// empty object for non-viewers / free build (access-safe).
 				'facets' => apply_filters( 'filedeck_index_facets', new stdClass(), $d ),
-				// Hover-card fields. Title is a plain-text boundary — the hover
-				// card sets it via textContent, so entities from the_title
-				// filters would display literally (&amp;).
+				// Hover-card fields. Title and category are plain-text
+				// boundaries — the hover card sets both via textContent, so
+				// entities from name filters would display literally (&amp;).
 				'title' => wp_specialchars_decode( $d['title'], ENT_QUOTES ),
-				'cat'   => ! empty( $d['cats'] ) ? $d['cats'][0] : '',
+				'cat'   => ! empty( $d['cats'] ) ? wp_specialchars_decode( $d['cats'][0], ENT_QUOTES ) : '',
 				'type'  => $d['type'] ? strtoupper( $d['type'] ) : '',
 				'size'  => $d['size'] ? FileDeck_Post_Type::format_size( (int) $d['size'] ) : '',
 				'date'  => $d['date'],

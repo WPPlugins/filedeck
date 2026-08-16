@@ -104,6 +104,43 @@ class FileDeck_Sample_Content {
 	}
 
 	/**
+	 * Front-end banner for admins when a rendered library is showing sample
+	 * documents. The wp-admin notice above lives on the documents-list screen,
+	 * which a page-builder-first user never visits — a real customer shipped
+	 * the samples to a public downloads page without ever seeing it.
+	 *
+	 * Capability-checked at render time, so cached anonymous HTML never
+	 * contains it; at most one banner per page however many libraries render.
+	 *
+	 * @param array $docs Doc data rows as assembled by the renderer.
+	 * @return string Banner HTML, or ''.
+	 */
+	public static function front_notice( $docs ) {
+		static $done = false;
+		if ( $done || ! current_user_can( 'manage_options' ) ) {
+			return '';
+		}
+		$has_sample = false;
+		foreach ( (array) $docs as $d ) {
+			if ( ! empty( $d['id'] ) && get_post_meta( (int) $d['id'], self::MARKER, true ) ) {
+				$has_sample = true;
+				break;
+			}
+		}
+		if ( ! $has_sample ) {
+			return '';
+		}
+		$done = true;
+		return '<div class="fdk-sample-notice" role="status">'
+			. '<strong>' . esc_html__( 'Visitors are seeing FileDeck’s sample documents.', 'filedeck' ) . '</strong> '
+			. esc_html__( 'Only administrators see this note.', 'filedeck' ) . ' '
+			. '<a href="' . esc_url( admin_url( 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE ) ) . '">' . esc_html__( 'Add your own documents', 'filedeck' ) . '</a> '
+			. esc_html__( 'or', 'filedeck' ) . ' '
+			. '<a href="' . esc_url( self::remove_url() ) . '">' . esc_html__( 'remove the samples', 'filedeck' ) . '</a>.'
+			. '</div>';
+	}
+
+	/**
 	 * Whether the site has any documents at all (of any status).
 	 *
 	 * @return bool

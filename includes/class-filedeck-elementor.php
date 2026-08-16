@@ -28,6 +28,88 @@ class FileDeck_Elementor {
 	}
 
 	/**
+	 * The category picker's options: every document category as slug => name.
+	 * Runs in the Elementor editor when the widget panel opens.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function category_options() {
+		$args = array(
+			'taxonomy'   => FileDeck_Post_Type::TAX_CAT,
+			'hide_empty' => false,
+		);
+		// Restricted / client-area category NAMES are sensitive — every other
+		// term surface (REST queries, term search, sitemap) hides them from
+		// non-managers, and a raw get_terms() here would hand the full list to
+		// anyone who can open the Elementor editor (Authors included). Same
+		// exclusion set as the REST term filters.
+		if ( ! current_user_can( 'manage_options' ) && class_exists( 'FileDeck_Access' ) ) {
+			$exclude = FileDeck_Access::anonymous_excluded_term_ids();
+			if ( $exclude ) {
+				$args['exclude'] = $exclude;
+			}
+		}
+		$terms = get_terms( $args );
+		if ( is_wp_error( $terms ) || ! is_array( $terms ) ) {
+			return array();
+		}
+		$options = array();
+		foreach ( $terms as $term ) {
+			$options[ $term->slug ] = $term->name;
+		}
+		return $options;
+	}
+
+	/**
+	 * The columns picker's options: every pickable column key the renderer
+	 * understands, listed in the order columns render when several are chosen.
+	 * (Elementor's SELECT2 saves selections in THIS list's order, not click
+	 * order — so the list order IS the display order. Custom orders remain a
+	 * shortcode job. 'select' is deliberately absent: the zip feature injects
+	 * it itself, and hand-picking it renders inert checkboxes.)
+	 *
+	 * @return array<string,string>
+	 */
+	public static function column_options() {
+		return array(
+			'image'      => __( 'Thumbnail', 'filedeck' ),
+			'title'      => __( 'Title', 'filedeck' ),
+			'excerpt'    => __( 'Summary', 'filedeck' ),
+			'content'    => __( 'Full description', 'filedeck' ),
+			'categories' => __( 'Categories', 'filedeck' ),
+			'tags'       => __( 'Tags', 'filedeck' ),
+			'author'     => __( 'Author', 'filedeck' ),
+			'date'       => __( 'Date', 'filedeck' ),
+			'modified'   => __( 'Modified date', 'filedeck' ),
+			'filename'   => __( 'Filename', 'filedeck' ),
+			'size'       => __( 'File size', 'filedeck' ),
+			'type'       => __( 'File type', 'filedeck' ),
+			'id'         => __( 'ID', 'filedeck' ),
+			'downloads'  => __( 'Download count', 'filedeck' ),
+			'preview'    => __( 'Preview button', 'filedeck' ),
+			'link'       => __( 'Download button', 'filedeck' ),
+		);
+	}
+
+	/**
+	 * Normalise a widget setting that may be a SELECT2 array (current controls)
+	 * or a comma-separated string (values saved before 2.63.0), into a clean
+	 * list.
+	 *
+	 * @param mixed    $value    Saved setting value.
+	 * @param callable $sanitize Per-item sanitiser.
+	 * @return string[]
+	 */
+	protected static function setting_list( $value, $sanitize ) {
+		$items = is_array( $value ) ? $value : explode( ',', (string) $value );
+		// Scalars only: a hand-edited _elementor_data can nest arrays here, and
+		// trim() on one is a front-end fatal in PHP 8 — the old string path
+		// coerced instead of breaking the page, so keep that property.
+		$items = array_map( 'strval', array_filter( $items, 'is_scalar' ) );
+		return array_filter( array_map( $sanitize, array_map( 'trim', $items ) ) );
+	}
+
+	/**
 	 * Build a [filedeck] shortcode string from widget settings. Static + pure so
 	 * it can be unit-tested without Elementor present.
 	 *
@@ -44,14 +126,14 @@ class FileDeck_Elementor {
 		$atts['layout'] = $layout;
 
 		if ( ! empty( $s['category'] ) ) {
-			$cats = array_filter( array_map( 'sanitize_title', array_map( 'trim', explode( ',', (string) $s['category'] ) ) ) );
+			$cats = self::setting_list( $s['category'], 'sanitize_title' );
 			if ( $cats ) {
 				$atts['category'] = implode( ',', $cats );
 			}
 		}
 
 		if ( ! empty( $s['columns'] ) ) {
-			$cols = array_filter( array_map( 'sanitize_key', array_map( 'trim', explode( ',', (string) $s['columns'] ) ) ) );
+			$cols = self::setting_list( $s['columns'], 'sanitize_key' );
 			if ( $cols ) {
 				$atts['columns'] = implode( ',', $cols );
 			}

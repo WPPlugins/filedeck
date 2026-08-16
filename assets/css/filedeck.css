@@ -163,6 +163,14 @@
 	font-size: 0.95em;
 }
 
+/* Theme-proof the icon gutter: a theme's `input[type="search"] { padding }`
+   rule (0,1,1) outweighs the single class above (0,1,0), which pushed the
+   placeholder under the icon on a customer site. Restate the gutter at
+   ancestor-scoped specificity so generic input resets can't collapse it. */
+.filedeck .fdk-search-field .fdk-search {
+	padding-left: 2.2em;
+}
+
 .fdk-search-icon {
 	position: absolute;
 	top: 50%;
@@ -1161,7 +1169,10 @@ body.fdk-modal-open {
 }
 
 /* ---- R1: shareable views, hover cards, QR ---- */
-.fdk-copy-link {
+/* Ancestor-scoped + explicit: theme `button` rules at (0,1,1) beat a single
+   class, which inflated this into a fake primary CTA on a customer theme. A
+   quiet secondary look, stated outright so themes can't dress it up. */
+.filedeck .fdk-copy-link {
 	cursor: pointer;
 	border: 1px solid var(--fdk-border, #d1d5db);
 	background: var(--fdk-surface);
@@ -1169,9 +1180,33 @@ body.fdk-modal-open {
 	border-radius: var(--fdk-radius-sm);
 	padding: 6px 12px;
 	font: inherit;
+	font-size: 0.85em;
+	font-weight: 400;
 	line-height: 1.2;
+	min-height: 0;
+	width: auto;
+	text-transform: none;
+	letter-spacing: normal;
+	box-shadow: none;
 }
-.fdk-copy-link:hover { border-color: var(--fdk-accent, #1e40af); }
+.filedeck .fdk-copy-link:hover { border-color: var(--fdk-accent, #1e40af); }
+
+/* Admin-only banner when a library still shows the sample documents; kept
+   deliberately conspicuous (same amber in dark scheme — it is a to-do, not
+   décor), and absent from anonymous output entirely. */
+.filedeck .fdk-sample-notice {
+	margin: 0 0 1em;
+	padding: 0.65em 0.9em;
+	border: 1px solid #f59e0b;
+	border-radius: var(--fdk-radius-sm);
+	background: #fef3c7;
+	color: #78350f;
+	font-size: 0.9em;
+}
+.filedeck .fdk-sample-notice a {
+	color: inherit;
+	text-decoration: underline;
+}
 
 .fdk-hovercard {
 	position: fixed;

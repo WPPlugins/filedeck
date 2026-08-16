@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.62.0
+Stable tag: 2.63.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,13 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.63.0 =
+* Added: the FileDeck Library Elementor widget's Categories and Columns are now proper pickers — categories are chosen from a list of your real categories (no slugs), and columns from a list of every available column (they render in FileDeck's standard order; use the shortcode for a custom order). Old text-based values keep rendering unchanged.
+* Added: administrators now see an on-page note when a library is showing FileDeck's sample documents, with one-click links to add real documents or remove the samples. The note is admin-only and never appears in anonymous output.
+* Added: the CSV import result screen lists any categories or tags the import newly created, and the help text + sample CSV now show the | separator for putting a document in several categories.
+* Fixed: search no longer matches documents on leftover HTML codes from names containing "&" (a "CAD & 2D models" category made the query "amp" match every document in it), and the hover card shows "&" correctly in category names.
+* Fixed: the search box keeps its icon spacing and the "Copy link" button keeps its quiet secondary look under themes with aggressive input/button CSS.
 
 = 2.62.0 =
 * Added: two new Elementor widgets — **FileDeck Search** (a standalone search box that lands on your library page with the query applied) and **FileDeck PDF Viewer** (the Document Embed widget under the name the widget panel is actually searched for; same controls).
