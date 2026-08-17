@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.64.0
+Stable tag: 2.65.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.65.0 =
+* Improved: choosing "I couldn't understand how to make it work" when deactivating now offers an optional text box for what was unclear, plus direct links to the quick-start guide and support — get help on the spot instead of giving up.
 
 = 2.64.0 =
 * Added: several libraries on one page now keep independent search/filter/share state — Copy link records each library's own view, a shared link restores each one independently, and pre-2.64.0 links keep working (they target the page's first library).

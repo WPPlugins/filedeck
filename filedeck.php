@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.64.0
+ * Version:           2.65.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.64.0' );
+define( 'FILEDECK_VERSION', '2.65.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -180,6 +180,53 @@ function filedeck_uninstall_cleanup() {
 }
 if ( function_exists( 'filedeck_fs' ) ) {
 	filedeck_fs()->add_action( 'after_uninstall', 'filedeck_uninstall_cleanup' );
+}
+
+/**
+ * Deactivation feedback: let "I couldn't understand how to make it work"
+ * actually tell us something.
+ *
+ * The stock SDK ships that reason with no input field, and its built-in
+ * contact-support nudge only renders for plans with technical support — so
+ * the one churn reason we can act on directly (fix the docs, fix the
+ * first-run UX) arrives with zero detail. Attach an optional free-text
+ * prompt, plus a pointer at the quick-start guide and the support page for
+ * anyone still open to being helped. The placeholder is esc_attr()'d and the
+ * message wp_kses()'d because the SDK template outputs both unescaped (the
+ * placeholder lands in a double-quoted data attribute).
+ *
+ * @param array $reasons Uninstall reasons, keyed by the SDK's user-type bucket.
+ * @return array Same structure, with the couldnt-make-it-work reason amended.
+ */
+function filedeck_uninstall_reason_prompts( $reasons ) {
+	$help = wp_kses(
+		sprintf(
+			/* translators: 1: quick-start guide URL, 2: support page URL. */
+			__( 'Sorry it was unclear! The <a href="%1$s" target="_blank" rel="noopener">quick-start guide</a> covers your first library in about five minutes — or <a href="%2$s" target="_blank" rel="noopener">tell us what happened</a> and we\'ll help.', 'filedeck' ),
+			esc_url( 'https://www.getfiledeck.com/docs/quick-start/' ),
+			esc_url( 'https://www.getfiledeck.com/support/' )
+		),
+		array(
+			'a' => array(
+				'href'   => true,
+				'target' => true,
+				'rel'    => true,
+			),
+		)
+	);
+	foreach ( $reasons as $bucket => $list ) {
+		foreach ( $list as $i => $reason ) {
+			if ( isset( $reason['id'] ) && Freemius::REASON_COULDNT_MAKE_IT_WORK === (int) $reason['id'] ) {
+				$reasons[ $bucket ][ $i ]['input_type']        = 'textarea';
+				$reasons[ $bucket ][ $i ]['input_placeholder'] = esc_attr( __( 'What were you trying to set up? (optional — it shows us exactly what to make clearer)', 'filedeck' ) );
+				$reasons[ $bucket ][ $i ]['internal_message']  = $help;
+			}
+		}
+	}
+	return $reasons;
+}
+if ( function_exists( 'filedeck_fs' ) ) {
+	filedeck_fs()->add_filter( 'uninstall_reasons', 'filedeck_uninstall_reason_prompts' );
 }
 
 // Free core — always present.
