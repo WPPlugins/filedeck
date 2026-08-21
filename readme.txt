@@ -2,9 +2,9 @@
 Contributors: josephlines
 Tags: document library, download manager, document management, document search, client portal
 Requires at least: 6.4
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.67.0
+Stable tag: 2.67.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.67.1 =
+* Changed: tested against WordPress 7.1 (added to the automated test matrix alongside 6.4 and 7.0).
 
 = 2.67.0 =
 * Improved (Pro): the Documents menu in wp-admin is grouped by the job you're doing — a new Compliance section for acknowledgments, review cycles, retention, certification, transmittals and accessibility; Insights limited to analytics and the activity log; People renamed Audience; and Collections beside the document categories and tags. A section appears once you have at least two of its screens, so a screen you have on its own simply keeps its own entry.
