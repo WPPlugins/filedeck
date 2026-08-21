@@ -251,6 +251,28 @@
 			return false;
 		}
 
+		// The button itself is created further down (it needs .fdk-controls);
+		// declared here so the helpers below can reach it before then.
+		var copyBtn = null;
+
+		// True when the view differs from the library default — exactly the state
+		// syncUrl() writes. Read off the input rather than state.query because the
+		// input is what the URL is built from.
+		function hasShareState() {
+			var q = searchInput ? searchInput.value.trim() : '';
+			return !! ( q || state.cat || state.tag || anyFacetActive() );
+		}
+
+		// Offering "Copy link" is only worth it once there IS a filtered view to
+		// share: with nothing applied it copies the plain page URL, which the
+		// address bar already holds — chrome on every default library, and one
+		// more thing for a theme to fight over.
+		function syncCopyBtn() {
+			if ( copyBtn ) {
+				copyBtn.hidden = ! hasShareState();
+			}
+		}
+
 		// Shareable views: reflect the current search/filter state into the URL
 		// so it can be copied/bookmarked, and restored on load (above). Keys go
 		// through pkey(), so each instance touches only its own params — other
@@ -278,6 +300,7 @@
 			} );
 			var qs = p.toString();
 			window.history.replaceState( null, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
+			syncCopyBtn();
 		}
 
 		// Pro: search inside document contents via the server. contentIds is
@@ -1634,12 +1657,16 @@
 
 		// ---- Shareable view: "copy link" button ----
 		var controls = root.querySelector( '.fdk-controls' );
-		if ( controls && window.history && window.history.replaceState && typeof URL !== 'undefined' ) {
-			var copyBtn = document.createElement( 'button' );
+		if ( '1' === root.getAttribute( 'data-copy-link' ) && controls && window.history && window.history.replaceState && typeof URL !== 'undefined' ) {
+			copyBtn = document.createElement( 'button' );
 			copyBtn.type = 'button';
 			copyBtn.className = 'fdk-copy-link';
 			copyBtn.textContent = 'Copy link';
 			copyBtn.setAttribute( 'aria-label', 'Copy a link to this filtered view' );
+			// Hidden until something is actually filtered. syncUrl() has not
+			// necessarily run yet — a pristine server-mode library skips the
+			// initial apply() entirely — so set the state here too.
+			copyBtn.hidden = true;
 			copyBtn.addEventListener( 'click', function () {
 				syncUrl();
 				var text = window.location.href;
@@ -1668,6 +1695,7 @@
 				}
 			} );
 			controls.appendChild( copyBtn );
+			syncCopyBtn();
 		}
 
 		// ---- Hover preview cards ----

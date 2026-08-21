@@ -203,6 +203,7 @@ class FileDeck_Settings {
 			'embed_engine'           => 'auto',
 			'enable_preview'         => 0,
 			'enable_hovercard'       => 1,
+			'enable_copy_link'       => 1,
 			'enable_feedback'        => 0,
 			'enable_multi_download'  => 1,
 			'pdf_thumbnails'         => 1,
@@ -605,7 +606,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -1270,6 +1271,7 @@ class FileDeck_Settings {
 							<fieldset>
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[enable_preview]" value="1" <?php checked( $s['enable_preview'], 1 ); ?> /> <?php echo esc_html( apply_filters( 'filedeck_preview_feature_label', __( 'Document preview lightbox (PDF and images)', 'filedeck' ) ) ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[enable_hovercard]" value="1" <?php checked( $s['enable_hovercard'], 1 ); ?> /> <?php esc_html_e( 'Hover preview cards (show a thumbnail + details card when hovering a document)', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[enable_copy_link]" value="1" <?php checked( $s['enable_copy_link'], 1 ); ?> /> <?php esc_html_e( '“Copy link” button (appears above a library once a search or filter is active, and copies a link to that view)', 'filedeck' ); ?></label><br />
 								<?php
 								/** Extra feature checkboxes (premium build) render here. */
 								do_action( 'filedeck_settings_features_checkboxes', $s );

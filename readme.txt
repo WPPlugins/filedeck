@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.65.0
+Stable tag: 2.66.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.66.0 =
+* Improved: the Copy link button above a library now appears once a search, category, tag or custom-field filter is active, instead of on every untouched library where it would copy the address your browser is already showing. The link itself is unchanged.
+* Added: a "Copy link" button checkbox under Settings → Features, for sites that would rather not offer it at all.
 
 = 2.65.0 =
 * Improved: choosing "I couldn't understand how to make it work" when deactivating now offers an optional text box for what was unclear, plus direct links to the quick-start guide and support — get help on the spot instead of giving up.

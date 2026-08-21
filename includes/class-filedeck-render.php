@@ -255,6 +255,7 @@ class FileDeck_Render {
 			data-layout="<?php echo esc_attr( $layout ); ?>"
 			data-fdk-ga="<?php echo esc_attr( ( apply_filters( 'filedeck_supports_ga_events', false ) && ! empty( FileDeck_Settings::get()['ga_events'] ) ) ? '1' : '0' ); ?>"
 			data-hovercard="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_hovercard'] ) ? '1' : '0' ); ?>"
+			data-copy-link="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_copy_link'] ) ? '1' : '0' ); ?>"
 			data-loadmore="<?php echo esc_attr( $features['loadmore'] ? '1' : '0' ); ?>"
 			data-leads="<?php echo esc_attr( $features['leads'] ? '1' : '0' ); ?>"
 			<?php // Only advertise an endpoint the build actually registers — the free edition strips both routes, and data-search-url below is gated the same way. The JS reads these only from handlers that need the Pro UI (the zip button, the lead form), neither of which renders here. ?>

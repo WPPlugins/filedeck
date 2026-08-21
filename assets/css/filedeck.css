@@ -1197,6 +1197,10 @@ body.fdk-modal-open {
 	box-shadow: none;
 }
 .filedeck .fdk-copy-link:hover { border-color: var(--fdk-accent, #1e40af); }
+/* Only shown once a search/filter is active — stated at the same specificity
+   as the block above, because a theme `button { display: inline-block }` rule
+   outranks the UA [hidden] default and would put it back on every library. */
+.filedeck .fdk-copy-link[hidden] { display: none; }
 
 /* Admin-only banner when a library still shows the sample documents; kept
    deliberately conspicuous (same amber in dark scheme — it is a to-do, not
