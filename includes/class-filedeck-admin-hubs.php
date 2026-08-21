@@ -18,6 +18,19 @@
  * links and every wp_safe_redirect() back to `page=filedeck-<x>` keep working
  * untouched, and no module's asset gating (which keys off the page hook) moves.
  *
+ * Why hiding cannot widen access, since it looks like it might: add_submenu_page()
+ * sets $_wp_submenu_nopriv and bails BEFORE it appends to $submenu or sets
+ * $_registered_pages, so $submenu can only ever hold entries the current user
+ * already passed — and collapse() only ever REMOVES from it. Both globals are
+ * untouched here, and user_can_access_admin_page() consults them first.
+ *
+ * One consequence worth knowing before you move a screen in here: once an entry
+ * is out of $submenu, that function's own fallback resolves the page against the
+ * PARENT menu's capability (edit_posts, from the CPT) rather than the screen's
+ * declared one. It is unreachable — the two checks above deny first, in the same
+ * request — but it is why every member's render callback repeats its own
+ * capability check, and why a new member must keep doing so.
+ *
  * @package FileDeck
  */
 
@@ -84,20 +97,38 @@ class FileDeck_Admin_Hubs {
 					'filedeck-migrate' => __( 'Migrate', 'filedeck' ),
 				),
 			),
+			// Obligations you discharge, with queues and evidence. Every one
+			// of these is AI-tier except Review cycles, so on a plain Pro
+			// licence this hub holds one member and stays a flat entry.
+			'compliance'    => array(
+				'title'   => __( 'Compliance', 'filedeck' ),
+				'members' => array(
+					'filedeck-acks'          => __( 'Acknowledgments', 'filedeck' ),
+					'filedeck-reviews'       => __( 'Review cycles', 'filedeck' ),
+					'filedeck-retention'     => __( 'Retention', 'filedeck' ),
+					'filedeck-certify'       => __( 'Certification', 'filedeck' ),
+					'filedeck-transmittals'  => __( 'Transmittals', 'filedeck' ),
+					'filedeck-accessibility' => __( 'Accessibility', 'filedeck' ),
+				),
+			),
+			// Read-only reporting on what already happened. A review-cycle
+			// queue is a to-do list rather than a report, which is why it
+			// moved to Compliance above.
 			'insights'      => array(
 				'title'   => __( 'Insights', 'filedeck' ),
 				'members' => array(
 					'filedeck-analytics' => __( 'Analytics', 'filedeck' ),
 					'filedeck-log'       => __( 'Activity log', 'filedeck' ),
-					'filedeck-reviews'   => __( 'Review cycles', 'filedeck' ),
 				),
 			),
-			'people'        => array(
-				'title'   => __( 'People', 'filedeck' ),
+			// Contacts the library earned: people who traded an address for a
+			// download or asked to hear about changes. Acknowledgments is
+			// about people too, but the job is compliance, so it sits above.
+			'audience'      => array(
+				'title'   => __( 'Audience', 'filedeck' ),
 				'members' => array(
 					'filedeck-leads'       => __( 'Leads', 'filedeck' ),
 					'filedeck-subscribers' => __( 'Subscribers', 'filedeck' ),
-					'filedeck-acks'        => __( 'Acknowledgments', 'filedeck' ),
 				),
 			),
 		);
@@ -109,7 +140,12 @@ class FileDeck_Admin_Hubs {
 	 *
 	 * Anything not listed here (Freemius' Upgrade/Account, a third party's
 	 * addition) keeps its relative order and follows, so this never silently
-	 * drops a menu item it doesn't recognise.
+	 * drops a menu item it doesn't recognise. That tolerance is deliberate for
+	 * OTHER people's menu items and a trap for our own: five AI-tier screens
+	 * shipped unlisted and spent a release sorted below Settings, because
+	 * appending them is silent and nobody testing a Pro licence can see them.
+	 * tests/e2e/specs/admin/ now asserts the rendered order exactly, so a new
+	 * FileDeck screen fails CI until it is given a place here.
 	 *
 	 * @return string[] Menu slugs, in order.
 	 */
@@ -121,18 +157,25 @@ class FileDeck_Admin_Hubs {
 			'post-new.php?post_type=' . $cpt,
 			'edit-tags.php?taxonomy=' . FileDeck_Post_Type::TAX_CAT . '&amp;post_type=' . $cpt,
 			'edit-tags.php?taxonomy=' . FileDeck_Post_Type::TAX_TAG . '&amp;post_type=' . $cpt,
+			// A smart collection is a category that maintains itself, so it
+			// reads as part of the library's structure, not as a tool.
+			'filedeck-collections',
 			// Fields describes what a document IS, so it belongs beside the
 			// taxonomies rather than among the tools.
 			'filedeck-fields',
 			'filedeck-upload',
 			'filedeck-import',
 			'filedeck-migrate',
+			'filedeck-acks',
+			'filedeck-reviews',
+			'filedeck-retention',
+			'filedeck-certify',
+			'filedeck-transmittals',
+			'filedeck-accessibility',
 			'filedeck-analytics',
 			'filedeck-log',
-			'filedeck-reviews',
 			'filedeck-leads',
 			'filedeck-subscribers',
-			'filedeck-acks',
 			'filedeck-cloud',
 			'filedeck-settings',
 		);

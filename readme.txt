@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.66.0
+Stable tag: 2.67.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.67.0 =
+* Improved (Pro): the Documents menu in wp-admin is grouped by the job you're doing — a new Compliance section for acknowledgments, review cycles, retention, certification, transmittals and accessibility; Insights limited to analytics and the activity log; People renamed Audience; and Collections beside the document categories and tags. A section appears once you have at least two of its screens, so a screen you have on its own simply keeps its own entry.
+* Fixed (Pro): several FileDeck screens were listed after Settings in the Documents menu rather than before it. Every screen keeps its existing address, so bookmarks and saved links are unaffected.
 
 = 2.66.0 =
 * Improved: the Copy link button above a library now appears once a search, category, tag or custom-field filter is active, instead of on every untouched library where it would copy the address your browser is already showing. The link itself is unchanged.
