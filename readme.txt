@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.70.1
+Stable tag: 2.71.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -170,6 +170,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.71.0 =
+* Added: the free version now says what the paid tiers add, at the point it is relevant — a preview of the Visibility control on the document screen, the Settings sections Pro adds, a note when another document plugin on the same site has documents FileDeck could import, and a note about searching inside files once a library grows past a few hundred documents. Each one is dismissible for good, none of them block anything, and nothing that worked before has been locked or removed.
 
 = 2.70.1 =
 * Fixed (Pro): the new bulk access actions changed a document's visibility without moving its file into the protected vault, so documents bulk-restricted in 2.70.0 were hidden from libraries while their files stayed publicly reachable. Re-apply the access change on any documents you bulk-restricted, or re-save them, and the files will be protected correctly.

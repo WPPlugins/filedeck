@@ -1093,6 +1093,14 @@ class FileDeck_Settings {
 					<?php endforeach; ?>
 				</nav>
 
+				<?php
+				/**
+				 * After the settings tab nav. The free build lists the sections
+				 * the paid tiers add here; premium modules may use it too.
+				 */
+				do_action( 'filedeck_settings_nav_after' );
+				?>
+
 				<div class="fdk-settings-body">
 
 				<form method="post" action="options.php">
