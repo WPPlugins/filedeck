@@ -104,6 +104,24 @@ class FileDeck_Render {
 	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'type' );
 
 	/**
+	 * Values one filter may carry in a single request (see slug_list()).
+	 */
+	const MAX_FILTER_VALUES = 50;
+
+	/**
+	 * Columns that may take part in one sort (see sort_stack()).
+	 */
+	const MAX_SORTS = 3;
+
+	/**
+	 * Documents above which server-mode term counts are not computed. The
+	 * count query materialises the scoped ID set, so it has to have a ceiling;
+	 * past it the controls simply show no numbers. Filterable via
+	 * `filedeck_term_count_limit`.
+	 */
+	const TERM_COUNT_LIMIT = 3000;
+
+	/**
 	 * Whether frontend assets are needed on this page.
 	 *
 	 * @var bool
@@ -154,6 +172,7 @@ class FileDeck_Render {
 		}
 
 		$server_facets = array();
+		$server_terms  = null;
 		if ( $server ) {
 			FileDeck_Post_Type::ensure_search_blobs();
 			$fragment = self::fragment_query(
@@ -167,6 +186,11 @@ class FileDeck_Render {
 			$docs          = $fragment['docs'];
 			$total         = $fragment['total'];
 			$server_facets = isset( $fragment['facets'] ) ? $fragment['facets'] : array();
+			// USED, not discarded. Server mode does not fetch a fragment until
+			// the visitor touches something, so without this the counts would
+			// never appear at all on an untouched large library — and the work
+			// to compute them would have been thrown away on every page view.
+			$server_terms  = isset( $fragment['terms'] ) ? $fragment['terms'] : null;
 		} else {
 			$docs = self::query_docs( $args, $columns );
 		}
@@ -177,11 +201,28 @@ class FileDeck_Render {
 			'preview'  => ! empty( $args['enable_preview'] ),
 			'zip'      => apply_filters( 'filedeck_supports_zip', false ) && ! empty( $args['enable_multi_download'] ) && class_exists( 'ZipArchive' ),
 			'leads'    => apply_filters( 'filedeck_supports_leads', false ) && ! empty( $args['lead_capture'] ),
-			'loadmore' => ( 'loadmore' === $args['pagination_mode'] ),
+			// Infinite scroll KEEPS the button: it is the keyboard/AT affordance
+			// and the fallback wherever IntersectionObserver is unavailable, so
+			// the two modes share one code path and differ only in what clicks it.
+			'loadmore' => in_array( $args['pagination_mode'], array( 'loadmore', 'infinite' ), true ),
+			'infinite' => ( 'infinite' === $args['pagination_mode'] ),
 			'clickcat' => ! empty( $args['search_on_click'] ),
 			'server'   => $server,
 			'lightbox' => ! empty( $args['image_lightbox'] ) && in_array( 'image', $columns, true ),
 		);
+
+		// Where the filter controls go. TABLE ONLY: the folders layout renders
+		// one table per folder, so a heading row there would print a full set
+		// of filters inside every folder — several DOM copies of one control,
+		// which is exactly the desync this mount point is supposed to avoid
+		// (only the first copy is ever bound). Every other layout has no
+		// headings at all. Both fall back to the bar rather than rendering no
+		// filters.
+		$filter_pos = isset( $args['filter_position'] ) ? (string) $args['filter_position'] : 'above';
+		if ( 'headings' === $filter_pos && 'table' !== $layout ) {
+			$filter_pos = 'above';
+		}
+		$features['filter_row'] = array();
 
 		ob_start();
 
@@ -239,6 +280,18 @@ class FileDeck_Render {
 			$styles[] = 'scroll-margin-top: ' . $scroll_offset . 'px;';
 		}
 
+		// Fixed-height library: the results scroll, the controls stay put. The
+		// value is whitelisted to <number><unit> on the way in (see
+		// FileDeck_Settings::sanitize_css_length) because it lands in a style
+		// attribute; an unrecognised one arrives here as ''.
+		$height = isset( $args['library_height'] ) ? trim( (string) $args['library_height'] ) : '';
+		if ( '' !== $height && ! preg_match( '/^\d+(\.\d+)?(px|rem|em|vh|%)$/', $height ) ) {
+			$height = '';
+		}
+		if ( '' !== $height ) {
+			$styles[] = '--fdk-library-height: ' . $height . ';';
+		}
+
 		$classes = 'filedeck';
 		if ( isset( $args['wrap'] ) && ! wp_validate_boolean( $args['wrap'] ) ) {
 			$classes .= ' fdk-nowrap';
@@ -257,6 +310,7 @@ class FileDeck_Render {
 			data-hovercard="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_hovercard'] ) ? '1' : '0' ); ?>"
 			data-copy-link="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_copy_link'] ) ? '1' : '0' ); ?>"
 			data-loadmore="<?php echo esc_attr( $features['loadmore'] ? '1' : '0' ); ?>"
+			data-infinite="<?php echo esc_attr( $features['infinite'] ? '1' : '0' ); ?>"
 			data-leads="<?php echo esc_attr( $features['leads'] ? '1' : '0' ); ?>"
 			<?php // Only advertise an endpoint the build actually registers — the free edition strips both routes, and data-search-url below is gated the same way. The JS reads these only from handlers that need the Pro UI (the zip button, the lead form), neither of which renders here. ?>
 			<?php if ( class_exists( 'FileDeck_Zip' ) ) : ?>
@@ -319,47 +373,31 @@ class FileDeck_Render {
 						aria-label="<?php esc_attr_e( 'Search documents', 'filedeck' ); ?>" />
 					<span class="fdk-search-spin" aria-hidden="true"></span>
 				</span>
-				<?php if ( $server ) : ?>
-					<?php // Page 1 doesn't contain every term, so server mode builds the dropdowns from the taxonomy itself. ?>
-					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ), ! empty( $args['embed'] ) ); ?>
-					<?php self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ), ! empty( $args['embed'] ) ); ?>
-					<?php
-					// Custom-field facets in server mode: descriptors + counts come from
-					// fragment_query (a scoped GROUP BY over the viewable set), and the
-					// client refreshes counts from each filedeck/v1/library response.
-					foreach ( $server_facets as $facet ) {
-						self::render_facet( $facet );
-					}
-					?>
-				<?php else : ?>
-					<?php self::render_term_filter( $docs, 'cat_slugs', 'cats', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) ); ?>
-					<?php self::render_term_filter( $docs, 'tag_slugs', 'tags', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) ); ?>
-					<?php
-					// Custom-field facets (Pro). Inline mode only for now: options and
-					// counts are computed from the viewable rows on this page, and the
-					// client re-counts on filter change from the inline index. Server
-					// mode (past the threshold) keeps search + category/tag filters.
-					$facet_ids = array();
-					foreach ( $docs as $facet_doc ) {
-						if ( ! empty( $facet_doc['can_view'] ) ) {
-							$facet_ids[] = (int) $facet_doc['id'];
+				<?php
+				// Filter controls are BUILT here and PLACED by filter_position:
+				// either in this bar or in a row under the table headings. Never
+				// both — two copies of one control means two DOM nodes the
+				// client would have to keep in sync, and a desynced filter is a
+				// library that lies about what it is showing.
+				$filter_html = self::build_filters( $docs, $args, $server, $server_facets, $server_terms );
+				if ( 'headings' === $filter_pos ) {
+					// A filter can only sit under a column that is actually
+					// displayed. Any whose column is not shown STAYS IN THIS BAR
+					// rather than vanishing — turning on heading filters must
+					// never silently remove a filter the library had.
+					foreach ( $filter_html as $fdk_col => $fdk_filter ) {
+						if ( in_array( $fdk_col, $columns, true ) ) {
+							$features['filter_row'][ $fdk_col ] = $fdk_filter;
+						} else {
+							echo $fdk_filter; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in render_multi().
 						}
 					}
-					/**
-					 * Custom-field facet descriptors for the controls bar. The Pro
-					 * fields builder returns one per filterable choice field, with
-					 * options + counts computed over $doc_ids (viewable docs only, so
-					 * a restricted document's value never appears as a facet option).
-					 *
-					 * @param array $facets   Descriptors: [ key,label,type,options[] ].
-					 * @param array $args     Display args.
-					 * @param int[] $doc_ids  Viewable document IDs on this page.
-					 */
-					foreach ( apply_filters( 'filedeck_facets', array(), $args, $facet_ids ) as $facet ) {
-						self::render_facet( $facet );
+				} else {
+					foreach ( $filter_html as $fdk_filter ) {
+						echo $fdk_filter; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in render_multi().
 					}
-					?>
-				<?php endif; ?>
+				}
+				?>
 				<?php if ( ! empty( $args['show_page_length'] ) && 'folders' !== $layout ) : ?>
 					<select class="fdk-page-length" aria-label="<?php esc_attr_e( 'Documents per page', 'filedeck' ); ?>">
 						<?php foreach ( array( 10, 25, 50, 100 ) as $len ) : ?>
@@ -375,6 +413,20 @@ class FileDeck_Render {
 				<span class="fdk-count" aria-live="polite"></span>
 			</div>
 
+			<?php
+			// Active filters. Client-rendered, like the filters themselves: the
+			// controls carry no form and never have, so a server-rendered chip
+			// would describe a state the no-JS page cannot actually be in.
+			// aria-live is OFF here on purpose — .fdk-count below is already
+			// polite, and announcing both double-speaks every single change.
+			?>
+			<div class="fdk-active" hidden aria-live="off">
+				<span class="fdk-active-label"><?php esc_html_e( 'Filtered by', 'filedeck' ); ?></span>
+				<span class="fdk-active-chips"
+					data-remove="<?php echo esc_attr( /* translators: %s: filter value */ __( 'Remove filter: %s', 'filedeck' ) ); ?>"></span>
+				<button type="button" class="fdk-active-clear"><?php esc_html_e( 'Clear all', 'filedeck' ); ?></button>
+			</div>
+
 			<?php if ( $features['zip'] ) : ?>
 				<div class="fdk-bulkbar" hidden>
 					<span class="fdk-bulk-count"></span>
@@ -382,15 +434,19 @@ class FileDeck_Render {
 				</div>
 			<?php endif; ?>
 
-			<?php
-			if ( self::is_cards( $layout ) ) {
-				self::render_grid( $docs, $columns, $args, $features );
-			} elseif ( 'folders' === $layout ) {
-				self::render_folders( $docs, $columns, $args, $features );
-			} else {
-				self::render_table( $docs, $columns, $args, $features );
-			}
-			?>
+			<div class="fdk-scroll<?php echo esc_attr( '' !== $height ? ' fdk-scroll-fixed' : '' ); ?>">
+				<?php
+				if ( self::is_cards( $layout ) ) {
+					self::render_grid( $docs, $columns, $args, $features );
+				} elseif ( 'folders' === $layout ) {
+					self::render_folders( $docs, $columns, $args, $features );
+				} else {
+					self::render_table( $docs, $columns, $args, $features );
+				}
+				?>
+				<?php // Infinite scroll watches THIS, not the button, and roots the observer on .fdk-scroll — inside a fixed-height library the viewport never intersects anything, so a viewport-rooted observer would simply never fire while every isolated test still passed. ?>
+				<div class="fdk-scroll-end" aria-hidden="true"></div>
+			</div>
 
 			<nav class="fdk-pagination" aria-label="<?php esc_attr_e( 'Document library pagination', 'filedeck' ); ?>"></nav>
 
@@ -739,21 +795,37 @@ class FileDeck_Render {
 
 		// Visitor filter dropdowns, AND'd with any category/tag baked into the
 		// shortcode/block (already in the tax_query from build_query_args).
-		$cat = isset( $params['cat'] ) ? sanitize_title( (string) $params['cat'] ) : '';
-		$tag = isset( $params['tag'] ) ? sanitize_title( (string) $params['tag'] ) : '';
+		//
+		// Multi-select semantics, and the one thing to get right here: values
+		// within ONE filter are OR'd ('IN'), while the two filters are separate
+		// tax_query clauses and so AND together. Two categories means either;
+		// a category and a tag means both.
+		$cat = self::slug_list( isset( $params['cat'] ) ? $params['cat'] : '' );
+		$tag = self::slug_list( isset( $params['tag'] ) ? $params['tag'] : '' );
+		// Snapshot the query BEFORE the visitor's own term selections. The
+		// counts beside each category have to be computed without that
+		// category filter applied, or picking one collapses the list to a
+		// single non-zero row and there is no way back.
+		$term_base  = $query_args;
+		$cat_clause = null;
+		$tag_clause = null;
 		if ( $cat ) {
-			$query_args['tax_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			$cat_clause = array(
 				'taxonomy' => FileDeck_Post_Type::TAX_CAT,
 				'field'    => 'slug',
-				'terms'    => array( $cat ),
+				'terms'    => $cat,
+				'operator' => 'IN',
 			);
+			$query_args['tax_query'][] = $cat_clause; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 		}
 		if ( $tag ) {
-			$query_args['tax_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+			$tag_clause = array(
 				'taxonomy' => FileDeck_Post_Type::TAX_TAG,
 				'field'    => 'slug',
-				'terms'    => array( $tag ),
+				'terms'    => $tag,
+				'operator' => 'IN',
 			);
+			$query_args['tax_query'][] = $tag_clause; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 		}
 
 		// Search matches the same fields the inline index matches (title,
@@ -773,6 +845,7 @@ class FileDeck_Render {
 				}
 			}
 			$query_args['post__in'] = $ids;
+			$term_base['post__in']  = $ids;
 		}
 
 		// Facet counting scope: the visitor-scoped query BEFORE this run's facet
@@ -787,12 +860,13 @@ class FileDeck_Render {
 		$query_args = apply_filters( 'filedeck_facet_query', $query_args, $facets, $ranges );
 
 		// Sort: whitelisted built-in columns plus any defined cf:<key> (Pro).
-		$orderby_raw = isset( $params['orderby'] ) ? (string) $params['orderby'] : '';
-		$orderby     = ( 0 === strpos( $orderby_raw, 'cf:' ) ) ? 'cf:' . sanitize_key( substr( $orderby_raw, 3 ) ) : sanitize_key( $orderby_raw );
-		$sortable    = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
-		if ( in_array( $orderby, $sortable, true ) ) {
-			$order      = ( isset( $params['order'] ) && 'desc' === strtolower( (string) $params['order'] ) ) ? 'DESC' : 'ASC';
-			$query_args = self::apply_server_order( $query_args, $orderby, $order );
+		// Multi-column since 2.68.0 — `sort` carries the whole stack, with
+		// orderby/order still honoured as the single-key form a page cached
+		// before the upgrade will send.
+		$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
+		$stack    = self::sort_stack( $params, $sortable );
+		if ( $stack ) {
+			$query_args = self::apply_server_order( $query_args, $stack );
 		}
 
 		$query_args['posts_per_page'] = $per_page;
@@ -821,7 +895,165 @@ class FileDeck_Render {
 			'per_page'  => $per_page,
 			'truncated' => $truncated,
 			'facets'    => $facet_data,
+			// Category/tag counts (free). Null when the scoped set is too large
+			// to count — see term_counts().
+			'terms'     => self::term_counts( $term_base, $cat_clause, $tag_clause, $facets, $ranges ),
 		);
+	}
+
+	/**
+	 * A comma-joined (or already-array) filter value as a list of clean slugs.
+	 * Capped: the visitor's UI cannot offer more boxes than a taxonomy has
+	 * terms, but the URL is hand-editable and feeds an IN clause.
+	 *
+	 * @param mixed $value Raw param.
+	 * @return string[]
+	 */
+	protected static function slug_list( $value ) {
+		$parts = is_array( $value ) ? $value : explode( ',', (string) $value );
+		$out   = array();
+		foreach ( $parts as $part ) {
+			$slug = sanitize_title( (string) $part );
+			if ( '' !== $slug && ! in_array( $slug, $out, true ) ) {
+				$out[] = $slug;
+			}
+		}
+		return array_slice( $out, 0, self::MAX_FILTER_VALUES );
+	}
+
+	/**
+	 * Document counts per category and tag slug, for the server-mode filter
+	 * controls.
+	 *
+	 * Two scopes, not one. A filter's own counts must ignore its own selection
+	 * but honour every other active filter — so the category counts are taken
+	 * with the tag filter and any facets applied but the category filter
+	 * removed, and vice versa. Sharing one scope would either collapse a list
+	 * the moment it was used, or stop it narrowing when a sibling filter moved.
+	 *
+	 * What is counted is what will be LISTED: $base carries hide_protected if
+	 * the library sets it, and does not otherwise exclude restricted documents,
+	 * because those still render as padlock rows and are still in the total. A
+	 * count that disagreed with the rows beneath it would be the more confusing
+	 * failure, and it would disclose nothing either way — the row is on screen.
+	 *
+	 * Returns null past the ceiling rather than running an unbounded query.
+	 * Null means "not counted" all the way to the client, which leaves the
+	 * existing numbers alone; a zero would say "this category is empty".
+	 *
+	 * @param array      $base       Scoped WP_Query args, before term selections.
+	 * @param array|null $cat_clause The visitor's category tax_query clause, if any.
+	 * @param array|null $tag_clause The visitor's tag tax_query clause, if any.
+	 * @param array      $facets     Active choice facets (Pro).
+	 * @param array      $ranges     Active range facets (Pro).
+	 * @return array|null { cat: {slug:count}, tag: {slug:count} } or null.
+	 */
+	protected static function term_counts( $base, $cat_clause, $tag_clause, $facets, $ranges ) {
+		/**
+		 * Documents above which server-mode term counts are skipped.
+		 *
+		 * @param int $limit Document ceiling.
+		 */
+		$limit = (int) apply_filters( 'filedeck_term_count_limit', self::TERM_COUNT_LIMIT );
+		if ( $limit < 1 ) {
+			return null;
+		}
+
+		$buckets = array(
+			// bucket => [ taxonomy, the OTHER filter's clause ].
+			'cat' => array( FileDeck_Post_Type::TAX_CAT, $tag_clause ),
+			'tag' => array( FileDeck_Post_Type::TAX_TAG, $cat_clause ),
+		);
+
+		// With neither term filter applied the two scopes ARE the same query,
+		// which is the common case and the only case the server-rendered first
+		// page ever hits. Materialising the id set once instead of twice halves
+		// the cost of the whole feature on exactly the page every visitor
+		// loads.
+		$shared = ( ! $cat_clause && ! $tag_clause );
+		$shared_ids = null;
+
+		$out = array();
+		foreach ( $buckets as $bucket => $spec ) {
+			list( $taxonomy, $other ) = $spec;
+
+			if ( $shared && null !== $shared_ids ) {
+				$ids = $shared_ids;
+			} else {
+				$scope = $base;
+				if ( $other ) {
+					$scope['tax_query'][] = $other; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				}
+				$scope = apply_filters( 'filedeck_facet_query', $scope, $facets, $ranges );
+
+				$ids = self::scoped_ids( $scope, $limit );
+				if ( null === $ids ) {
+					return null; // Over the ceiling: report nothing rather than half of it.
+				}
+				if ( $shared ) {
+					$shared_ids = $ids;
+				}
+			}
+			$out[ $bucket ] = $ids ? self::count_by_term( $taxonomy, $ids ) : array();
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Materialise a scoped query's IDs, or null if there are more than $limit.
+	 *
+	 * @param array $query_args Scoped args.
+	 * @param int   $limit      Ceiling.
+	 * @return int[]|null
+	 */
+	protected static function scoped_ids( $query_args, $limit ) {
+		$query_args['fields']                 = 'ids';
+		$query_args['posts_per_page']         = $limit + 1;
+		$query_args['paged']                  = 1;
+		$query_args['no_found_rows']          = true;
+		$query_args['update_post_meta_cache'] = false;
+		$query_args['update_post_term_cache'] = false;
+
+		$ids = ( new WP_Query( $query_args ) )->posts;
+		if ( count( $ids ) > $limit ) {
+			return null;
+		}
+		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Count how many of the given documents carry each term of a taxonomy.
+	 *
+	 * @param string $taxonomy Taxonomy name.
+	 * @param int[]  $ids      Document IDs (already scoped and bounded).
+	 * @return array<string,int> slug => count.
+	 */
+	protected static function count_by_term( $taxonomy, $ids ) {
+		global $wpdb;
+
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// $placeholders is a generated list of %d, one per id; every value goes
+		// through prepare().
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT t.slug AS slug, COUNT(*) AS n
+				 FROM {$wpdb->term_relationships} tr
+				 INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id AND tt.taxonomy = %s
+				 INNER JOIN {$wpdb->terms} t ON t.term_id = tt.term_id
+				 WHERE tr.object_id IN ($placeholders)
+				 GROUP BY t.slug",
+				array_merge( array( $taxonomy ), $ids )
+			)
+		);
+		// phpcs:enable
+
+		$counts = array();
+		foreach ( (array) $rows as $row ) {
+			$counts[ (string) $row->slug ] = (int) $row->n;
+		}
+		return $counts;
 	}
 
 	/**
@@ -889,63 +1121,125 @@ class FileDeck_Render {
 	}
 
 	/**
-	 * Apply a visitor-chosen sort to the query. Meta-backed columns order via
-	 * a named clause OR'd with NOT EXISTS so docs without the meta (external
-	 * links without size, say) stay in the result set.
+	 * Parse a visitor's sort request into a validated stack.
 	 *
-	 * @param array  $query_args WP_Query args.
-	 * @param string $orderby    Whitelisted column (see SERVER_SORTABLE).
-	 * @param string $order      ASC|DESC.
-	 * @return array
+	 * Reads `sort` ("title:asc,date:desc"); falls back to the pre-2.68.0
+	 * orderby/order pair, which is what a page cached before the upgrade sends.
+	 * Unknown keys are dropped rather than erroring — a hand-edited URL should
+	 * degrade to a plainer sort, not a broken library.
+	 *
+	 * @param array $params   Fragment params.
+	 * @param array $sortable Whitelisted columns (see SERVER_SORTABLE).
+	 * @return array [ { key, order } ], primary first; empty for no sort.
 	 */
-	protected static function apply_server_order( $query_args, $orderby, $order ) {
-		// Custom-field (cf:<key>) sort — Pro. The cast (NUMERIC/DATE/CHAR) comes
-		// from the field's type so numbers and dates order by value, not as text.
-		if ( 0 === strpos( $orderby, 'cf:' ) ) {
-			$key  = substr( $orderby, 3 );
-			$type = (string) apply_filters( 'filedeck_cf_meta_type', 'CHAR', $key );
-			$query_args['meta_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-				'relation'         => 'OR',
-				'filedeck_orderby' => array(
-					'key'     => $key,
-					'compare' => 'EXISTS',
-					'type'    => $type,
-				),
-				array(
-					'key'     => $key,
-					'compare' => 'NOT EXISTS',
-				),
-			);
-			$query_args['orderby'] = array( 'filedeck_orderby' => $order );
-			return $query_args;
+	public static function sort_stack( $params, $sortable ) {
+		$raw = isset( $params['sort'] ) ? (string) $params['sort'] : '';
+		if ( '' === $raw && isset( $params['orderby'] ) && '' !== (string) $params['orderby'] ) {
+			$raw = (string) $params['orderby'] . ':' . ( ( isset( $params['order'] ) && 'desc' === strtolower( (string) $params['order'] ) ) ? 'desc' : 'asc' );
 		}
 
+		$stack    = array();
+		$meta_used = false;
+		foreach ( array_slice( explode( ',', $raw ), 0, self::MAX_SORTS ) as $part ) {
+			$bits = explode( ':', trim( $part ) );
+			$key  = (string) $bits[0];
+			$key  = ( 0 === strpos( $key, 'cf:' ) ) ? 'cf:' . sanitize_key( substr( $key, 3 ) ) : sanitize_key( $key );
+			if ( ! in_array( $key, $sortable, true ) ) {
+				continue;
+			}
+			// AT MOST ONE meta-backed key per stack — that means size, downloads
+			// and type as well as any cf:<key>, since all four order by post
+			// meta. A second named meta clause in WP_Query's order map produces
+			// a join whose ordering is not well-defined, so the honest move is
+			// to drop the extra key rather than emit SQL that sorts by something
+			// nobody asked for. Post-table keys (title/date/modified/id) are
+			// unrestricted and can follow it freely.
+			if ( self::is_meta_sort( $key ) ) {
+				if ( $meta_used ) {
+					continue;
+				}
+				$meta_used = true;
+			}
+			foreach ( $stack as $existing ) {
+				if ( $existing['key'] === $key ) {
+					continue 2; // Already in the stack; a repeat is a no-op.
+				}
+			}
+			$stack[] = array(
+				'key'   => $key,
+				'order' => ( isset( $bits[1] ) && 'desc' === strtolower( $bits[1] ) ) ? 'DESC' : 'ASC',
+			);
+		}
+		return $stack;
+	}
+
+	/**
+	 * Meta-backed sort keys order by post meta and so need a named meta clause.
+	 *
+	 * @param string $key Sort key.
+	 * @return bool
+	 */
+	protected static function is_meta_sort( $key ) {
+		return 0 === strpos( $key, 'cf:' ) || in_array( $key, array( 'size', 'downloads', 'type' ), true );
+	}
+
+	/**
+	 * Apply a sort stack to the query.
+	 *
+	 * WP_Query takes an ordered map for orderby ('title' => 'ASC', …), which is
+	 * what makes several columns work at once. sort_stack() has already
+	 * guaranteed at most one meta-backed key, so only one named meta clause is
+	 * ever added here.
+	 *
+	 * @param array $query_args Query args.
+	 * @param array $stack      [ { key, order } ], primary first.
+	 * @return array
+	 */
+	protected static function apply_server_order( $query_args, $stack ) {
+		// The cast (NUMERIC/DATE/CHAR) comes from the field's type so numbers
+		// and dates order by value, not as text.
 		$meta_keys = array(
 			'size'      => array( '_filedeck_file_size', 'NUMERIC' ),
 			'downloads' => array( '_filedeck_downloads', 'NUMERIC' ),
 			'type'      => array( '_filedeck_file_type', 'CHAR' ),
 		);
 
-		if ( isset( $meta_keys[ $orderby ] ) ) {
-			list( $key, $type )         = $meta_keys[ $orderby ];
+		$orderby = array();
+		foreach ( $stack as $sort ) {
+			$key   = $sort['key'];
+			$order = $sort['order'];
+
+			if ( 0 === strpos( $key, 'cf:' ) ) {
+				$meta = substr( $key, 3 );
+				$type = (string) apply_filters( 'filedeck_cf_meta_type', 'CHAR', $meta );
+			} elseif ( isset( $meta_keys[ $key ] ) ) {
+				list( $meta, $type ) = $meta_keys[ $key ];
+			} else {
+				$orderby[ ( 'id' === $key ) ? 'ID' : $key ] = $order;
+				continue;
+			}
+
+			// The OR with NOT EXISTS keeps documents that have no value at all:
+			// an EXISTS-only clause would silently drop them from the library
+			// the moment a visitor sorted by that column.
 			$query_args['meta_query'][] = array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-				'relation'    => 'OR',
+				'relation'         => 'OR',
 				'filedeck_orderby' => array(
-					'key'     => $key,
+					'key'     => $meta,
 					'compare' => 'EXISTS',
 					'type'    => $type,
 				),
 				array(
-					'key'     => $key,
+					'key'     => $meta,
 					'compare' => 'NOT EXISTS',
 				),
 			);
-			$query_args['orderby'] = array( 'filedeck_orderby' => $order );
-			return $query_args;
+			$orderby['filedeck_orderby'] = $order;
 		}
 
-		$query_args['orderby'] = ( 'id' === $orderby ) ? 'ID' : $orderby;
-		$query_args['order']   = $order;
+		if ( $orderby ) {
+			$query_args['orderby'] = $orderby;
+		}
 		return $query_args;
 	}
 
@@ -1032,6 +1326,7 @@ class FileDeck_Render {
 						'per_page' => max( 1, (int) $args['per_page'] ),
 						'index'    => array(),
 						'facets'   => array(),
+						'terms'    => null,
 					);
 				}
 			}
@@ -1063,6 +1358,9 @@ class FileDeck_Render {
 			'truncated' => ! empty( $result['truncated'] ),
 			'index'     => self::index_data( $result['docs'] ),
 			'facets'    => isset( $result['facets'] ) ? $result['facets'] : array(),
+			// null, NOT array(): the client must be able to tell "we did not
+			// count" (leave the numbers alone) from "counted, and it is zero".
+			'terms'     => isset( $result['terms'] ) ? $result['terms'] : null,
 			'hits'      => self::fragment_hits( $params, $result['docs'] ),
 		);
 	}
@@ -1355,40 +1653,215 @@ class FileDeck_Render {
 	}
 
 	/**
-	 * Term filter dropdown (categories and tags share the same markup).
+	 * Build every filter control for a library, keyed by the table column it
+	 * belongs under ('categories', 'tags', 'cf:<key>').
+	 *
+	 * Returned as HTML rather than echoed because the same controls are placed
+	 * in two different structures — the bar above, or a row inside <thead> —
+	 * and building them twice is how the two drift apart.
+	 *
+	 * @param array $docs          Doc rows (inline mode).
+	 * @param array $args          Display args.
+	 * @param bool  $server        Whether the library is in server mode.
+	 * @param array $server_facets Facet descriptors from the fragment (server mode).
+	 * @param array $server_terms   { cat: {slug:count}, tag: {slug:count} } or null.
+	 * @return array<string,string> column token => control HTML.
+	 */
+	protected static function build_filters( $docs, $args, $server, $server_facets, $server_terms = null ) {
+		$out = array();
+
+		ob_start();
+		if ( $server ) {
+			// Page 1 doesn't contain every term, so server mode builds the
+			// options from the taxonomy itself.
+			self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['cat'] ) ? $server_terms['cat'] : null );
+		} else {
+			self::render_term_filter( $docs, 'cat_slugs', 'cats', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) );
+		}
+		$out['categories'] = (string) ob_get_clean();
+
+		ob_start();
+		if ( $server ) {
+			self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['tag'] ) ? $server_terms['tag'] : null );
+		} else {
+			self::render_term_filter( $docs, 'tag_slugs', 'tags', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) );
+		}
+		$out['tags'] = (string) ob_get_clean();
+
+		// Custom-field facets (Pro). Server mode gets descriptors + counts from
+		// fragment_query (a scoped GROUP BY over the viewable set); inline mode
+		// computes them from the viewable rows on this page, and the client
+		// re-counts from the inline index on every change.
+		if ( $server ) {
+			$facets = $server_facets;
+		} else {
+			$facet_ids = array();
+			foreach ( $docs as $facet_doc ) {
+				if ( ! empty( $facet_doc['can_view'] ) ) {
+					$facet_ids[] = (int) $facet_doc['id'];
+				}
+			}
+			/**
+			 * Custom-field facet descriptors for the controls bar. The Pro
+			 * fields builder returns one per filterable choice field, with
+			 * options + counts computed over $doc_ids (viewable docs only, so
+			 * a restricted document's value never appears as a facet option).
+			 *
+			 * @param array $facets   Descriptors: [ key,label,type,options[] ].
+			 * @param array $args     Display args.
+			 * @param int[] $doc_ids  Viewable document IDs on this page.
+			 */
+			$facets = apply_filters( 'filedeck_facets', array(), $args, $facet_ids );
+		}
+		foreach ( (array) $facets as $facet ) {
+			ob_start();
+			self::render_facet( $facet );
+			$out[ 'cf:' . $facet['key'] ] = (string) ob_get_clean();
+		}
+
+		return array_filter( $out, 'strlen' );
+	}
+
+	/**
+	 * One multi-select filter control.
+	 *
+	 * A <details> disclosure wrapping real checkboxes, not <select multiple>:
+	 * the native multi-select is unstyleable, hostile on touch, and gives no
+	 * indication that more than one value is even possible. <details> also
+	 * degrades honestly — the panel opens and the boxes tick without JS, which
+	 * is more than the single <select> this replaced managed (it carried no
+	 * name and no form, so it was already inert without scripting).
+	 *
+	 * Counts are optional. A null count renders no number at all, which is the
+	 * correct display for "we could not afford to compute this" — a zero would
+	 * be a lie and an empty string reads as a rendering bug.
+	 *
+	 * @param array $c {
+	 *     @type string $key       Filter key: 'cat', 'tag', or a custom-field key.
+	 *     @type string $kind      'term' or 'facet' — which state bucket it feeds.
+	 *     @type string $class     Root class (fdk-filter-cat / fdk-filter-tag / fdk-facet).
+	 *     @type string $label     Accessible label ("Filter by category").
+	 *     @type string $all_label Summary text when nothing is selected.
+	 *     @type array  $options   [ { value, label, count|null } ].
+	 *     @type array  $selected  Selected values.
+	 * }
+	 */
+	protected static function render_multi( $c ) {
+		if ( empty( $c['options'] ) ) {
+			return;
+		}
+		$selected = isset( $c['selected'] ) ? array_map( 'strval', (array) $c['selected'] ) : array();
+		?>
+		<details class="fdk-multi <?php echo esc_attr( $c['class'] ); ?>"
+			data-filter-kind="<?php echo esc_attr( $c['kind'] ); ?>"
+			data-facet-key="<?php echo esc_attr( $c['key'] ); ?>"
+			<?php if ( ! empty( $c['type'] ) ) : ?>data-facet-type="<?php echo esc_attr( $c['type'] ); ?>"<?php endif; ?>>
+			<summary class="fdk-multi-toggle" aria-label="<?php echo esc_attr( $c['label'] ); ?>">
+				<span class="fdk-multi-summary"
+					data-all="<?php echo esc_attr( $c['all_label'] ); ?>"
+					<?php /* translators: %d: number of selected filter values */ ?>
+					data-many="<?php echo esc_attr( __( '%d selected', 'filedeck' ) ); ?>"><?php
+					echo esc_html( self::multi_summary( $c['all_label'], $c['options'], $selected ) );
+				?></span>
+			</summary>
+			<div class="fdk-multi-panel" role="group" aria-label="<?php echo esc_attr( $c['label'] ); ?>">
+				<?php foreach ( $c['options'] as $opt ) : ?>
+					<label class="fdk-multi-opt">
+						<input type="checkbox" value="<?php echo esc_attr( (string) $opt['value'] ); ?>"
+							data-label="<?php echo esc_attr( (string) $opt['label'] ); ?>"
+							<?php checked( in_array( (string) $opt['value'], $selected, true ) ); ?> />
+						<span class="fdk-multi-name"><?php echo esc_html( $opt['label'] ); ?></span>
+						<span class="fdk-multi-count"><?php echo esc_html( isset( $opt['count'] ) && null !== $opt['count'] ? (string) (int) $opt['count'] : '' ); ?></span>
+					</label>
+				<?php endforeach; ?>
+			</div>
+		</details>
+		<?php
+	}
+
+	/**
+	 * Summary text for a multi-select control: the "All …" label when nothing
+	 * is picked, the value's own label when exactly one is, and a count beyond
+	 * that. Naming two of five categories in a control an inch wide truncates
+	 * to noise, so past one selection the number is the more useful thing.
+	 *
+	 * @param string $all_label Label when nothing is selected.
+	 * @param array  $options   Option descriptors.
+	 * @param array  $selected  Selected values.
+	 * @return string
+	 */
+	protected static function multi_summary( $all_label, $options, $selected ) {
+		if ( ! $selected ) {
+			return $all_label;
+		}
+		if ( 1 === count( $selected ) ) {
+			foreach ( $options as $opt ) {
+				if ( (string) $opt['value'] === (string) $selected[0] ) {
+					return (string) $opt['label'];
+				}
+			}
+		}
+		/* translators: %d: number of selected filter values */
+		return sprintf( __( '%d selected', 'filedeck' ), count( $selected ) );
+	}
+
+	/**
+	 * Term filter control (categories and tags share the same markup).
 	 *
 	 * @param array  $docs      Doc data rows.
 	 * @param string $slugs_key Doc-row key holding term slugs.
 	 * @param string $names_key Doc-row key holding term names.
-	 * @param string $class     Select element class.
+	 * @param string $class     Control class (fdk-filter-cat / fdk-filter-tag).
 	 * @param string $label     Accessible label.
-	 * @param string $all_label "All …" option label.
+	 * @param string $all_label Summary text when nothing is selected.
 	 */
 	protected static function render_term_filter( $docs, $slugs_key, $names_key, $class, $label, $all_label ) {
-		$terms = array();
+		$terms  = array();
+		$counts = array();
 		foreach ( $docs as $d ) {
 			foreach ( $d[ $slugs_key ] as $i => $slug ) {
 				$terms[ $slug ] = $d[ $names_key ][ $i ];
+				// Count what will be LISTED, which is every row in $docs — that
+				// set already honours hide_protected. A restricted document that
+				// still renders as a padlock row is counted, because it is
+				// visibly there; excluding it would put a 3 above four rows.
+				// (Custom-field facets differ deliberately: a facet OPTION is a
+				// value read out of the document, so a restricted doc's value
+				// must not appear at all.)
+				$counts[ $slug ] = isset( $counts[ $slug ] ) ? $counts[ $slug ] + 1 : 1;
 			}
 		}
 		if ( ! $terms ) {
 			return;
 		}
 		asort( $terms );
-		?>
-		<select class="<?php echo esc_attr( $class ); ?>" aria-label="<?php echo esc_attr( $label ); ?>">
-			<option value=""><?php echo esc_html( $all_label ); ?></option>
-			<?php foreach ( $terms as $slug => $name ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( $name ); ?></option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+
+		$options = array();
+		foreach ( $terms as $slug => $name ) {
+			$options[] = array(
+				'value' => $slug,
+				'label' => $name,
+				'count' => isset( $counts[ $slug ] ) ? $counts[ $slug ] : 0,
+			);
+		}
+
+		self::render_multi(
+			array(
+				'key'       => ( false !== strpos( $class, 'cat' ) ) ? 'cat' : 'tag',
+				'kind'      => 'term',
+				'class'     => $class,
+				'label'     => $label,
+				'all_label' => $all_label,
+				'options'   => $options,
+				'selected'  => array(),
+			)
+		);
 	}
 
 	/**
-	 * Render one custom-field facet dropdown. Each non-"all" option carries its
-	 * base label in data-label so the client can rewrite "Label (count)" as
-	 * counts change without re-parsing.
+	 * Render one custom-field facet as a multi-select control. Each option
+	 * carries its base label in data-label so the client can rewrite the
+	 * counts as they change without re-parsing the visible text.
 	 *
 	 * @param array $facet { key, label, type, options:[{value,label,count}] }.
 	 */
@@ -1400,27 +1873,20 @@ class FileDeck_Render {
 		if ( empty( $facet['options'] ) ) {
 			return;
 		}
-		printf(
-			'<select class="fdk-facet" data-facet-key="%1$s" data-facet-type="%2$s" aria-label="%3$s">',
-			esc_attr( $facet['key'] ),
-			esc_attr( $facet['type'] ),
-			/* translators: %s: field label */
-			esc_attr( sprintf( __( 'Filter by %s', 'filedeck' ), $facet['label'] ) )
+		self::render_multi(
+			array(
+				'key'       => $facet['key'],
+				'kind'      => 'facet',
+				'class'     => 'fdk-facet',
+				'type'      => $facet['type'],
+				/* translators: %s: field label */
+				'label'     => sprintf( __( 'Filter by %s', 'filedeck' ), $facet['label'] ),
+				/* translators: %s: field label */
+				'all_label' => sprintf( __( 'All %s', 'filedeck' ), $facet['label'] ),
+				'options'   => $facet['options'],
+				'selected'  => array(),
+			)
 		);
-		printf(
-			'<option value="">%s</option>',
-			/* translators: %s: field label */
-			esc_html( sprintf( __( 'All %s', 'filedeck' ), $facet['label'] ) )
-		);
-		foreach ( $facet['options'] as $opt ) {
-			printf(
-				'<option value="%1$s" data-label="%2$s">%3$s</option>',
-				esc_attr( (string) $opt['value'] ),
-				esc_attr( (string) $opt['label'] ),
-				esc_html( $opt['label'] . ' (' . (int) $opt['count'] . ')' )
-			);
-		}
-		echo '</select>';
 	}
 
 	/**
@@ -1466,7 +1932,7 @@ class FileDeck_Render {
 	 * @param string $label     Accessible label.
 	 * @param string $all_label "All …" option label.
 	 */
-	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label, $anonymous = false ) {
+	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label, $anonymous = false, $counts = null ) {
 		$term_args = array(
 			'taxonomy'   => $taxonomy,
 			'hide_empty' => true,
@@ -1519,14 +1985,33 @@ class FileDeck_Render {
 			$terms[ $t->slug ] = $t->name;
 		}
 		asort( $terms );
-		?>
-		<select class="<?php echo esc_attr( $class ); ?>" aria-label="<?php echo esc_attr( $label ); ?>">
-			<option value=""><?php echo esc_html( $all_label ); ?></option>
-			<?php foreach ( $terms as $slug => $name ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>"><?php echo esc_html( $name ); ?></option>
-			<?php endforeach; ?>
-		</select>
-		<?php
+
+		// Counts come from term_counts(), computed over the same visitor-scoped
+		// query as the rows. Deliberately NOT get_terms()' own `count`, which
+		// reports the term's GLOBAL total and ignores this library's pin, the
+		// visitor's access and any active search — a confidently wrong number,
+		// which is worse than none. Null (past the counting ceiling) renders no
+		// number rather than a zero.
+		$options = array();
+		foreach ( $terms as $slug => $name ) {
+			$options[] = array(
+				'value' => $slug,
+				'label' => $name,
+				'count' => ( is_array( $counts ) && isset( $counts[ $slug ] ) ) ? (int) $counts[ $slug ] : null,
+			);
+		}
+
+		self::render_multi(
+			array(
+				'key'       => ( FileDeck_Post_Type::TAX_CAT === $taxonomy ) ? 'cat' : 'tag',
+				'kind'      => 'term',
+				'class'     => $class,
+				'label'     => $label,
+				'all_label' => $all_label,
+				'options'   => $options,
+				'selected'  => array(),
+			)
+		);
 	}
 
 	/**
@@ -1626,6 +2111,20 @@ class FileDeck_Render {
 						</th>
 					<?php endforeach; ?>
 				</tr>
+				<?php if ( ! empty( $features['filter_row'] ) ) : ?>
+					<?php // <td>, not <th>: these cells are controls, not column headers, and must not be announced as the row's headings. ?>
+					<tr class="fdk-filter-row">
+						<?php foreach ( $cols as $fdk_col ) : ?>
+							<td data-col="<?php echo esc_attr( $fdk_col ); ?>">
+								<?php
+								if ( isset( $features['filter_row'][ $fdk_col ] ) ) {
+									echo $features['filter_row'][ $fdk_col ]; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in render_multi().
+								}
+								?>
+							</td>
+						<?php endforeach; ?>
+					</tr>
+				<?php endif; ?>
 			</thead>
 			<tbody>
 				<?php self::render_rows( $rows, $cols, $args, $features ); ?>

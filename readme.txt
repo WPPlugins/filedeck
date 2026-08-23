@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.67.1
+Stable tag: 2.68.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,7 +30,6 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 
 * **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders by category, in the order you choose
 * **Instant search** – filters as you type, no page reloads
-* **Filter dropdowns** – categories and tags, plus click-a-category filtering
 * **Sortable columns** – title, date, size, type, downloads, and more
 * **Unlimited documents** – no cap; search scales automatically as your library grows
 * **Download tracking** – per-document download counts
@@ -40,7 +39,10 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 * **⌘K command palette** – site-wide quick-search overlay that jumps straight to any document
 * **Sidebar widgets & Popular Documents block** – Recent Documents and Top Downloads widgets for any sidebar, plus a Popular Documents block that puts the most-downloaded (or newest) list on any page; access-aware, so restricted documents never show to someone who cannot open them
 * **QR codes** – generate a printable QR for any document (offline, nothing leaves your site) for noticeboards and posters
-* **Shareable filtered views** – search/filter state lives in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
+* **Multi-select filters with counts** – pick several categories or tags at once, see how many documents sit behind every option before you click, and drop any single one from the active-filter bar; put the filters above the library or under the column headings, and click a category in the table to filter by it
+* **Multi-column sorting** – click a heading to sort, shift-click a second to break the ties (file type, then newest first)
+* **Shareable filtered views** – search, filters, sort order and page all live in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
+* **Pagination your way** – page numbers, a Load more button or infinite scroll, plus an optional fixed library height that scrolls the documents in place
 * **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL — pasted Google Docs, Sheets, Slides and Drive links embed as live previews
 * **Custom fields & taxonomies** – add any post meta (cf:field) or taxonomy (tax:slug) as a column
 * **Document previews** – lightbox preview for PDFs and images, and featured images open in a lightbox from the image column
@@ -48,7 +50,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 * **Single document pages** – a clean page with file details and a download button
 * **Standalone search & links** – `[filedeck_search]`, `[filedeck_login]`, and `[filedeck_download]` shortcodes
 * **Styles to match any theme** – a full design-token system: a "Match my theme" preset that inherits your theme's colours, Minimal/Bordered/Compact presets, a built-in light/dark/auto colour scheme, accent + surface + text colours, plus link styles, custom download-button text, empty messages and pagination — no CSS required, and every element is a `--fdk-*` variable when you want to go further
-* **Any file type** – PDF, Word, Excel, PowerPoint, images, audio, video, and more
+* **Any file type** – PDF, Word, Excel, PowerPoint, OpenDocument, images, audio, video, and more
 * **Lightweight** – no jQuery on the frontend; assets load only where a library appears
 * **Accessible** – keyboard-sortable columns, ARIA labels, screen-reader friendly
 
@@ -168,6 +170,17 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.68.0 =
+* Added: filters are multi-select — pick several categories, tags or custom-field values at once and the library shows documents matching any of them. Different filters still narrow each other.
+* Added: every filter option shows how many documents are behind it, and the counts re-narrow as other filters and the search box change.
+* Added: an active-filter bar above the library naming each applied value, with a Clear all. Removing one leaves the rest in place.
+* Added: sort by more than one column — shift-click (or Shift+Enter) a second heading to add it as a tiebreaker, up to three columns, with a number showing the order.
+* Added: the sort order and page number now travel in the shareable link alongside the search term and filters, so a copied link reproduces the whole view.
+* Added: infinite scroll as a third pagination mode. The Load more button stays on the page for keyboard and screen-reader visitors, and it pauses for a click after five automatic loads.
+* Added: an optional fixed library height (Settings → Display, or height="600px") that scrolls the documents in place while the search box and filters stay put.
+* Added: filters can sit under the table's column headings instead of in the bar above (Settings → Display, or filter_position="headings").
+* Added (Pro): full-text search now reads OpenDocument files (.odt, .ods, .odp) alongside PDF, Word, Excel and PowerPoint. Existing OpenDocument documents are re-indexed in the background after updating.
 
 = 2.67.1 =
 * Changed: tested against WordPress 7.1 (added to the automated test matrix alongside 6.4 and 7.0).

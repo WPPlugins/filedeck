@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.67.1
+ * Version:           2.68.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.67.1' );
+define( 'FILEDECK_VERSION', '2.68.0' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -147,6 +147,7 @@ function filedeck_uninstall_cleanup() {
 		// One-time migration/backfill flags — otherwise they linger after a
 		// "delete all data" uninstall + reinstall and suppress a needed re-run.
 		delete_option( 'filedeck_prefix_migrated' );
+		delete_option( 'filedeck_data_version' );
 		delete_option( 'filedeck_search_blobs_built' );
 		delete_option( 'filedeck_thumbs_revoked' );
 	}

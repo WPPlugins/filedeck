@@ -200,6 +200,8 @@ class FileDeck_Settings {
 			'empty_link_text'        => '',
 			'empty_link_url'         => '',
 			'pagination_mode'        => 'numbers',
+			'library_height'         => '',
+			'filter_position'        => 'above',
 			'embed_engine'           => 'auto',
 			'enable_preview'         => 0,
 			'enable_hovercard'       => 1,
@@ -571,9 +573,15 @@ class FileDeck_Settings {
 			? $input['sort_order']
 			: $defaults['sort_order'];
 
-		$clean['pagination_mode'] = ( isset( $input['pagination_mode'] ) && in_array( $input['pagination_mode'], array( 'numbers', 'loadmore' ), true ) )
+		$clean['pagination_mode'] = ( isset( $input['pagination_mode'] ) && in_array( $input['pagination_mode'], array( 'numbers', 'loadmore', 'infinite' ), true ) )
 			? $input['pagination_mode']
 			: $defaults['pagination_mode'];
+
+		$clean['library_height'] = isset( $input['library_height'] ) ? self::sanitize_css_length( $input['library_height'] ) : '';
+
+		$clean['filter_position'] = ( isset( $input['filter_position'] ) && in_array( $input['filter_position'], array( 'above', 'headings' ), true ) )
+			? $input['filter_position']
+			: $defaults['filter_position'];
 
 		// 'office' is accepted although the site-wide select doesn't offer it:
 		// it is a valid per-embed value and resolves like auto site-wide.
@@ -841,6 +849,26 @@ class FileDeck_Settings {
 	 *
 	 * @return string[]
 	 */
+	/**
+	 * Validate a CSS length for the library-height setting.
+	 *
+	 * Deliberately a whitelist of `<number><unit>`, not a pass-through: this
+	 * value is printed into a style attribute, so anything richer (calc(),
+	 * var(), a second declaration) is an injection surface for a setting whose
+	 * entire job is "how tall". Unrecognised input yields '' — the library then
+	 * grows with its content, which is the safe shape, not a broken one.
+	 *
+	 * @param mixed $value Raw input.
+	 * @return string A valid CSS length, or '' when the input was not one.
+	 */
+	protected static function sanitize_css_length( $value ) {
+		$value = trim( (string) $value );
+		if ( '' === $value ) {
+			return '';
+		}
+		return preg_match( '/^\d+(\.\d+)?(px|rem|em|vh|%)$/', $value ) ? $value : '';
+	}
+
 	public static function pro_keys() {
 		return array(
 			'ai_ask_enabled',
@@ -1113,7 +1141,28 @@ class FileDeck_Settings {
 							<select name="<?php echo esc_attr( self::OPTION ); ?>[pagination_mode]">
 								<option value="numbers" <?php selected( $s['pagination_mode'], 'numbers' ); ?>><?php esc_html_e( 'Page numbers', 'filedeck' ); ?></option>
 								<option value="loadmore" <?php selected( $s['pagination_mode'], 'loadmore' ); ?>><?php esc_html_e( 'Load more button', 'filedeck' ); ?></option>
+								<option value="infinite" <?php selected( $s['pagination_mode'], 'infinite' ); ?>><?php esc_html_e( 'Infinite scroll', 'filedeck' ); ?></option>
 							</select>
+							<p class="description"><?php esc_html_e( 'Infinite scroll keeps the “Load more” button as well, so keyboard and screen-reader visitors are never stranded, and pauses for a click after several automatic loads.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Filter position', 'filedeck' ); ?></th>
+						<td>
+							<select name="<?php echo esc_attr( self::OPTION ); ?>[filter_position]">
+								<option value="above" <?php selected( $s['filter_position'], 'above' ); ?>><?php esc_html_e( 'In the bar above the library', 'filedeck' ); ?></option>
+								<option value="headings" <?php selected( $s['filter_position'], 'headings' ); ?>><?php esc_html_e( 'Under the column headings', 'filedeck' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'Column headings apply to the table layout only — every other layout keeps the bar above, and so do phones, where the table restacks into cards. A filter whose column is not displayed stays in the bar either way.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-library-height"><?php esc_html_e( 'Library height', 'filedeck' ); ?></label></th>
+						<td>
+							<input type="text" id="fdk-library-height" class="regular-text code"
+								name="<?php echo esc_attr( self::OPTION ); ?>[library_height]"
+								value="<?php echo esc_attr( $s['library_height'] ); ?>" placeholder="e.g. 600px" />
+							<p class="description"><?php esc_html_e( 'Leave empty to grow with the content. Set a CSS length (px, rem, em, vh or %) to fix the height and scroll the documents inside it.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>

@@ -68,6 +68,7 @@ class FileDeck_REST {
 					),
 					'page'     => array( 'type' => 'integer' ),
 					'per_page' => array( 'type' => 'integer' ),
+					'sort'     => array( 'type' => 'string' ),
 					'orderby'  => array( 'type' => 'string' ),
 					'order'    => array( 'type' => 'string' ),
 					'q'        => array( 'type' => 'string' ),
@@ -157,6 +158,13 @@ class FileDeck_REST {
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
 	 */
+	/**
+	 * Values one facet may carry in a single request. A ceiling, not a limit
+	 * anyone reaches by clicking: the UI can only offer as many boxes as the
+	 * field has options.
+	 */
+	const MAX_FACET_VALUES = 50;
+
 	public static function library( $request ) {
 		if ( self::rate_limited( 'library', 120, MINUTE_IN_SECONDS ) ) {
 			return self::too_many();
@@ -168,6 +176,7 @@ class FileDeck_REST {
 		}
 
 		$params = array(
+			'sort'    => (string) $request->get_param( 'sort' ),
 			'orderby' => (string) $request->get_param( 'orderby' ),
 			'order'   => (string) $request->get_param( 'order' ),
 			'q'       => substr( (string) $request->get_param( 'q' ), 0, 100 ),
@@ -195,7 +204,15 @@ class FileDeck_REST {
 			if ( 0 === strpos( $pkey, 'cf_' ) ) {
 				$fkey = sanitize_key( substr( $pkey, 3 ) );
 				if ( '' !== $fkey ) {
-					$facets[ $fkey ] = $val;
+					// Multi-select since 2.68.0: a comma-joined list, capped so a
+					// hand-written URL cannot turn one facet into a thousand-term
+					// IN clause. A single value still arrives as a 1-element list,
+					// which is what keeps older links working.
+					$facets[ $fkey ] = array_slice(
+						array_values( array_filter( array_map( 'trim', explode( ',', $val ) ), 'strlen' ) ),
+						0,
+						self::MAX_FACET_VALUES
+					);
 				}
 			} elseif ( 0 === strpos( $pkey, 'cfmin_' ) ) {
 				$fkey = sanitize_key( substr( $pkey, 6 ) );

@@ -77,9 +77,88 @@
 		var pkey = function ( name ) {
 			return fdkIdx ? name + '_i' + fdkIdx : name;
 		};
+
+		// "title:asc,date:desc" -> [ { key, dir } ]. Unknown directions default
+		// to ascending; the keys themselves are validated by the server (server
+		// mode) or simply match no column (inline mode), so a hand-edited URL
+		// degrades to no sort rather than an error.
+		function sortParam( name ) {
+			return listParam( name ).map( function ( part ) {
+				var bits = part.split( ':' );
+				return { key: bits[0], dir: 'desc' === bits[1] ? 'desc' : 'asc' };
+			} ).filter( function ( s0 ) {
+				return !! s0.key;
+			} ).filter( function ( s0, i, all ) {
+				// Same one-meta-key rule as updateSorts, applied to a URL that
+				// may have been hand-written or copied from a larger library.
+				return ! isMetaSort( s0.key ) || i === all.findIndex( function ( o ) {
+					return isMetaSort( o.key );
+				} );
+			} ).slice( 0, MAX_SORTS );
+		}
+
+		function sortString() {
+			return state.sorts.map( function ( s0 ) {
+				return s0.key + ':' + s0.dir;
+			} ).join( ',' );
+		}
+
+		// Do `have` and `want` share at least one value? This is the OR half of
+		// the filter semantics: several values inside ONE filter match either,
+		// while separate filters still AND together.
+		function anyOf( have, want ) {
+			if ( ! have || ! have.length ) {
+				return false;
+			}
+			for ( var i = 0; i < want.length; i++ ) {
+				if ( have.indexOf( want[ i ] ) !== -1 ) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// A comma-joined URL param as a list. One value parses to a one-element
+		// list, which is what keeps pre-2.68.0 links working unchanged.
+		function listParam( name ) {
+			var raw = param( name );
+			if ( ! raw ) {
+				return [];
+			}
+			return raw.split( ',' ).map( function ( v ) {
+				return v.trim();
+			} ).filter( Boolean );
+		}
 		var perPage = parseInt( root.getAttribute( 'data-per-page' ), 10 ) || 25;
 		var layout = root.getAttribute( 'data-layout' ) || 'table';
 		var loadMore = root.getAttribute( 'data-loadmore' ) === '1';
+		var infiniteMode = root.getAttribute( 'data-infinite' ) === '1';
+		// Auto-loads before infinite scroll pauses and waits for a click. A
+		// library can hold thousands of documents; scrolling must not be able
+		// to pull all of them into one page unattended.
+		var INFINITE_MAX_AUTO = 5;
+		// Columns that can take part in one sort. Three is enough to express
+		// "type, then date, then name" and keeps the server's ORDER BY bounded.
+		var MAX_SORTS = 3;
+		// Columns the SERVER orders by post meta. Only one may be in a sort
+		// stack, because a second named meta clause in WP_Query's order map
+		// orders unpredictably. Inline mode sorts the DOM and has no such
+		// limit — but it enforces the same rule anyway, or the identical
+		// filedeck_sort URL would order one way on a small library and another
+		// on a large one, and server mode engages silently on size alone.
+		var META_SORTS = [ 'size', 'downloads', 'type' ];
+		function isMetaSort( col ) {
+			return 0 === col.indexOf( 'cf:' ) || META_SORTS.indexOf( col ) !== -1;
+		}
+		// Drop any meta-backed key already in the stack, so the incoming one is
+		// the only one.
+		function dropMetaSorts() {
+			for ( var i = state.sorts.length - 1; i >= 0; i-- ) {
+				if ( isMetaSort( state.sorts[ i ].key ) ) {
+					state.sorts.splice( i, 1 );
+				}
+			}
+		}
 		// Server mode: past-threshold libraries render page 1 only; search,
 		// filters, sorting and pagination fetch rows from filedeck/v1/library
 		// instead of showing/hiding pre-rendered DOM rows.
@@ -103,11 +182,60 @@
 				searchInput.setAttribute( 'aria-busy', on ? 'true' : 'false' );
 			}
 		}
+		// Multi-select filter controls. Every one is a <details> with checkboxes
+		// inside, so they all read and write the same way regardless of whether
+		// they filter a taxonomy (free) or a custom field (Pro).
 		var catSelect = root.querySelector( '.fdk-filter-cat' );
 		var tagSelect = root.querySelector( '.fdk-filter-tag' );
-		// Custom-field facet dropdowns (Pro, inline mode). Each carries its field
+		// Custom-field facet controls (Pro, inline mode). Each carries its field
 		// key in data-facet-key; matching + live counts run off the inline index.
 		var facetSelects = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet' ) );
+
+		// Checked values of one multi-select control, in DOM order.
+		function multiValues( el ) {
+			if ( ! el ) {
+				return [];
+			}
+			return Array.prototype.slice.call(
+				el.querySelectorAll( 'input[type="checkbox"]:checked' )
+			).map( function ( cb ) {
+				return cb.value;
+			} );
+		}
+
+		// Tick exactly the boxes in `values`, leaving the rest clear. Used when
+		// the URL, a category link or "Clear all" drives the control instead of
+		// the visitor clicking it.
+		function setMultiValues( el, values ) {
+			if ( ! el ) {
+				return;
+			}
+			Array.prototype.slice.call( el.querySelectorAll( 'input[type="checkbox"]' ) ).forEach( function ( cb ) {
+				cb.checked = values.indexOf( cb.value ) !== -1;
+			} );
+			syncMultiSummary( el );
+		}
+
+		// Keep the closed control's text honest: the "All …" label, the single
+		// value's own label, or a count once more than one is picked.
+		function syncMultiSummary( el ) {
+			if ( ! el ) {
+				return;
+			}
+			var out = el.querySelector( '.fdk-multi-summary' );
+			if ( ! out ) {
+				return;
+			}
+			var checked = Array.prototype.slice.call( el.querySelectorAll( 'input[type="checkbox"]:checked' ) );
+			if ( ! checked.length ) {
+				out.textContent = out.getAttribute( 'data-all' ) || '';
+			} else if ( 1 === checked.length ) {
+				out.textContent = checked[0].getAttribute( 'data-label' ) || checked[0].value;
+			} else {
+				out.textContent = ( out.getAttribute( 'data-many' ) || '%d' ).replace( '%d', checked.length );
+			}
+			el.classList.toggle( 'has-selection', checked.length > 0 );
+		}
 		// Range facets (number/date): a min + max input pair per field.
 		var rangeFacets = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet-range' ) );
 		var rangeType = {};
@@ -188,15 +316,20 @@
 
 		var state = {
 			query: deaccent( param( pkey( 'filedeck_s' ) ).toLowerCase() ),
-			cat: param( pkey( 'filedeck_cat' ) ),
-			tag: param( pkey( 'filedeck_tag' ) ),
-			page: 1,
+			// Arrays since 2.68.0. The URL stays a single comma-joined param per
+			// filter, so every link already in the wild parses to a one-element
+			// list and keeps working.
+			cats: listParam( pkey( 'filedeck_cat' ) ),
+			tags: listParam( pkey( 'filedeck_tag' ) ),
+			page: Math.max( 1, parseInt( param( pkey( 'filedeck_page' ) ), 10 ) || 1 ),
 			shown: perPage,
 			visible: rows.slice(),
 			total: libraryTotal,
-			orderby: '',
-			order: 'asc',
-			// { fieldKey: selectedValue } for active custom-field facets.
+			// Ordered sort stack: [ { key, dir } ], primary first. Multi-column
+			// since 2.68.0 — orderby/order survive only as the wire format for
+			// the first key (see applyServer).
+			sorts: sortParam( pkey( 'filedeck_sort' ) ),
+			// { fieldKey: [ selectedValues ] } for active custom-field facets.
 			facets: {},
 			// { fieldKey: { min, max } } for active range facets.
 			ranges: {}
@@ -209,18 +342,14 @@
 		if ( searchInput && param( pkey( 'filedeck_s' ) ) ) {
 			searchInput.value = param( pkey( 'filedeck_s' ) );
 		}
-		if ( catSelect && state.cat ) {
-			catSelect.value = state.cat;
-		}
-		if ( tagSelect && state.tag ) {
-			tagSelect.value = state.tag;
-		}
+		setMultiValues( catSelect, state.cats );
+		setMultiValues( tagSelect, state.tags );
 		facetSelects.forEach( function ( sel ) {
 			var key = sel.getAttribute( 'data-facet-key' );
-			var v = param( pkey( 'filedeck_cf_' + key ) );
-			if ( v ) {
+			var v = listParam( pkey( 'filedeck_cf_' + key ) );
+			if ( v.length ) {
 				state.facets[ key ] = v;
-				sel.value = v;
+				setMultiValues( sel, v );
 			}
 		} );
 		rangeFacets.forEach( function ( el ) {
@@ -239,7 +368,7 @@
 		function anyFacetActive() {
 			var k;
 			for ( k in state.facets ) {
-				if ( state.facets.hasOwnProperty( k ) && state.facets[ k ] ) {
+				if ( state.facets.hasOwnProperty( k ) && state.facets[ k ] && state.facets[ k ].length ) {
 					return true;
 				}
 			}
@@ -260,7 +389,7 @@
 		// input is what the URL is built from.
 		function hasShareState() {
 			var q = searchInput ? searchInput.value.trim() : '';
-			return !! ( q || state.cat || state.tag || anyFacetActive() );
+			return !! ( q || state.cats.length || state.tags.length || anyFacetActive() || state.sorts.length || state.page > 1 );
 		}
 
 		// Offering "Copy link" is only worth it once there IS a filtered view to
@@ -279,6 +408,9 @@
 		// instances' state survives in the URL untouched, and the copied link
 		// reproduces the whole page as it looked.
 		function syncUrl() {
+			// Chips first, and OUTSIDE the history guard: a browser too old for
+			// replaceState still deserves to be told what it is looking at.
+			renderActiveFilters();
 			if ( ! window.history || ! window.history.replaceState || typeof URL === 'undefined' ) {
 				return;
 			}
@@ -286,11 +418,12 @@
 			var p = url.searchParams;
 			var q = searchInput ? searchInput.value.trim() : '';
 			q ? p.set( pkey( 'filedeck_s' ), q ) : p.delete( pkey( 'filedeck_s' ) );
-			state.cat ? p.set( pkey( 'filedeck_cat' ), state.cat ) : p.delete( pkey( 'filedeck_cat' ) );
-			state.tag ? p.set( pkey( 'filedeck_tag' ), state.tag ) : p.delete( pkey( 'filedeck_tag' ) );
+			state.cats.length ? p.set( pkey( 'filedeck_cat' ), state.cats.join( ',' ) ) : p.delete( pkey( 'filedeck_cat' ) );
+			state.tags.length ? p.set( pkey( 'filedeck_tag' ), state.tags.join( ',' ) ) : p.delete( pkey( 'filedeck_tag' ) );
 			facetSelects.forEach( function ( sel ) {
 				var key = sel.getAttribute( 'data-facet-key' );
-				state.facets[ key ] ? p.set( pkey( 'filedeck_cf_' + key ), state.facets[ key ] ) : p.delete( pkey( 'filedeck_cf_' + key ) );
+				var vals = state.facets[ key ] || [];
+				vals.length ? p.set( pkey( 'filedeck_cf_' + key ), vals.join( ',' ) ) : p.delete( pkey( 'filedeck_cf_' + key ) );
 			} );
 			rangeFacets.forEach( function ( el ) {
 				var key = el.getAttribute( 'data-facet-key' );
@@ -298,9 +431,126 @@
 				r.min ? p.set( pkey( 'filedeck_cfmin_' + key ), r.min ) : p.delete( pkey( 'filedeck_cfmin_' + key ) );
 				r.max ? p.set( pkey( 'filedeck_cfmax_' + key ), r.max ) : p.delete( pkey( 'filedeck_cfmax_' + key ) );
 			} );
+			// Sort and page ride in the URL too, so a copied link reproduces the
+			// view rather than only its filters.
+			state.sorts.length ? p.set( pkey( 'filedeck_sort' ), sortString() ) : p.delete( pkey( 'filedeck_sort' ) );
+			state.page > 1 ? p.set( pkey( 'filedeck_page' ), String( state.page ) ) : p.delete( pkey( 'filedeck_page' ) );
 			var qs = p.toString();
 			window.history.replaceState( null, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
 			syncCopyBtn();
+		}
+
+		// The active-filter bar: one chip per selected VALUE (not per filter),
+		// because "Category: Invoices, Contracts" hides that either can be
+		// dropped on its own. Removal ticks the box off and re-fires the
+		// control's own change event, so there is exactly one place that knows
+		// how a filter turns into state.
+		var activeEl = root.querySelector( '.fdk-active' );
+		var activeChips = root.querySelector( '.fdk-active-chips' );
+		var activeClear = root.querySelector( '.fdk-active-clear' );
+		var multiControls = Array.prototype.slice.call( root.querySelectorAll( '.fdk-multi' ) );
+
+		function fireChange( el ) {
+			var ev;
+			if ( typeof window.Event === 'function' ) {
+				ev = new window.Event( 'change', { bubbles: true } );
+			} else {
+				ev = document.createEvent( 'Event' );
+				ev.initEvent( 'change', true, false );
+			}
+			el.dispatchEvent( ev );
+		}
+
+		function chip( text, onRemove ) {
+			var el = document.createElement( 'button' );
+			el.type = 'button';
+			el.className = 'fdk-chip';
+			el.textContent = text;
+			var tpl = activeChips ? activeChips.getAttribute( 'data-remove' ) : '';
+			el.setAttribute( 'aria-label', ( tpl || '%s' ).replace( '%s', text ) );
+			el.addEventListener( 'click', onRemove );
+			return el;
+		}
+
+		function renderActiveFilters() {
+			if ( ! activeEl || ! activeChips ) {
+				return;
+			}
+			activeChips.innerHTML = '';
+
+			var q = searchInput ? searchInput.value.trim() : '';
+			if ( q ) {
+				activeChips.appendChild( chip( '\u201c' + q + '\u201d', function () {
+					searchInput.value = '';
+					state.query = '';
+					state.page = 1;
+					state.shown = perPage;
+					apply();
+					fetchContent();
+				} ) );
+			}
+
+			multiControls.forEach( function ( el ) {
+				Array.prototype.slice.call( el.querySelectorAll( 'input[type="checkbox"]:checked' ) ).forEach( function ( cb ) {
+					activeChips.appendChild( chip( cb.getAttribute( 'data-label' ) || cb.value, function () {
+						cb.checked = false;
+						fireChange( el );
+					} ) );
+				} );
+			} );
+
+			rangeFacets.forEach( function ( el ) {
+				var key = el.getAttribute( 'data-facet-key' );
+				var r = state.ranges[ key ] || {};
+				if ( ! r.min && ! r.max ) {
+					return;
+				}
+				var labelEl = el.querySelector( '.fdk-facet-range-label' );
+				var name = labelEl ? labelEl.textContent : key;
+				activeChips.appendChild( chip( name + ' ' + ( r.min || '' ) + '\u2013' + ( r.max || '' ), function () {
+					var minEl = el.querySelector( '.fdk-facet-min' );
+					var maxEl = el.querySelector( '.fdk-facet-max' );
+					if ( minEl ) { minEl.value = ''; }
+					if ( maxEl ) { maxEl.value = ''; }
+					delete state.ranges[ key ];
+					state.page = 1;
+					state.shown = perPage;
+					apply();
+				} ) );
+			} );
+
+			activeEl.hidden = ! activeChips.firstChild;
+		}
+
+		if ( activeClear ) {
+			activeClear.addEventListener( 'click', function () {
+				// One apply() for the lot — clearing six filters one event at a
+				// time would fire six server fetches.
+				multiControls.forEach( function ( el ) {
+					setMultiValues( el, [] );
+				} );
+				rangeFacets.forEach( function ( el ) {
+					var minEl = el.querySelector( '.fdk-facet-min' );
+					var maxEl = el.querySelector( '.fdk-facet-max' );
+					if ( minEl ) { minEl.value = ''; }
+					if ( maxEl ) { maxEl.value = ''; }
+				} );
+				if ( searchInput ) {
+					searchInput.value = '';
+				}
+				state.query = '';
+				state.cats = [];
+				state.tags = [];
+				state.facets = {};
+				state.ranges = {};
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+				fetchContent();
+				if ( searchInput ) {
+					searchInput.focus();
+				}
+			} );
 		}
 
 		// Pro: search inside document contents via the server. contentIds is
@@ -482,18 +732,22 @@
 					return false;
 				}
 			}
-			if ( state.cat && item.cats.indexOf( state.cat ) === -1 ) {
+			// 'cat'/'tag' reach skipFacet from recountFacets(): a filter's own
+			// option counts must reflect every OTHER active filter but not its
+			// own selection, or picking one category collapses that category's
+			// list to a single non-zero row.
+			if ( 'cat' !== skipFacet && state.cats.length && ! anyOf( item.cats, state.cats ) ) {
 				return false;
 			}
-			if ( state.tag && ( ! item.tags || item.tags.indexOf( state.tag ) === -1 ) ) {
+			if ( 'tag' !== skipFacet && state.tags.length && ! anyOf( item.tags, state.tags ) ) {
 				return false;
 			}
 			for ( var fk in state.facets ) {
-				if ( ! state.facets.hasOwnProperty( fk ) || ! state.facets[ fk ] || fk === skipFacet ) {
+				if ( ! state.facets.hasOwnProperty( fk ) || ! state.facets[ fk ] || ! state.facets[ fk ].length || fk === skipFacet ) {
 					continue;
 				}
 				var have = item.facets && item.facets[ fk ];
-				if ( ! have || have.indexOf( state.facets[ fk ] ) === -1 ) {
+				if ( ! anyOf( have, state.facets[ fk ] ) ) {
 					return false;
 				}
 			}
@@ -527,30 +781,60 @@
 		function recountFacets() {
 			facetSelects.forEach( function ( sel ) {
 				var key = sel.getAttribute( 'data-facet-key' );
-				var counts = {};
-				rows.forEach( function ( row ) {
-					if ( ! matches( row, key ) ) {
-						return;
-					}
-					var item = index[ row.getAttribute( 'data-id' ) ];
-					var vals = item && item.facets && item.facets[ key ];
-					if ( ! vals ) {
-						return;
-					}
-					vals.forEach( function ( v ) {
-						counts[ v ] = ( counts[ v ] || 0 ) + 1;
-					} );
+				paintCounts( sel, countOver( key, function ( item ) {
+					return item.facets && item.facets[ key ];
+				} ) );
+			} );
+
+			// Categories and tags get the same treatment as of 2.68.0 — they had
+			// no counts at all before, which made them the two filters a visitor
+			// had to guess at.
+			paintCounts( catSelect, countOver( 'cat', function ( item ) {
+				return item.cats;
+			} ) );
+			paintCounts( tagSelect, countOver( 'tag', function ( item ) {
+				return item.tags;
+			} ) );
+		}
+
+		// Count documents per value for one filter, ignoring that filter's own
+		// selection but honouring every other one.
+		function countOver( skipKey, pick ) {
+			var counts = {};
+			rows.forEach( function ( row ) {
+				if ( ! matches( row, skipKey ) ) {
+					return;
+				}
+				var item = index[ row.getAttribute( 'data-id' ) ];
+				var vals = item && pick( item );
+				if ( ! vals ) {
+					return;
+				}
+				vals.forEach( function ( v ) {
+					counts[ v ] = ( counts[ v ] || 0 ) + 1;
 				} );
-				Array.prototype.forEach.call( sel.options, function ( opt ) {
-					if ( ! opt.value ) {
-						return; // The "All …" option.
-					}
-					var base = opt.getAttribute( 'data-label' ) || opt.textContent;
-					var n = counts[ opt.value ] || 0;
-					opt.textContent = base + ' (' + n + ')';
-					// Keep the currently-selected option visible even at zero.
-					opt.hidden = ( n === 0 && sel.value !== opt.value );
-				} );
+			} );
+			return counts;
+		}
+
+		// Write counts onto a multi-select control and hide options that would
+		// return nothing — except a ticked one, which must stay visible or the
+		// visitor cannot untick it.
+		function paintCounts( el, counts ) {
+			if ( ! el ) {
+				return;
+			}
+			Array.prototype.slice.call( el.querySelectorAll( '.fdk-multi-opt' ) ).forEach( function ( opt ) {
+				var cb = opt.querySelector( 'input[type="checkbox"]' );
+				var out = opt.querySelector( '.fdk-multi-count' );
+				if ( ! cb ) {
+					return;
+				}
+				var n = counts[ cb.value ] || 0;
+				if ( out ) {
+					out.textContent = String( n );
+				}
+				opt.hidden = ( 0 === n && ! cb.checked );
 			} );
 		}
 
@@ -585,20 +869,23 @@
 			if ( q ) {
 				params.push( 'q=' + encodeURIComponent( q ) );
 			}
-			if ( state.cat ) {
-				params.push( 'cat=' + encodeURIComponent( state.cat ) );
+			if ( state.cats.length ) {
+				params.push( 'cat=' + encodeURIComponent( state.cats.join( ',' ) ) );
 			}
-			if ( state.tag ) {
-				params.push( 'tag=' + encodeURIComponent( state.tag ) );
+			if ( state.tags.length ) {
+				params.push( 'tag=' + encodeURIComponent( state.tags.join( ',' ) ) );
 			}
-			if ( state.orderby ) {
-				params.push( 'orderby=' + encodeURIComponent( state.orderby ) );
-				params.push( 'order=' + state.order );
+			if ( state.sorts.length ) {
+				params.push( 'sort=' + encodeURIComponent( sortString() ) );
+				// orderby/order remain the first key's wire format so a cached
+				// page's older script still orders correctly against this server.
+				params.push( 'orderby=' + encodeURIComponent( state.sorts[0].key ) );
+				params.push( 'order=' + state.sorts[0].dir );
 			}
 			var fk;
 			for ( fk in state.facets ) {
-				if ( state.facets.hasOwnProperty( fk ) && state.facets[ fk ] ) {
-					params.push( 'cf_' + encodeURIComponent( fk ) + '=' + encodeURIComponent( state.facets[ fk ] ) );
+				if ( state.facets.hasOwnProperty( fk ) && state.facets[ fk ] && state.facets[ fk ].length ) {
+					params.push( 'cf_' + encodeURIComponent( fk ) + '=' + encodeURIComponent( state.facets[ fk ].join( ',' ) ) );
 				}
 			}
 			for ( fk in state.ranges ) {
@@ -683,9 +970,10 @@
 			} );
 
 			applyServerFacetCounts( data.facets );
+			applyServerTermCounts( data.terms );
 
 			var q = searchInput ? searchInput.value.trim() : '';
-			updateEmpty( state.total === 0, !! ( q || state.cat || state.tag || anyFacetActive() ) );
+			updateEmpty( state.total === 0, !! ( q || state.cats.length || state.tags.length || anyFacetActive() ) );
 			setCount( state.total, libraryTotal );
 			renderPagination();
 			updateBulkBar();
@@ -708,16 +996,24 @@
 				( f.options || [] ).forEach( function ( o ) {
 					counts[ o.value ] = o.count;
 				} );
-				Array.prototype.forEach.call( sel.options, function ( opt ) {
-					if ( ! opt.value ) {
-						return;
-					}
-					var base = opt.getAttribute( 'data-label' ) || opt.textContent;
-					var n = counts[ opt.value ] || 0;
-					opt.textContent = base + ' (' + n + ')';
-					opt.hidden = ( n === 0 && sel.value !== opt.value );
-				} );
+				paintCounts( sel, counts );
 			} );
+		}
+
+		// Server mode: category/tag counts, computed over the same scoped set.
+		// A fragment that omits them (past the counting ceiling — see
+		// FileDeck_Render::term_counts) leaves the numbers alone rather than
+		// painting zeroes, so "too expensive to count" never reads as "empty".
+		function applyServerTermCounts( terms ) {
+			if ( ! terms ) {
+				return;
+			}
+			if ( terms.cat ) {
+				paintCounts( catSelect, terms.cat );
+			}
+			if ( terms.tag ) {
+				paintCounts( tagSelect, terms.tag );
+			}
 		}
 
 		function apply() {
@@ -730,7 +1026,7 @@
 			} );
 			recountFacets();
 
-			var filtering = !! ( state.query || state.cat || state.tag || anyFacetActive() );
+			var filtering = !! ( state.query || state.cats.length || state.tags.length || anyFacetActive() );
 
 			var start;
 			var end;
@@ -804,7 +1100,13 @@
 					more.type = 'button';
 					more.className = 'fdk-page fdk-loadmore';
 					more.textContent = 'Load more (' + ( matchTotal - shown ) + ')';
-					more.addEventListener( 'click', function () {
+					more.addEventListener( 'click', function ( e ) {
+						// A real click refills the auto-load budget; the
+						// observer's synthetic click (isTrusted false) must not,
+						// or the cap below could never be reached.
+						if ( e && e.isTrusted ) {
+							autoLoads = 0;
+						}
 						if ( serverMode ) {
 							if ( loadingMore ) {
 								return; // A page is already loading — a second click would skip a page.
@@ -884,6 +1186,42 @@
 			}
 		}
 
+		// Infinite scroll. Deliberately built ON TOP of the "Load more" button
+		// rather than replacing it: the button stays in the DOM as the keyboard
+		// and screen-reader affordance, and as the fallback wherever
+		// IntersectionObserver is missing. All this adds is a synthetic click
+		// when the end of the list comes into view.
+		var autoLoads = 0;
+		if ( infiniteMode && loadMore && window.IntersectionObserver ) {
+			var sentinel = root.querySelector( '.fdk-scroll-end' );
+			// THE ROOT MATTERS. Inside a fixed-height library the page viewport
+			// never intersects the sentinel — it is the .fdk-scroll box that
+			// scrolls — so a viewport-rooted observer would silently never fire
+			// while the feature looked implemented from every other angle.
+			var scrollBox = root.querySelector( '.fdk-scroll-fixed' );
+			if ( sentinel ) {
+				new window.IntersectionObserver( function ( entries ) {
+					if ( ! entries[0] || ! entries[0].isIntersecting ) {
+						return;
+					}
+					if ( autoLoads >= INFINITE_MAX_AUTO ) {
+						return; // Hand back to the button — see below.
+					}
+					var btn = pagEl && pagEl.querySelector( '.fdk-loadmore' );
+					if ( ! btn || btn.disabled || loadingMore ) {
+						return;
+					}
+					autoLoads++;
+					btn.click();
+				}, {
+					root: scrollBox || null,
+					// Start the next page slightly before the end is reached, so
+					// the rows are usually there by the time the reader is.
+					rootMargin: '200px'
+				} ).observe( sentinel );
+			}
+		}
+
 		var debounceTimer = null;
 		if ( searchInput ) {
 			searchInput.addEventListener( 'input', function () {
@@ -900,30 +1238,31 @@
 			} );
 		}
 
-		if ( catSelect ) {
-			catSelect.addEventListener( 'change', function () {
-				state.cat = catSelect.value;
+		// One handler shape for all three: read the ticked boxes, write the
+		// list into state, re-filter. `change` bubbles from the checkboxes to
+		// the <details>, so the listener sits on the control itself.
+		function onMultiChange( el, write ) {
+			if ( ! el ) {
+				return;
+			}
+			el.addEventListener( 'change', function () {
+				write( multiValues( el ) );
+				syncMultiSummary( el );
 				state.page = 1;
 				state.shown = perPage;
 				apply();
 			} );
 		}
 
-		if ( tagSelect ) {
-			tagSelect.addEventListener( 'change', function () {
-				state.tag = tagSelect.value;
-				state.page = 1;
-				state.shown = perPage;
-				apply();
-			} );
-		}
-
+		onMultiChange( catSelect, function ( v ) {
+			state.cats = v;
+		} );
+		onMultiChange( tagSelect, function ( v ) {
+			state.tags = v;
+		} );
 		facetSelects.forEach( function ( sel ) {
-			sel.addEventListener( 'change', function () {
-				state.facets[ sel.getAttribute( 'data-facet-key' ) ] = sel.value;
-				state.page = 1;
-				state.shown = perPage;
-				apply();
+			onMultiChange( sel, function ( v ) {
+				state.facets[ sel.getAttribute( 'data-facet-key' ) ] = v;
 			} );
 		} );
 
@@ -971,39 +1310,119 @@
 			var link = e.target.closest ? e.target.closest( '.fdk-cat-link' ) : null;
 			if ( link ) {
 				e.preventDefault();
-				state.cat = link.getAttribute( 'data-cat' ) || '';
-				if ( catSelect ) {
-					catSelect.value = state.cat;
-				}
+				// A category link REPLACES the category filter rather than adding
+				// to it: the visitor clicked one category expecting to see that
+				// category, not to widen whatever was already selected.
+				var picked = link.getAttribute( 'data-cat' ) || '';
+				state.cats = picked ? [ picked ] : [];
+				setMultiValues( catSelect, state.cats );
 				state.page = 1;
 				apply();
 			}
 		} );
+
+		// Fold a header click into the sort stack. A plain click sorts by that
+		// column ALONE (toggling direction if it is already primary); a
+		// shift-click adds it as the next tiebreaker, or flips it if it is
+		// already in the stack. Shift+Enter does the same from the keyboard, so
+		// the feature is not mouse-only.
+		function updateSorts( col, additive ) {
+			var at = -1;
+			var i;
+			for ( i = 0; i < state.sorts.length; i++ ) {
+				if ( state.sorts[ i ].key === col ) {
+					at = i;
+					break;
+				}
+			}
+			if ( ! additive ) {
+				state.sorts = [ {
+					key: col,
+					dir: ( 0 === at && 'asc' === state.sorts[0].dir ) ? 'desc' : 'asc'
+				} ];
+				return;
+			}
+			if ( -1 !== at ) {
+				state.sorts[ at ].dir = 'asc' === state.sorts[ at ].dir ? 'desc' : 'asc';
+				return;
+			}
+			if ( isMetaSort( col ) ) {
+				dropMetaSorts();
+			}
+			if ( state.sorts.length >= MAX_SORTS ) {
+				// At the cap, REPLACE the least significant key rather than
+				// ignoring the click: a control that silently does nothing reads
+				// as broken, and the visitor's newest choice is the one they
+				// most likely meant.
+				state.sorts[ state.sorts.length - 1 ] = { key: col, dir: 'asc' };
+				return;
+			}
+			state.sorts.push( { key: col, dir: 'asc' } );
+		}
+
+		// aria-sort carries direction but cannot express PRECEDENCE, so a stack
+		// of more than one also gets a visible rank number. Without it, three
+		// sorted columns are indistinguishable from three independent ones.
+		function paintSortHeaders( scope ) {
+			scope.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
+				var col = th.getAttribute( 'data-col' );
+				var at = -1;
+				var i;
+				for ( i = 0; i < state.sorts.length; i++ ) {
+					if ( state.sorts[ i ].key === col ) {
+						at = i;
+						break;
+					}
+				}
+				var badge = th.querySelector( '.fdk-sort-rank' );
+				if ( -1 === at ) {
+					th.setAttribute( 'aria-sort', 'none' );
+					if ( badge ) {
+						badge.parentNode.removeChild( badge );
+					}
+					return;
+				}
+				th.setAttribute( 'aria-sort', 'asc' === state.sorts[ at ].dir ? 'ascending' : 'descending' );
+				if ( state.sorts.length > 1 ) {
+					if ( ! badge ) {
+						badge = document.createElement( 'span' );
+						badge.className = 'fdk-sort-rank';
+						badge.setAttribute( 'aria-hidden', 'true' );
+						th.appendChild( badge );
+					}
+					badge.textContent = String( at + 1 );
+				} else if ( badge ) {
+					badge.parentNode.removeChild( badge );
+				}
+			} );
+		}
+
+		// Bind click + Enter/Space to a header, with shift as the "add" modifier.
+		function bindSortHeader( th, run ) {
+			th.addEventListener( 'click', function ( e ) {
+				run( th.getAttribute( 'data-col' ), !! e.shiftKey );
+			} );
+			th.addEventListener( 'keydown', function ( e ) {
+				if ( 'Enter' === e.key || ' ' === e.key ) {
+					e.preventDefault();
+					run( th.getAttribute( 'data-col' ), !! e.shiftKey );
+				}
+			} );
+		}
 
 		// Column sorting, server mode: the server orders the query; a header
 		// click refetches page 1. (Only server-sortable columns get the
 		// fdk-sortable class in this mode — see FileDeck_Render.)
 		if ( serverMode ) {
 			root.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
-				function serverSort() {
-					var dir = th.getAttribute( 'aria-sort' ) === 'ascending' ? 'desc' : 'asc';
-					root.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( other ) {
-						other.setAttribute( 'aria-sort', 'none' );
-					} );
-					th.setAttribute( 'aria-sort', dir === 'asc' ? 'ascending' : 'descending' );
-					state.orderby = th.getAttribute( 'data-col' );
-					state.order = dir;
+				bindSortHeader( th, function ( col, additive ) {
+					updateSorts( col, additive );
+					paintSortHeaders( root );
 					state.page = 1;
 					applyServer( false );
-				}
-				th.addEventListener( 'click', serverSort );
-				th.addEventListener( 'keydown', function ( e ) {
-					if ( e.key === 'Enter' || e.key === ' ' ) {
-						e.preventDefault();
-						serverSort();
-					}
 				} );
 			} );
+			paintSortHeaders( root );
 		}
 
 		// Column sorting, inline mode (table + folders layouts): reorder the
@@ -1015,51 +1434,57 @@
 			var tbody = table.querySelector( 'tbody' );
 			var tableRows = Array.prototype.slice.call( tbody.querySelectorAll( 'tr' ) );
 
-			table.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
-				function toggleSort() {
-					var col = th.getAttribute( 'data-col' );
-					var current = th.getAttribute( 'aria-sort' );
-					var dir = current === 'ascending' ? -1 : 1;
-
-					table.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( other ) {
-						other.setAttribute( 'aria-sort', 'none' );
-					} );
-					th.setAttribute( 'aria-sort', dir === 1 ? 'ascending' : 'descending' );
-
+			// Compare on the whole stack, falling through to the next key only
+			// when the current one ties. An empty stack leaves the load order
+			// alone, which is what makes restoring "no sort" work.
+			function compareRows( a, b ) {
+				for ( var i = 0; i < state.sorts.length; i++ ) {
+					var col = state.sorts[ i ].key;
+					var dir = 'asc' === state.sorts[ i ].dir ? 1 : -1;
 					var sel = 'td[data-col="' + col + '"]';
+					var ac = a.querySelector( sel );
+					var bc = b.querySelector( sel );
+					var av = ac ? ac.getAttribute( 'data-sort' ) || '' : '';
+					var bv = bc ? bc.getAttribute( 'data-sort' ) || '' : '';
 					var numeric = [ 'size', 'downloads', 'id' ].indexOf( col ) !== -1;
-
-					tableRows.sort( function ( a, b ) {
-						var ac = a.querySelector( sel );
-						var bc = b.querySelector( sel );
-						var av = ac ? ac.getAttribute( 'data-sort' ) || '' : '';
-						var bv = bc ? bc.getAttribute( 'data-sort' ) || '' : '';
-						if ( numeric ) {
-							return ( parseFloat( av || '0' ) - parseFloat( bv || '0' ) ) * dir;
-						}
-						return av.localeCompare( bv ) * dir;
-					} );
-
-					tableRows.forEach( function ( row ) {
-						tbody.appendChild( row );
-					} );
-					// Re-sync the master row list to the new DOM order so
-					// pagination slices the sorted order, not the load order.
-					rows.sort( function ( a, b ) {
-						/* eslint-disable no-bitwise */
-						return ( a.compareDocumentPosition( b ) & Node.DOCUMENT_POSITION_FOLLOWING ) ? -1 : 1;
-					} );
-					apply();
-				}
-
-				th.addEventListener( 'click', toggleSort );
-				th.addEventListener( 'keydown', function ( e ) {
-					if ( e.key === 'Enter' || e.key === ' ' ) {
-						e.preventDefault();
-						toggleSort();
+					var r = numeric
+						? ( parseFloat( av || '0' ) - parseFloat( bv || '0' ) )
+						: av.localeCompare( bv );
+					if ( r ) {
+						return r * dir;
 					}
+				}
+				return 0;
+			}
+
+			function resort() {
+				paintSortHeaders( table );
+				if ( ! state.sorts.length ) {
+					return;
+				}
+				tableRows.sort( compareRows );
+				tableRows.forEach( function ( row ) {
+					tbody.appendChild( row );
+				} );
+				// Re-sync the master row list to the new DOM order so
+				// pagination slices the sorted order, not the load order.
+				rows.sort( function ( a, b ) {
+					/* eslint-disable no-bitwise */
+					return ( a.compareDocumentPosition( b ) & Node.DOCUMENT_POSITION_FOLLOWING ) ? -1 : 1;
+				} );
+			}
+
+			table.querySelectorAll( 'th.fdk-sortable' ).forEach( function ( th ) {
+				bindSortHeader( th, function ( col, additive ) {
+					updateSorts( col, additive );
+					resort();
+					apply();
 				} );
 			} );
+
+			// Restore a sort carried in the URL, so a shared link reproduces the
+			// order it was shared in and not just the filters.
+			resort();
 		} );
 
 		// ---- Preview lightbox ----
@@ -1853,7 +2278,7 @@
 			}
 		}
 
-		if ( serverMode && ! ( ( searchInput && searchInput.value.trim() ) || state.cat || state.tag || anyFacetActive() || state.orderby ) ) {
+		if ( serverMode && ! ( ( searchInput && searchInput.value.trim() ) || state.cats.length || state.tags.length || anyFacetActive() || state.sorts.length || state.page > 1 ) ) {
 			// Page 1 is already server-rendered; no fetch needed until the
 			// visitor searches, filters, sorts or pages.
 			setCount( libraryTotal, libraryTotal );

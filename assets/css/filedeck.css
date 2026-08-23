@@ -46,6 +46,25 @@
 
 .filedeck { margin: 1.5em 0; font-family: var(--fdk-font); }
 
+/* Results scroll region. Only the ROWS scroll when a library height is set —
+   the controls strip and the pagination footer stay put, because a search box
+   that scrolls out of reach is a worse library than an unbounded one.
+
+   Without a height this wrapper declares no overflow AT ALL, deliberately: any
+   value other than visible creates a scrollport, and that would break the
+   viewport-sticky table header on every default library. */
+.fdk-scroll { min-width: 0; }
+
+.fdk-scroll-fixed {
+	max-height: var(--fdk-library-height);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* Infinite scroll's watch point. Not zero-height: a zero-area element is not
+   reliably reported as intersecting. */
+.fdk-scroll-end { height: 1px; }
+
 /* Table libraries render as a self-contained card: controls strip on top,
    rows in the middle, pagination footer. Grid and folder layouts keep their
    own framing (cards / collapsible sections), so this is table-only.
@@ -217,9 +236,6 @@
 	}
 }
 
-.fdk-filter-cat,
-.fdk-filter-tag,
-.fdk-facet,
 .fdk-page-length {
 	padding: 0.45em 0.5em;
 	border: 1px solid var(--fdk-border);
@@ -227,6 +243,181 @@
 	font-size: 0.95em;
 	background: var(--fdk-surface);
 	color: inherit;
+}
+
+/* ---- Multi-select filter controls ---------------------------------------
+   A <details> disclosure: the summary is the closed control, the panel holds
+   the checkboxes.
+
+   The panel is IN FLOW, not absolutely positioned, and that is deliberate. A
+   table library is a card with overflow-x:auto — and overflow:clip once JS
+   measures that the table fits — so an absolutely positioned panel would be
+   clipped by its own container on the common path. In-flow costs a little
+   layout shift on open and cannot be cut off. */
+.fdk-multi {
+	position: relative;
+	align-self: flex-start;
+	font-size: 0.95em;
+}
+
+.fdk-multi-toggle {
+	display: flex;
+	align-items: center;
+	gap: 0.4em;
+	padding: 0.45em 0.6em;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface);
+	color: inherit;
+	cursor: pointer;
+	list-style: none;
+	white-space: nowrap;
+}
+
+.fdk-multi-toggle::-webkit-details-marker { display: none; }
+
+.fdk-multi-toggle::after {
+	content: "";
+	width: 0.45em;
+	height: 0.45em;
+	border-right: 2px solid currentColor;
+	border-bottom: 2px solid currentColor;
+	transform: rotate(45deg) translate(-0.1em, -0.1em);
+	opacity: 0.55;
+}
+
+.fdk-multi[open] > .fdk-multi-toggle::after {
+	transform: rotate(-135deg) translate(-0.15em, -0.15em);
+}
+
+.fdk-multi.has-selection > .fdk-multi-toggle {
+	border-color: var(--fdk-accent);
+	box-shadow: inset 0 0 0 1px var(--fdk-accent);
+}
+
+.fdk-multi-toggle:focus-visible {
+	outline: 2px solid var(--fdk-accent);
+	outline-offset: 2px;
+}
+
+.fdk-multi-panel {
+	margin-top: 0.35em;
+	padding: 0.35em;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface);
+	box-shadow: var(--fdk-shadow);
+	max-height: 16em;
+	overflow-y: auto;
+	min-width: 12em;
+}
+
+.fdk-multi-opt {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	padding: 0.3em 0.4em;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.fdk-multi-opt:hover { background: var(--fdk-surface-2); }
+
+.fdk-multi-opt[hidden] { display: none; }
+
+.fdk-multi-name { flex: 1 1 auto; }
+
+.fdk-multi-count {
+	color: var(--fdk-muted);
+	font-size: 0.85em;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Heading-row filters. The controls are the same elements as in the bar
+   above — only the mount point differs — so they need placement, not restyling.
+   vertical-align: top keeps a row of controls aligned when one of them is open
+   and therefore much taller than its neighbours. */
+.fdk-filter-row td {
+	padding: 0.4em 0.75em 0.6em;
+	vertical-align: top;
+	background: var(--fdk-surface);
+	border-bottom: 1px solid var(--fdk-border);
+}
+
+.fdk-filter-row .fdk-multi { font-size: 0.9em; }
+
+/* ---- Active filter chips ------------------------------------------------ */
+.fdk-active {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4em;
+	margin-bottom: 0.85em;
+}
+
+.fdk-active[hidden] { display: none; }
+
+.fdk-active-label {
+	color: var(--fdk-muted);
+	font-size: 0.85em;
+}
+
+.fdk-active-chips {
+	display: contents;
+}
+
+.fdk-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	padding: 0.2em 0.5em;
+	border: 1px solid var(--fdk-border);
+	border-radius: 999px;
+	background: var(--fdk-surface-2);
+	color: inherit;
+	font-size: 0.85em;
+	cursor: pointer;
+}
+
+/* The × is decorative — the accessible name is on the button itself. */
+.fdk-chip::after {
+	content: "\00d7";
+	font-size: 1.15em;
+	line-height: 1;
+	opacity: 0.6;
+}
+
+.fdk-chip:hover { border-color: var(--fdk-accent); }
+
+.fdk-chip:hover::after { opacity: 1; }
+
+.fdk-active-clear {
+	padding: 0.2em 0.4em;
+	border: 0;
+	background: none;
+	color: var(--fdk-muted);
+	font-size: 0.85em;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+/* ---- Multi-column sort rank --------------------------------------------
+   aria-sort carries direction but has no way to say "second". Without this
+   badge three sorted columns look like three unrelated ones. */
+.fdk-sort-rank {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.25em;
+	height: 1.25em;
+	margin-left: 0.35em;
+	padding: 0 0.25em;
+	border-radius: 999px;
+	background: var(--fdk-accent);
+	color: #fff;
+	font-size: 0.7em;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
 }
 
 .fdk-facet-range {
@@ -991,13 +1182,44 @@ body.fdk-modal-open {
 		font-size: 1em;
 	}
 
-	.fdk-table thead {
+	/* Hide the HEADER ROW, not the whole <thead>. Clipping the thead also
+	   clipped the heading-filter row inside it, so turning on
+	   filter_position="headings" silently removed every filter on a phone —
+	   the one thing that mount point promises never to do. */
+	.fdk-table thead tr:not(.fdk-filter-row) {
 		position: absolute;
 		width: 1px;
 		height: 1px;
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 		white-space: nowrap;
+	}
+
+	/* With the cards restacked there are no columns to sit under, so the
+	   filters become an ordinary wrapped row above them — the same place the
+	   default bar would have put them. */
+	.fdk-table thead,
+	.fdk-filter-row,
+	.fdk-filter-row td {
+		display: block;
+	}
+
+	.fdk-filter-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5em;
+		margin-bottom: 1em;
+	}
+
+	.fdk-filter-row td {
+		padding: 0;
+		border: 0;
+		background: none;
+	}
+
+	/* A column with no filter would otherwise leave a gap in the row. */
+	.fdk-filter-row td:empty {
+		display: none;
 	}
 
 	.fdk-table tbody,

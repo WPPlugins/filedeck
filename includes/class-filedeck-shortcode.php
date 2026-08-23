@@ -88,6 +88,8 @@ class FileDeck_Shortcode {
 				'dl_text'               => '',
 				'image_lightbox'        => '',
 				'wrap'                  => '',
+				'height'                => '',
+				'filter_position'       => '',
 				'scroll_offset'         => '',
 			),
 			$atts,
@@ -101,6 +103,12 @@ class FileDeck_Shortcode {
 				return '' !== $v && null !== $v;
 			}
 		);
+
+		// [filedeck height="600px"] — same setting, shorter name at the call site.
+		if ( ! empty( $args['height'] ) ) {
+			$args['library_height'] = $args['height'];
+		}
+		unset( $args['height'] );
 
 		// Short aliases: [filedeck scheme="dark" preset="minimal"].
 		if ( ! empty( $args['scheme'] ) ) {

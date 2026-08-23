@@ -7,6 +7,12 @@
  * types, taxonomies, meta keys, options, term meta and custom tables in place;
  * public URLs are unaffected (rewrite slugs were always words, not prefixes).
  *
+ * Beyond that one-off, this class carries the version ledger: it records the
+ * version whose data shape is currently on disk and fires `filedeck_upgraded`
+ * once per version change, so a module can run a data task when the version it
+ * needs has been crossed. Premium modules subscribe to that action rather than
+ * free core knowing anything about them.
+ *
  * @package FileDeck
  */
 
@@ -20,14 +26,64 @@ class FileDeck_Upgrade {
 	const FLAG = 'filedeck_prefix_migrated';
 
 	/**
+	 * Version whose data shape is on disk. Written after each version's tasks
+	 * run, so the gap between it and FILEDECK_VERSION is the work still owed.
+	 */
+	const DATA_VERSION = 'filedeck_data_version';
+
+	/**
 	 * Hook registrations. Runs early so the renamed data is in place before
 	 * anything queries it on this request.
 	 */
 	public static function init() {
-		if ( get_option( self::FLAG ) ) {
+		if ( ! get_option( self::FLAG ) ) {
+			self::migrate_prefixes();
+		}
+
+		// Version tasks run LATE, not here: premium modules register their
+		// `filedeck_upgraded` listeners from `filedeck_init_modules`, which
+		// fires after this method. Dispatching inline would fire the action
+		// into an empty listener list and silently skip every premium task —
+		// while still recording the new version, so it would never retry.
+		add_action( 'filedeck_init_modules', array( __CLASS__, 'run_version_tasks' ), 99 );
+	}
+
+	/**
+	 * Fire `filedeck_upgraded` once per version change, then record the new
+	 * version. Listeners receive the version being upgraded FROM and the one
+	 * being upgraded TO, and are responsible for their own idempotence.
+	 */
+	public static function run_version_tasks() {
+		$from = (string) get_option( self::DATA_VERSION, '' );
+
+		if ( '' === $from ) {
+			// First boot under the ledger. The prefix flag has stored a version
+			// string since 2.0.0 and is written on fresh installs too, so it
+			// dates the install: a site created on today's build reads as
+			// today's version and correctly skips every back-fill. Anything
+			// unparseable is treated as ancient — listeners are idempotent and
+			// scoped, so an over-broad `from` costs a no-op, not damage.
+			$from = (string) get_option( self::FLAG, '' );
+			if ( ! preg_match( '/^\d+\.\d+/', $from ) ) {
+				$from = '0';
+			}
+		}
+
+		if ( FILEDECK_VERSION === $from ) {
 			return;
 		}
-		self::migrate_prefixes();
+
+		/**
+		 * One version change, once. Listeners must be safe to run twice: this
+		 * fires again if the option write below is lost, and a site can move
+		 * across several versions in one jump.
+		 *
+		 * @param string $from Version whose data shape was on disk.
+		 * @param string $to   Version now running.
+		 */
+		do_action( 'filedeck_upgraded', $from, FILEDECK_VERSION );
+
+		update_option( self::DATA_VERSION, FILEDECK_VERSION, true );
 	}
 
 	/**
