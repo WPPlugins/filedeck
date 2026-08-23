@@ -158,6 +158,18 @@ class FileDeck_Admin {
 	 */
 	public static function bulk_actions( $actions ) {
 		$actions['filedeck_assign_cat'] = __( 'Assign category…', 'filedeck' );
+		// WordPress's own Bulk Edit already covers taxonomies, status and
+		// author, so these are only the things it cannot reach: FileDeck's own
+		// access meta. Re-categorising 3,000 imported documents is what core
+		// handles; making 3,000 of them logged-in-only is what it cannot.
+		//
+		// Pro-gated through the same filter pattern as zip/leads: this class is
+		// free core, so without the gate the wordpress.org build would ship
+		// working access control that every surface sells as Pro.
+		if ( apply_filters( 'filedeck_supports_bulk_access', false ) ) {
+			$actions['filedeck_vis_public']    = __( 'Access: make public', 'filedeck' );
+			$actions['filedeck_vis_logged_in'] = __( 'Access: logged-in users only', 'filedeck' );
+		}
 		return $actions;
 	}
 
@@ -171,6 +183,55 @@ class FileDeck_Admin {
 	 * @return string
 	 */
 	public static function handle_bulk( $redirect, $action, $post_ids ) {
+		$visibility = array(
+			'filedeck_vis_public'    => '',
+			'filedeck_vis_logged_in' => 'logged_in',
+		);
+		if ( isset( $visibility[ $action ] ) && apply_filters( 'filedeck_supports_bulk_access', false ) ) {
+			// current_user_can per document, not once for the screen: the bulk
+			// checkbox column is rendered by core for anything the user can see,
+			// and "can list it" is not "can change its access".
+			$changed = 0;
+			foreach ( (array) $post_ids as $post_id ) {
+				$post_id = (int) $post_id;
+				if ( ! current_user_can( 'edit_post', $post_id ) ) {
+					continue;
+				}
+				if ( '' === $visibility[ $action ] ) {
+					delete_post_meta( $post_id, '_filedeck_visibility' );
+				} else {
+					update_post_meta( $post_id, '_filedeck_visibility', $visibility[ $action ] );
+				}
+				// Never leave assignment rows behind on a document that is no
+				// longer assigned — they would come back to life if it were ever
+				// set to "specific people" again.
+				delete_post_meta( $post_id, FileDeck_Access::META_USERS );
+
+				// THE PART THAT IS NOT OPTIONAL. Every other writer of
+				// _filedeck_visibility goes through save_post, which is what
+				// FileDeck_Files::sync() is hooked to — it decides whether the
+				// file belongs in the deny-all vault or in public uploads.
+				// Writing the meta directly hides the document from libraries
+				// while its file stays anonymously downloadable at its
+				// wp-content/uploads URL (and enumerable via wp/v2/media). The
+				// same applies in reverse: de-restricting must bring the file
+				// back out of the vault.
+				if ( class_exists( 'FileDeck_Files' ) ) {
+					FileDeck_Files::sync( $post_id );
+				}
+				if ( class_exists( 'FileDeck_Thumbnails' ) && method_exists( 'FileDeck_Thumbnails', 'revoke_if_restricted' ) ) {
+					FileDeck_Thumbnails::revoke_if_restricted( $post_id );
+				}
+				// The blob refresh is hooked to added_/updated_post_meta but NOT
+				// deleted_post_meta, so "make public" would otherwise leave the
+				// document publicly listed and permanently unsearchable by its
+				// own excerpt, tags and filename.
+				FileDeck_Post_Type::update_search_blob( $post_id );
+				$changed++;
+			}
+			return add_query_arg( 'filedeck_bulk_access', $changed, $redirect );
+		}
+
 		if ( 'filedeck_assign_cat' !== $action ) {
 			return $redirect;
 		}
@@ -226,6 +287,13 @@ class FileDeck_Admin {
 	 * Admin notice after a bulk recategorize.
 	 */
 	public static function bulk_notice() {
+		if ( isset( $_REQUEST['filedeck_bulk_access'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$n = absint( $_REQUEST['filedeck_bulk_access'] ); // phpcs:ignore WordPress.Security.NonceVerification
+			printf(
+				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+				esc_html( sprintf( /* translators: %d: document count */ _n( 'Access changed on %d document.', 'Access changed on %d documents.', $n, 'filedeck' ), $n ) )
+			);
+		}
 		if ( ! isset( $_REQUEST['filedeck_recategorized'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return;
 		}

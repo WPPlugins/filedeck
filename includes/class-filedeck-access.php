@@ -20,12 +20,26 @@ class FileDeck_Access {
 	// no serialized-array LIKE fragility. Written by the premium build's
 	// FileDeck_Clients UI; enforced here regardless of licence.
 	const TERM_USER     = 'filedeck_allowed_user';
+
+	// Per-DOCUMENT assignment: one row per assigned user (multiple post-meta
+	// rows with this key, each an int user ID), mirroring TERM_USER above so
+	// both directions stay exact-match rather than serialized-array LIKE.
+	// Written by the premium build's document controls; enforced here
+	// regardless of licence, like every other restriction.
+	const META_USERS    = '_filedeck_allowed_users';
 	const COOKIE_PREFIX = 'filedeck_cat_';
 
 	/**
 	 * Hook registrations.
 	 */
 	public static function init() {
+		// A deleted user must not keep an assignment. On multisite this is not
+		// housekeeping: remove_user_from_blog leaves the network account, its
+		// session and its user ID intact, so a stale row would still match both
+		// can_view() and the SQL clause — access to a site they were removed
+		// from, invisible to the admin because the picker is per-blog.
+		add_action( 'deleted_user', array( __CLASS__, 'forget_user' ) );
+		add_action( 'remove_user_from_blog', array( __CLASS__, 'forget_user' ) );
 		// ENFORCEMENT runs regardless of edition/licence — a lapsed licence must
 		// never silently expose restricted documents, and restricted documents
 		// must not leak through WordPress's own surfaces (core search, feeds,
@@ -171,7 +185,14 @@ class FileDeck_Access {
 		// multiply out one row per postmeta row per document across the whole
 		// library. See FileDeck_Query for the measurement.
 		$hidden      = is_user_logged_in() ? array( 'author' ) : array( 'logged_in', 'author' );
-		$ex['where'] = array( 'visibility_not_in' => $hidden );
+		$ex['where'] = array(
+			'visibility_not_in' => $hidden,
+			// NOT in $hidden: a 'users' document has to stay visible to the
+			// people it is assigned to, which is the whole point of it. The
+			// dedicated clause expresses "mine, or not a users-document" in
+			// SQL so a non-assignee never sees the title.
+			'users_unless_assigned' => get_current_user_id(),
+		);
 
 		// Category restrictions the visitor fails (wrong/no role, a locked
 		// password category, or a client area they're not assigned to).
@@ -210,7 +231,12 @@ class FileDeck_Access {
 	 */
 	public static function anonymous_query_exclusions() {
 		$ex          = array();
-		$ex['where'] = array( 'visibility_not_in' => array( 'logged_in', 'author' ) );
+		$ex['where'] = array(
+			'visibility_not_in' => array( 'logged_in', 'author' ),
+			// 0 is nobody: no assignment row is ever written for user 0, so
+			// every 'users' document is excluded from an anonymous render.
+			'users_unless_assigned' => 0,
+		);
 
 		// Every restricted category fails for an anonymous visitor: role and
 		// client-area restrictions definitionally, password locks because the
@@ -762,6 +788,20 @@ class FileDeck_Access {
 	}
 
 	/**
+	 * Drop every per-document assignment for a user who is going away.
+	 *
+	 * @param int $user_id User being deleted or removed from this site.
+	 */
+	public static function forget_user( $user_id ) {
+		$user_id = (int) $user_id;
+		if ( $user_id ) {
+			// delete_post_meta_by_key would take the whole key; this removes
+			// only rows whose value is this user, across every document.
+			delete_metadata( 'post', 0, self::META_USERS, (string) $user_id, true );
+		}
+	}
+
+	/**
 	 * Can the current user view a document?
 	 *
 	 * @param int $post_id Document ID.
@@ -779,6 +819,15 @@ class FileDeck_Access {
 		$visibility = (string) get_post_meta( $post_id, '_filedeck_visibility', true );
 		if ( 'logged_in' === $visibility && ! is_user_logged_in() ) {
 			return false;
+		}
+		if ( 'users' === $visibility ) {
+			if ( ! is_user_logged_in() ) {
+				return false;
+			}
+			$assigned = array_map( 'intval', (array) get_post_meta( $post_id, self::META_USERS, false ) );
+			if ( ! in_array( get_current_user_id(), $assigned, true ) ) {
+				return false;
+			}
 		}
 		if ( 'author' === $visibility ) {
 			$post = get_post( $post_id );

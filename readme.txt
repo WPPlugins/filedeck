@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.68.0
+Stable tag: 2.70.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,13 +65,13 @@ If you're looking for a Download Monitor alternative, a WordPress Download Manag
 Upgrade for the features organizations need — from $59/year, and your renewal never increases:
 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
-* **Access control & protected files** – role and password restrictions (on categories or any single document) with a deny-all vault and signed, expiring download links — direct file URLs stop working
+* **Access control & protected files** – role and password restrictions (on categories or any single document), plus assigning a document to specific named people — hidden entirely from everyone else, not padlocked with a deny-all vault and signed, expiring download links — direct file URLs stop working
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
 * **Automatic PDF thumbnails** – plus Office, audio and video previews and inline embeds on top of the free PDF/image lightbox and embed
 * **Self-hosted PDF viewer** – embedded PDFs render from your own server with zoom, in-document find, print and full screen; because no external viewer service is involved, protected files, signed links and watermarked documents all display. Popup mode opens any embed in an overlay that loads only when clicked
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
-* **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, and multi-select zip downloads
+* **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, multi-select zip downloads, and Download all on a folder
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
@@ -170,6 +170,23 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.70.1 =
+* Fixed (Pro): the new bulk access actions changed a document's visibility without moving its file into the protected vault, so documents bulk-restricted in 2.70.0 were hidden from libraries while their files stayed publicly reachable. Re-apply the access change on any documents you bulk-restricted, or re-save them, and the files will be protected correctly.
+* Fixed (Pro): a document assigned to specific people is now visible to administrators in libraries, as described. It was being hidden from them too.
+* Fixed (Pro): the list of people on a document now always includes everyone already assigned, however many users the site has. Previously, on sites with more than 200 users, re-saving a document could drop an assignee who was not shown.
+* Fixed (Pro): the people picker is only shown to users who are allowed to list site users, and email addresses are hidden from anyone who is not.
+* Fixed (Pro): deleting a user, or removing them from a site, now clears their document assignments.
+* Fixed (Pro): "Download all" on a folder now downloads the documents you can see, rather than the whole folder, when a search or filter is narrowing it.
+
+= 2.70.0 =
+* Added (Pro): assign a document to specific people. Only they (and administrators) can see or download it — and it does not appear in anyone else's library at all, not even as a locked row, so one client can never learn what another client has.
+* Added (Pro): "Download all" on a folder, which zips everything in it in one go. It passes the same lead-capture, terms and bot checks as any other download.
+* Added (Pro): bulk access changes from the Documents list — make a selection public or logged-in-only in one action, for reorganising a large import.
+
+= 2.69.0 =
+* Fixed: a library added to the page after it loads — by a page builder's tabs or popup, a theme's own scripting, or anything else that inserts content later — now starts properly instead of rendering correctly and then doing nothing. Previously its search box, filters and sortable columns were all inert, with nothing to indicate why.
+* Added (developers): `window.filedeckInit( element )` starts any library that isn't already running, and each one fires a bubbling `fdk:ready` event as it starts. Safe to call more than once — a library that is already running is left alone.
 
 = 2.68.0 =
 * Added: filters are multi-select — pick several categories, tags or custom-field values at once and the library shows documents matching any of them. Different filters still narrow each other.

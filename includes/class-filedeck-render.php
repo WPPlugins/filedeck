@@ -551,6 +551,24 @@ class FileDeck_Render {
 			'orderby'        => in_array( $args['sort_by'], array( 'title', 'date', 'modified', 'menu_order' ), true ) ? $args['sort_by'] : 'title',
 			'order'          => ( 'desc' === strtolower( (string) $args['sort_order'] ) ) ? 'DESC' : 'ASC',
 			'no_found_rows'  => true,
+			// UNCONDITIONAL, unlike every other access exclusion here.
+			// Restricted documents normally still render, as a padlock row, and
+			// only hide_protected removes them — that is deliberate, because a
+			// locked row is an invitation to log in. A 'users' document is the
+			// one case where the row itself is the disclosure: in a client
+			// portal it would tell every client the names of every other
+			// client's files. So it leaves the query for anyone not assigned to
+			// it, whatever hide_protected says. Embed context resolves this to
+			// user 0 and drops all of them.
+			// Managers are exempt, mirroring FileDeck_Access::can_view() and
+			// visitor_query_exclusions(). Without this an administrator could
+			// not see a document they had assigned to someone else in ANY
+			// library — while readme.txt, the changelog and the metabox all
+			// promise they can. The owner of the site must be able to audit
+			// what they have handed out.
+			FileDeck_Query::VAR => current_user_can( 'manage_options' )
+				? array()
+				: array( 'users_unless_assigned' => get_current_user_id() ),
 		);
 
 		$tax_query = array();
@@ -2347,6 +2365,10 @@ class FileDeck_Render {
 					<?php echo $folder_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- icon markup from a trusted filter (default glyph or a built-in SVG). ?>
 					<?php echo esc_html( $name ); ?>
 					<span class="fdk-folder-count"><?php echo esc_html( (string) count( $group ) ); ?></span>
+					<?php if ( ! empty( $features['zip'] ) ) : ?>
+						<?php // Ticks this folder's rows and presses the real zip button, so it inherits every gate that button already passes — lead capture, terms, bot check. A second download path would be a second place for those to be forgotten. ?>
+						<button type="button" class="fdk-folder-zip"><?php esc_html_e( 'Download all', 'filedeck' ); ?></button>
+					<?php endif; ?>
 				</summary>
 				<div class="fdk-folder-body">
 					<?php self::render_table( $group, $columns, $args, $features ); ?>

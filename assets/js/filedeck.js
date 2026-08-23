@@ -1987,6 +1987,56 @@
 			}
 		} );
 
+		// "Download all" on a folder. Deliberately NOT its own download path:
+		// it ticks that folder's rows and presses the existing zip button, so
+		// it passes the lead-capture, terms and bot gates that button already
+		// passes. A parallel path is exactly how a gate gets skipped.
+		root.addEventListener( 'click', function ( e ) {
+			var btn = e.target.closest ? e.target.closest( '.fdk-folder-zip' ) : null;
+			if ( ! btn ) {
+				return;
+			}
+			// It lives inside <summary>; without this the click just toggles
+			// the folder open and shut.
+			e.preventDefault();
+			e.stopPropagation();
+
+			var folder = btn.closest( '.fdk-folder' );
+			var zipBtn = root.querySelector( '.fdk-zip-btn' );
+			if ( ! folder || ! zipBtn ) {
+				return;
+			}
+			// Gathered from the checkboxes, not from every row: a restricted row
+			// renders without one, so it is skipped here as well as refused by
+			// the server.
+			// VISIBLE rows only. Filtering hides rows with [hidden] rather than
+			// removing them, so a search that narrows a folder to 3 of 60 would
+			// otherwise zip all 60 — "Download all" meaning something different
+			// from what is on screen.
+			var boxes = Array.prototype.filter.call(
+				folder.querySelectorAll( '.fdk-select' ),
+				function ( cb ) {
+					var row = cb.closest( 'tr' );
+					return ! row || ! row.hidden;
+				}
+			);
+			if ( ! boxes.length ) {
+				return;
+			}
+			selected = {};
+			boxes.forEach( function ( cb ) {
+				cb.checked = true;
+				selected[ cb.value ] = true;
+			} );
+			root.querySelectorAll( '.fdk-select' ).forEach( function ( cb ) {
+				if ( ! selected[ cb.value ] ) {
+					cb.checked = false;
+				}
+			} );
+			updateBulkBar();
+			zipBtn.click();
+		} );
+
 		// Build and download the zip. Hoisted so the lead-capture form handler
 		// above can call it once a bulk lead token has been issued.
 		function requestZip( leadToken ) {
@@ -2288,8 +2338,51 @@
 		}
 	}
 
+	/**
+	 * Start every library beneath `root` (default: the whole document) that is
+	 * not already running, announcing each one with a bubbling `fdk:ready`.
+	 *
+	 * Public as `window.filedeckInit` so anything that puts a library into the
+	 * page AFTER load can start it: page-builder tabs and popups, our own embed
+	 * loader, a theme swapping one library for another. Until this existed,
+	 * boot() ran once on DOMContentLoaded and nothing else could — so an
+	 * injected library rendered perfectly and then did nothing at all. No
+	 * search, no filters, no sorting, and no error to explain why.
+	 *
+	 * Idempotent: a root is stamped `data-fdk-ready` and skipped thereafter, so
+	 * calling this again — or over a page already running — cannot double-bind
+	 * a control. That matters more than it sounds: a twice-bound sort header
+	 * toggles twice per click and reads as a header that ignores you.
+	 *
+	 * @param {Element|Document} [root] Scope to search. Defaults to document.
+	 */
+	function filedeckInit( root ) {
+		var scope = ( root && root.querySelectorAll ) ? root : document;
+		// Index against EVERY library in the document, not just the ones being
+		// started here. fdkIdx namespaces an instance's URL share-state and
+		// position is the only stable key (see initLibrary), so a library
+		// injected next to two existing ones must be index 2 — counting only
+		// its own batch would make it 0 and collide with the first library's
+		// bookmarked links.
+		Array.prototype.slice.call( document.querySelectorAll( '.filedeck' ) ).forEach( function ( el, i ) {
+			if ( scope !== document && el !== scope && ! scope.contains( el ) ) {
+				return;
+			}
+			if ( el.getAttribute( 'data-fdk-ready' ) ) {
+				return;
+			}
+			// Stamped BEFORE initLibrary runs: if one library throws, a later
+			// call must not run over its half-attached listeners.
+			el.setAttribute( 'data-fdk-ready', '1' );
+			initLibrary( el, i );
+			el.dispatchEvent( new CustomEvent( 'fdk:ready', { bubbles: true } ) );
+		} );
+	}
+
+	window.filedeckInit = filedeckInit;
+
 	function boot() {
-		document.querySelectorAll( '.filedeck' ).forEach( initLibrary );
+		filedeckInit( document );
 	}
 
 	// Inline embed full-screen toggle. Delegated on the document because embeds

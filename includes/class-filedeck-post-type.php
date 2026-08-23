@@ -538,6 +538,20 @@ class FileDeck_Post_Type {
 				'auth_callback'     => $meta_auth,
 			)
 		);
+		// Per-document user assignment: MULTIPLE rows, one int user ID each —
+		// single => false is load-bearing, the enforcement query matches a row
+		// per user rather than parsing a serialized array.
+		register_post_meta(
+			self::POST_TYPE,
+			FileDeck_Access::META_USERS,
+			array(
+				'type'              => 'integer',
+				'single'            => false,
+				'show_in_rest'      => false,
+				'sanitize_callback' => 'absint',
+				'auth_callback'     => $meta_auth,
+			)
+		);
 		register_post_meta(
 			self::POST_TYPE,
 			'_filedeck_file_type',

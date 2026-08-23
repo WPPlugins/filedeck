@@ -91,6 +91,14 @@ class FileDeck_Query {
 	 * - `has_file => true`
 	 *     A `_filedeck_file_id` or a `_filedeck_external_url`. A document with
 	 *     neither renders as an empty, un-clickable row.
+	 * - `users_unless_assigned => int`
+	 *     Not a `users`-visibility document, OR one this user id is assigned to.
+	 *     Expressed in SQL rather than left to the per-row check on purpose: a
+	 *     `users` document is somebody's private file, so a non-assignee must not
+	 *     see its TITLE in a listing, let alone open it. Padlocking the row (what
+	 *     category restrictions do) would tell every client in a portal what
+	 *     every other client has. Pass 0 for an anonymous visitor — no assignment
+	 *     row is ever written for user 0, so the clause excludes all of them.
 	 * - `visibility_not_in => string[]`
 	 *     No `_filedeck_visibility`, or one whose value is outside the given
 	 *     list. The SQL counterpart of the per-row access check, needed because
@@ -132,6 +140,16 @@ class FileDeck_Query {
 				" AND EXISTS ( SELECT 1 FROM {$meta} fdk_file WHERE fdk_file.post_id = {$posts}.ID AND fdk_file.meta_key IN ( %s, %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names from $wpdb.
 				'_filedeck_file_id',
 				'_filedeck_external_url'
+			);
+		}
+
+		if ( isset( $clauses['users_unless_assigned'] ) ) {
+			$where .= $wpdb->prepare(
+				" AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_uv WHERE fdk_uv.post_id = {$posts}.ID AND fdk_uv.meta_key = %s AND fdk_uv.meta_value = %s ) OR EXISTS ( SELECT 1 FROM {$meta} fdk_ua WHERE fdk_ua.post_id = {$posts}.ID AND fdk_ua.meta_key = %s AND fdk_ua.meta_value = %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_visibility',
+				'users',
+				FileDeck_Access::META_USERS,
+				(string) (int) $clauses['users_unless_assigned']
 			);
 		}
 
