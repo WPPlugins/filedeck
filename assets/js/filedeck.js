@@ -191,6 +191,109 @@
 		// key in data-facet-key; matching + live counts run off the inline index.
 		var facetSelects = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet' ) );
 
+		// ---- Filter panels open as an overlay, not in flow --------------------
+		// Leaving the panel in flow pushed the whole table down the page every
+		// time somebody opened a filter. It cannot simply be absolutely
+		// positioned either: with filter_position="headings" it sits inside
+		// <thead> inside .fdk-table inside .fdk-scroll inside a card that clips,
+		// and any of those can become a transform containing block once a theme
+		// is involved. The top layer is outside all of it.
+		//
+		// The popover attribute is set HERE and never in the markup: a browser
+		// that understands it hides the element until it is shown, so markup
+		// that carried it would leave the panel invisible wherever this script
+		// did not run. Where the API is missing, nothing below happens and the
+		// panel stays in flow as before.
+		function popoverSupported() {
+			// Checked on call, not cached in a var: a `var` here was hoisted as
+			// undefined past the binding loop below, so every panel silently
+			// bailed out and stayed in flow — the exact bug this replaced.
+			return 'function' === typeof document.createElement( 'div' ).showPopover;
+		}
+
+		function placePanel( details ) {
+			var summary = details.querySelector( 'summary' );
+			var panel = details.querySelector( '.fdk-multi-panel' );
+			if ( ! summary || ! panel ) {
+				return;
+			}
+			var r = summary.getBoundingClientRect();
+			var gap = 6;
+			var edge = 8;
+
+			// Clear any clamp from a previous open before measuring, or the
+			// panel keeps shrinking each time it is used near an edge.
+			panel.style.maxHeight = '';
+			var natural = panel.offsetHeight;
+			var below = window.innerHeight - r.bottom - gap - edge;
+			var above = r.top - gap - edge;
+
+			// Below unless it genuinely does not fit and there is more room
+			// above. Then CLAMP rather than just flipping: a very long category
+			// list does not fit in either direction on a short window, and a
+			// panel that runs off the screen is worse than one that scrolls.
+			var goAbove = natural > below && above > below;
+			var room = goAbove ? above : below;
+			if ( natural > room ) {
+				panel.style.maxHeight = Math.max( 120, room ) + 'px';
+			}
+			var h = Math.min( natural, Math.max( 120, room ) );
+
+			panel.style.top = ( goAbove ? Math.max( edge, r.top - h - gap ) : r.bottom + gap ) + 'px';
+			panel.style.left = Math.max( edge, Math.min( r.left, window.innerWidth - panel.offsetWidth - edge ) ) + 'px';
+			panel.style.minWidth = r.width + 'px';
+		}
+
+		function bindPanel( details ) {
+			if ( ! popoverSupported() || ! details ) {
+				return;
+			}
+			var panel = details.querySelector( '.fdk-multi-panel' );
+			if ( ! panel ) {
+				return;
+			}
+			panel.setAttribute( 'popover', 'auto' );
+
+			var reposition = function () {
+				if ( details.open ) {
+					placePanel( details );
+				}
+			};
+
+			details.addEventListener( 'toggle', function () {
+				if ( details.open ) {
+					try {
+						panel.showPopover();
+					} catch ( e ) {
+						return; // Already open, or the element is not connected.
+					}
+					placePanel( details );
+					// Capture phase: the page is not the only thing that can
+					// scroll under this — the library card and the fixed-height
+					// results box both can.
+					window.addEventListener( 'scroll', reposition, true );
+					window.addEventListener( 'resize', reposition );
+				} else {
+					window.removeEventListener( 'scroll', reposition, true );
+					window.removeEventListener( 'resize', reposition );
+					try {
+						panel.hidePopover();
+					} catch ( e ) {} // Already hidden.
+				}
+			} );
+
+			// Light dismiss and Escape close the popover directly, so the
+			// <details> has to be told — otherwise its arrow still says open and
+			// the next click does nothing.
+			panel.addEventListener( 'toggle', function ( e ) {
+				if ( 'closed' === e.newState && details.open ) {
+					details.open = false;
+				}
+			} );
+		}
+
+		root.querySelectorAll( '.fdk-multi' ).forEach( bindPanel );
+
 		// Checked values of one multi-select control, in DOM order.
 		function multiValues( el ) {
 			if ( ! el ) {

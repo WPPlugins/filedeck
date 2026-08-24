@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.71.0
+Stable tag: 2.71.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -170,6 +170,12 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.71.2 =
+* Fixed: on a short browser window, a filter with a long list of categories now shrinks and scrolls rather than running off the top or bottom of the screen.
+
+= 2.71.1 =
+* Fixed: opening a category, tag or custom-field filter pushed the whole document table down the page. The filter panel now opens over the library instead of inside it, so nothing moves, and it closes when you click away or press Escape.
 
 = 2.71.0 =
 * Added: the free version now says what the paid tiers add, at the point it is relevant — a preview of the Visibility control on the document screen, the Settings sections Pro adds, a note when another document plugin on the same site has documents FileDeck could import, and a note about searching inside files once a library grows past a few hundred documents. Each one is dismissible for good, none of them block anything, and nothing that worked before has been locked or removed.

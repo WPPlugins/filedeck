@@ -312,6 +312,36 @@
 	min-width: 12em;
 }
 
+/* OVERLAY, via the top layer. An earlier version left the panel in flow and
+   accepted the layout shift, on the grounds that a table library is a card with
+   overflow-x:auto (overflow:clip once JS measures the table fits) and an
+   absolutely positioned panel would be clipped by its own container. That was
+   true, and the shift was much worse than "a little": opening a filter pushed
+   the whole table down the page.
+
+   position:absolute cannot solve it — with filter_position="headings" the panel
+   sits inside <thead> inside .fdk-table inside .fdk-scroll inside the card, so
+   there are several clipping ancestors, and any of them can also be a transform
+   containing block once a theme gets involved. The top layer is outside all of
+   it: no ancestor overflow, z-index or transform can reach it.
+
+   The `popover` attribute is added by JS, never by the markup — a browser that
+   knows the attribute hides the element until it is shown, so hard-coding it
+   would leave the panel invisible wherever the script did not run. Without JS,
+   or on a browser without the API, none of this applies and the panel stays in
+   flow exactly as before. */
+.fdk-multi-panel:popover-open {
+	position: fixed;
+	margin: 0;
+	inset: auto;
+	border-color: var(--fdk-border);
+}
+
+/* The popover's own backdrop would dim the page behind a filter dropdown. */
+.fdk-multi-panel::backdrop {
+	background: transparent;
+}
+
 .fdk-multi-opt {
 	display: flex;
 	align-items: center;
