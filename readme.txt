@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.71.2
+Stable tag: 2.72.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -170,6 +170,18 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.72.0 =
+* Security and reliability improvements across document access, imports and outbound email.
+* Changed (Pro): per-role daily download allowances apply to signed-in visitors, counted per person. If you have per-role allowances configured, check the numbers under Documents > Settings > Downloads after updating — some may not have been taking effect.
+* Changed (Pro): documents with a download limit, and sites with download allowances configured, are no longer served to automated clients such as search engines, link previews and uptime monitors. A bot can no longer spend a limited document's allowance, and people are unaffected.
+* Changed (Pro): the activity log records the signed-in person against downloads, terms acceptances and acknowledgements, and files acknowledgements, transmittals, retention and access reviews under their own event types rather than counting them as downloads. Existing reports will change shape accordingly.
+* Changed (Pro): importing from another document plugin no longer publishes items the source was keeping out of public view — where the source stores documents as posts, anything draft, pending or private arrives as a FileDeck draft for you to review and publish.
+* Changed (AI): a watermarked PDF carries the downloader's email address when they are signed in, as intended, rather than always reading "a visitor".
+* Changed (Pro): uninstalling leaves a plain-text note in the protected-files folder explaining what is in there and how to get it back. The files stay protected — removing the plugin does not make restricted documents publicly downloadable.
+* Fixed (Pro): "Delete all data on uninstall" also removes transmittal records and smart collections. Uninstalling now clears FileDeck's scheduled tasks either way.
+* Fixed (Pro): a category password containing symbols such as % or < is stored exactly as typed. If you set one that never accepted the password you chose, re-save it.
+* Fixed (AI): starting a PDF accessibility scan completes in the background and fills in the report.
 
 = 2.71.2 =
 * Fixed: on a short browser window, a filter with a long list of categories now shrinks and scrolls rather than running off the top or bottom of the screen.

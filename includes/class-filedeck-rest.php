@@ -394,10 +394,29 @@ class FileDeck_REST {
 	}
 
 	public static function count_download( $post_id, $context = 'download' ) {
-		// A crawler following a download link is not a download. The file is
-		// still served — only the counting stops — so nothing about access
-		// changes here. Scripted clients (curl, wget) DO count: a person drove
-		// them.
+		/**
+		 * Fires for EVERY served download, before any User-Agent is consulted.
+		 *
+		 * Separate from `filedeck_downloaded` below, which is suppressed for
+		 * crawlers. Anything enforcing an ALLOWANCE must hook this one instead:
+		 * the crawler test reads a header the caller chooses, so metering that
+		 * skipped it could be zeroed for free with `curl -A bot`. Reporting may
+		 * use the suppressed hook; enforcement may not.
+		 *
+		 * @param int    $post_id Document ID.
+		 * @param string $context 'download' (single) or 'zip' (part of a bulk zip).
+		 */
+		do_action( 'filedeck_served', $post_id, $context );
+
+		// A crawler following a download link is not a download anybody made,
+		// so it stays out of the customer-facing count, the audit row and the
+		// notify/webhook side effects. The file is still served — only the
+		// reporting stops. Scripted clients (curl, wget) DO count: a person
+		// drove them.
+		//
+		// This is safe for the per-document download LIMIT only because
+		// validate() refuses a crawler outright on a limited document, so a
+		// spoofed UA cannot reach here and skip the count.
 		if ( self::is_crawler() ) {
 			return;
 		}
@@ -408,9 +427,11 @@ class FileDeck_REST {
 		}
 
 		/**
-		 * Fires once per counted download, just before the file is handed out.
-		 * The premium build's per-download notifications and quota counters
-		 * hook this; free core attaches nothing.
+		 * Fires once per COUNTED download, just before the file is handed out —
+		 * i.e. not for crawler user-agents. The premium build's per-download
+		 * notifications and webhooks hook this; free core attaches nothing.
+		 * Anything enforcing an allowance must use `filedeck_served` above,
+		 * which is not suppressed.
 		 *
 		 * @param int    $post_id Document ID.
 		 * @param string $context 'download' (single) or 'zip' (part of a bulk zip).
@@ -615,6 +636,35 @@ class FileDeck_REST {
 			return $valid;
 		}
 
+		// A METERED document is not served to automated clients.
+		//
+		// The download counter is deliberately crawler-suppressed — a Googlebot
+		// fetch is not a download anybody made — and the limit is enforced
+		// against that counter, so `curl -A bot` could replay a one-time link
+		// without ever advancing it. Counting crawlers instead would fix that
+		// and break something worse: real crawlers would spend a public
+		// whitepaper's "first 100 downloads" before any human arrived.
+		//
+		// Refusing resolves both. A genuine crawler has no need of a file whose
+		// availability is rationed, and a spoofed UA buys a refusal rather than
+		// a free download — it fails CLOSED, so claiming to be a bot costs the
+		// caller the file.
+		//
+		// It lives HERE, at the serving entry point, and deliberately NOT in
+		// validate(). validate() is a shared verdict that render paths reuse to
+		// decide what to DRAW (FileDeck_Render::download_link, ::render_embed,
+		// the search filter). Making its answer depend on the User-Agent made a
+		// metered document render as a padlock to Googlebot — and, behind any
+		// URL-keyed page cache, to every human served that cached copy
+		// afterwards. Same reason lifecycle_state() was split out of validate().
+		if ( self::is_crawler() && (int) get_post_meta( $post_id, '_filedeck_download_limit', true ) > 0 ) {
+			return new WP_Error(
+				'filedeck_crawler_refused',
+				__( 'This document is not available to automated clients.', 'filedeck' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		// Lead capture gate: when enabled, the direct URL must not bypass the
 		// form — require a token issued by the /lead endpoint. A signed share
 		// link is exempt (it already carries authorization).
@@ -754,6 +804,43 @@ class FileDeck_REST {
 		$response->header( 'Location', esc_url_raw( $url ) );
 		$response->header( 'X-Robots-Tag', 'noindex' );
 		return $response;
+	}
+
+	/**
+	 * The user actually behind this request, even on a nonce-less REST call.
+	 *
+	 * Download links are ordinary <a href> navigations to a filedeck/v1 route.
+	 * A navigation carries the auth cookie but no X-WP-Nonce header, and core's
+	 * rest_cookie_check_errors() treats that as anonymous outright:
+	 *
+	 *     if ( null === $nonce ) {
+	 *         // No nonce at all, so act as if it's an unauthenticated request.
+	 *         wp_set_current_user( 0 );
+	 *
+	 * So get_current_user_id() is 0 inside every download, for a signed-in
+	 * visitor, on every install. Anything that needs to know WHO is acting —
+	 * per-role quotas, the compliance audit row, terms acceptance — must ask
+	 * this rather than the current user, or it silently sees an anonymous
+	 * visitor and meters/records accordingly.
+	 *
+	 * Deliberately NOT fixed by calling wp_set_current_user() in the download
+	 * handler: that would also re-point FileDeck_Access::can_view() mid-request,
+	 * changing who can read what — a far larger blast radius than the metering
+	 * question this exists to answer.
+	 *
+	 * Identification only, never authorization. The cookie is validated by core
+	 * so it cannot be forged, but a caller needing a capability check must still
+	 * make one.
+	 *
+	 * @return int User ID, or 0 when genuinely anonymous.
+	 */
+	public static function acting_user_id() {
+		$uid = get_current_user_id();
+		if ( $uid ) {
+			return (int) $uid;
+		}
+		$validated = wp_validate_auth_cookie( '', 'logged_in' );
+		return $validated ? (int) $validated : 0;
 	}
 
 	/**

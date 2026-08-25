@@ -28,6 +28,11 @@ class FileDeck_Access {
 	// regardless of licence, like every other restriction.
 	const META_USERS    = '_filedeck_allowed_users';
 	const COOKIE_PREFIX = 'filedeck_cat_';
+	// The protected-vault directory name, mirrored into free core. Writing the
+	// vault is premium (FileDeck_Files::DIR is the authority when loaded);
+	// RECOGNISING it must survive the strip, or the media guards silently stop
+	// enforcing on a Pro -> free move. Keep the two in step.
+	const VAULT_DIR     = 'filedeck-protected';
 
 	/**
 	 * Hook registrations.
@@ -522,16 +527,26 @@ class FileDeck_Access {
 	}
 
 	/**
-	 * Name of the protected-vault directory, or '' when this build has no vault.
+	 * Name of the protected-vault directory.
 	 *
-	 * The vault is a premium feature (FileDeck_Files is stripped from the free
-	 * build), so this is guarded rather than referenced directly — free core must
-	 * never hard-depend on a premium class.
+	 * FileDeck_Files owns the vault and stays the authority when it is loaded,
+	 * so a future rename has one home. But this must NOT collapse to '' when
+	 * that class is absent: writing the vault is premium, and recognising it is
+	 * not. Returning '' in the free build made is_vaulted_attachment() answer
+	 * false for everything, which silently disabled both /wp/v2/media guards —
+	 * so a site that ran Pro, vaulted its client files and later moved to the
+	 * wordpress.org build went from 403 to 200 on
+	 * /wp-json/wp/v2/media/<id>, handing anonymous callers the filename and the
+	 * filedeck-protected/ path of every restricted document. The bytes stayed
+	 * denied by the vault's own .htaccess; the metadata did not.
+	 *
+	 * Free core therefore carries the name itself. It is a directory name, not
+	 * a premium behaviour.
 	 *
 	 * @return string
 	 */
 	protected static function vault_dir_name() {
-		return class_exists( 'FileDeck_Files' ) ? (string) FileDeck_Files::DIR : '';
+		return class_exists( 'FileDeck_Files' ) ? (string) FileDeck_Files::DIR : self::VAULT_DIR;
 	}
 
 	/**
@@ -788,17 +803,37 @@ class FileDeck_Access {
 	}
 
 	/**
-	 * Drop every per-document assignment for a user who is going away.
+	 * Drop every assignment for a user who is going away.
+	 *
+	 * BOTH halves, because assignment is stored in two places and only clearing
+	 * one leaves the user with more access than the site owner just revoked. The
+	 * per-document rows are post meta (META_USERS); a client area assigns at the
+	 * CATEGORY, as term meta (TERM_USER). Clearing only the documents meant that
+	 * removing someone from the site left them able to browse and download the
+	 * whole client area — on a network their account, ID and session all survive
+	 * the removal, so user_assigned() kept returning true and
+	 * failing_client_area_ids() kept omitting the term.
+	 *
+	 * On single site it also matters: the rows accumulate as ghost assignments
+	 * against deleted IDs, which a restored database or a re-used ID turns back
+	 * into real access.
 	 *
 	 * @param int $user_id User being deleted or removed from this site.
 	 */
 	public static function forget_user( $user_id ) {
 		$user_id = (int) $user_id;
-		if ( $user_id ) {
-			// delete_post_meta_by_key would take the whole key; this removes
-			// only rows whose value is this user, across every document.
-			delete_metadata( 'post', 0, self::META_USERS, (string) $user_id, true );
+		if ( ! $user_id ) {
+			return;
 		}
+		// delete_post_meta_by_key would take the whole key; this removes only
+		// rows whose value is this user, across every document.
+		delete_metadata( 'post', 0, self::META_USERS, (string) $user_id, true );
+		// The category half. Written by FileDeck_Clients and FileDeck_Access_UI
+		// as add_term_meta( $term_id, TERM_USER, (int) $uid ), so the stored
+		// value is an integer — passed here as a string, which is how
+		// delete_metadata compares it.
+		delete_metadata( 'term', 0, self::TERM_USER, (string) $user_id, true );
+		self::reset_restriction_cache();
 	}
 
 	/**
@@ -996,6 +1031,37 @@ class FileDeck_Access {
 		// Descendants inherit the assignment requirement, and this list is used
 		// as a literal `exclude` on category dropdowns as well as a tax_query
 		// (which would have expanded them anyway).
+		return self::with_descendants( $failing );
+	}
+
+	/**
+	 * Category term IDs this visitor must not even see NAMED.
+	 *
+	 * Broader than failing_client_area_ids(), which only covers client areas.
+	 * This asks the full per-visitor question — term_allowed() — so it also
+	 * catches role-restricted and password-locked categories, while still
+	 * letting through a role-restricted category the visitor legitimately
+	 * qualifies for (which a blanket "every restricted category" list, like
+	 * anonymous_excluded_term_ids(), would wrongly hide from them).
+	 *
+	 * Use this for any front-end control that offers a choice of category. A
+	 * category name is itself confidential here — "Chen v. Meridian" or
+	 * "Redundancy Consultation 2026" tells an outsider what exists.
+	 *
+	 * @return int[]
+	 */
+	public static function failing_term_ids() {
+		if ( current_user_can( 'manage_options' ) ) {
+			return array();
+		}
+		$failing = array();
+		foreach ( self::restricted_category_ids() as $term_id ) {
+			if ( ! self::term_allowed( $term_id ) ) {
+				$failing[] = $term_id;
+			}
+		}
+		// Descendants inherit the restriction, and this is used as a literal
+		// `exclude` on dropdowns, which expand nothing on their own.
 		return self::with_descendants( $failing );
 	}
 
