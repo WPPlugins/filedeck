@@ -465,7 +465,16 @@ class FileDeck_Post_Type {
 				'has_archive'  => false,
 				'menu_icon'    => 'dashicons-media-document',
 				'menu_position' => 21,
-				'supports'     => array( 'title', 'editor', 'excerpt', 'thumbnail', 'author' ),
+				// 'revisions': a document's description is ordinary editorial
+				// content and was being overwritten with no way back — WordPress
+				// gives posts and pages revision history by default and there
+				// was never a reason for documents to be the exception.
+				//
+				// 'page-attributes': this is what draws the Order box. Settings
+				// has offered "Custom order" as a sort since it shipped, and the
+				// query honours menu_order, but with no way to SET it every
+				// document sat at 0 — so choosing that sort did nothing at all.
+				'supports'     => array( 'title', 'editor', 'excerpt', 'thumbnail', 'author', 'revisions', 'page-attributes' ),
 				'show_in_rest' => true,
 				'rewrite'      => array( 'slug' => 'document' ),
 			)

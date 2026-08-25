@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.72.0
+ * Version:           2.72.1
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -17,7 +17,57 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FILEDECK_VERSION', '2.72.0' );
+/**
+ * Two copies of FileDeck installed at once — stand down instead of fataling.
+ *
+ * The free build and the Pro build declare the same classes and functions. If
+ * both are active (the usual cause: uploading the Pro zip as its own folder
+ * while the wordpress.org copy is still active, rather than replacing it), PHP
+ * hits a redeclare and dies, and WordPress reports the famously unhelpful
+ * "Plugin could not be activated because it triggered a fatal error."
+ *
+ * That is not hypothetical: a customer bought Pro and hit exactly this message
+ * four minutes later, and had no way to know what it meant.
+ *
+ * This runs BEFORE any constant, class or function of ours is declared —
+ * which it has to, because the fatal happens at LOAD, not at activation, so an
+ * activation hook would never get the chance to run. The second copy simply
+ * returns, leaving the first one working, and says so in wp-admin with the
+ * folder names, so the fix is obvious.
+ *
+ * Deliberately does NOT self-deactivate: silently switching a plugin off is its
+ * own kind of confusing, and the notice is clearer.
+ *
+ * The sentinel is FILEDECK_FILE on purpose, and nothing above this point may
+ * name the version constant — not even in a comment. Nine release tools read
+ * the version out of this file with a first-match grep, so any earlier mention
+ * of that constant's name makes all nine read the wrong line and the build
+ * fails. (Both halves of that were learned the hard way, in order.)
+ */
+if ( defined( 'FILEDECK_FILE' ) ) {
+	add_action(
+		'admin_notices',
+		static function () {
+			if ( ! current_user_can( 'activate_plugins' ) ) {
+				return;
+			}
+			echo '<div class="notice notice-warning"><p><strong>'
+				. esc_html__( 'Two copies of FileDeck are installed.', 'filedeck' ) . '</strong> '
+				. esc_html(
+					sprintf(
+						/* translators: 1: the folder that is running, 2: the folder that is dormant */
+						__( 'Only one can run, so “%1$s” is active and “%2$s” is doing nothing. Deactivate and delete the one you do not want — if you have just bought Pro, keep the Pro copy and remove the free one.', 'filedeck' ),
+						defined( 'FILEDECK_FILE' ) ? basename( dirname( FILEDECK_FILE ) ) : 'filedeck',
+						basename( __DIR__ )
+					)
+				)
+				. '</p></div>';
+		}
+	);
+	return;
+}
+
+define( 'FILEDECK_VERSION', '2.72.1' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -82,6 +132,7 @@ if ( ! function_exists( 'filedeck_fs' ) ) {
  * on uninstall" are documents, leads, and taxonomy terms removed too (uploaded
  * files stay in the Media Library).
  */
+if ( ! function_exists( 'filedeck_uninstall_cleanup' ) ) :
 function filedeck_uninstall_cleanup() {
 	$fdk_settings = get_option( 'filedeck_settings' );
 
@@ -243,6 +294,7 @@ function filedeck_uninstall_cleanup() {
 		}
 	}
 }
+endif;
 /**
  * Leave an explanation (and a way back) beside the files the vault still holds.
  *
@@ -261,6 +313,7 @@ function filedeck_uninstall_cleanup() {
  * @param bool $fdk_deleted Whether the customer chose "Delete all data on uninstall",
  *                         which changes what reinstalling can actually restore.
  */
+if ( ! function_exists( 'filedeck_uninstall_leave_recovery_note' ) ) :
 function filedeck_uninstall_leave_recovery_note( $fdk_deleted = false ) {
 	global $wpdb;
 
@@ -333,6 +386,7 @@ function filedeck_uninstall_leave_recovery_note( $fdk_deleted = false ) {
 	// API may not be initialised and prompting for credentials is impossible.
 	@file_put_contents( $fdk_dir . '/README-FILEDECK.txt', $fdk_note ); // phpcs:ignore WordPress.PHP.NoSilentErrors, WordPress.WP.AlternativeFunctions
 }
+endif;
 if ( function_exists( 'filedeck_fs' ) ) {
 	filedeck_fs()->add_action( 'after_uninstall', 'filedeck_uninstall_cleanup' );
 }
@@ -353,6 +407,7 @@ if ( function_exists( 'filedeck_fs' ) ) {
  * @param array $reasons Uninstall reasons, keyed by the SDK's user-type bucket.
  * @return array Same structure, with the couldnt-make-it-work reason amended.
  */
+if ( ! function_exists( 'filedeck_uninstall_reason_prompts' ) ) :
 function filedeck_uninstall_reason_prompts( $reasons ) {
 	$help = wp_kses(
 		sprintf(
@@ -380,6 +435,7 @@ function filedeck_uninstall_reason_prompts( $reasons ) {
 	}
 	return $reasons;
 }
+endif;
 if ( function_exists( 'filedeck_fs' ) ) {
 	filedeck_fs()->add_filter( 'uninstall_reasons', 'filedeck_uninstall_reason_prompts' );
 }
@@ -423,6 +479,7 @@ if ( file_exists( FILEDECK_DIR . 'includes/pro/bootstrap.php' ) ) {
 /**
  * Boot the plugin.
  */
+if ( ! function_exists( 'filedeck_init' ) ) :
 function filedeck_init() {
 	FileDeck_Upgrade::init();
 	FileDeck_Post_Type::init();
@@ -466,11 +523,13 @@ function filedeck_init() {
 		do_action( 'filedeck_init_admin_modules' );
 	}
 }
+endif;
 add_action( 'plugins_loaded', 'filedeck_init' );
 
 /**
  * Activation: register CPT, flush rewrites, create the library page, seed defaults.
  */
+if ( ! function_exists( 'filedeck_activate' ) ) :
 function filedeck_activate() {
 	FileDeck_Post_Type::register();
 	flush_rewrite_rules();
@@ -529,11 +588,13 @@ function filedeck_activate() {
 		FileDeck_Onboarding::flag_activation();
 	}
 }
+endif;
 register_activation_hook( __FILE__, 'filedeck_activate' );
 
 /**
  * Deactivation: clear scheduled crons and flush rewrites.
  */
+if ( ! function_exists( 'filedeck_deactivate' ) ) :
 function filedeck_deactivate() {
 	if ( class_exists( 'FileDeck_Reviews' ) ) {
 		FileDeck_Reviews::clear_cron();
@@ -559,4 +620,5 @@ function filedeck_deactivate() {
 	}
 	flush_rewrite_rules();
 }
+endif;
 register_deactivation_hook( __FILE__, 'filedeck_deactivate' );

@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document search, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.72.0
+Stable tag: 2.72.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -170,6 +170,11 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.72.1 =
+* Fixed: if a second copy of FileDeck was installed alongside the first (most often the Pro download added as its own folder while the free version was still active), activating it failed with WordPress's "plugin could not be activated because it triggered a fatal error". FileDeck now stands down cleanly and tells you which copy is running and which to remove.
+* Added: document revision history. Edits to a document's description are recoverable from the editor, the same as posts and pages.
+* Fixed: "Custom order" under Documents > Settings > Library now works. The option was selectable but there was no way to set an order, so it had no effect; documents now have an Order field in the editor sidebar.
 
 = 2.72.0 =
 * Security and reliability improvements across document access, imports and outbound email.
