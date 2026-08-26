@@ -785,8 +785,15 @@ class FileDeck_Settings {
 		$clean['ai_key']  = '';
 
 		// AI chat (Ask this library + enrichment).
-		$chat_provider          = isset( $input['ai_chat_provider'] ) ? sanitize_key( $input['ai_chat_provider'] ) : 'anthropic';
-		$clean['ai_chat_provider'] = in_array( $chat_provider, array( 'anthropic', 'openai' ), true ) ? $chat_provider : 'anthropic';
+		$chat_provider = isset( $input['ai_chat_provider'] ) ? sanitize_key( $input['ai_chat_provider'] ) : 'anthropic';
+		// Ask the registry when it is present (Pro), so a provider added by the
+		// filedeck_chat_providers filter is selectable AND saveable. The static
+		// list is the free-build fallback, where the chat classes are stripped.
+		$chat_allowed = array( 'anthropic', 'openai', 'fireworks' );
+		if ( class_exists( 'FileDeck_Chat' ) ) {
+			$chat_allowed = array_keys( FileDeck_Chat::providers() );
+		}
+		$clean['ai_chat_provider'] = in_array( $chat_provider, $chat_allowed, true ) ? $chat_provider : 'anthropic';
 		$clean['ai_chat_model']  = isset( $input['ai_chat_model'] ) ? sanitize_text_field( $input['ai_chat_model'] ) : '';
 		$clean['ai_redact']      = ! empty( $input['ai_redact'] ) ? 1 : 0;
 		$clean['ai_ask_enabled'] = ! empty( $input['ai_ask_enabled'] ) ? 1 : 0;

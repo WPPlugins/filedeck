@@ -3,7 +3,7 @@
  * Plugin Name:       FileDeck – Document Library & Download Manager
  * Plugin URI:        https://www.getfiledeck.com
  * Description:       List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode.
- * Version:           2.72.1
+ * Version:           2.72.7
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            FileDeck
@@ -67,7 +67,7 @@ if ( defined( 'FILEDECK_FILE' ) ) {
 	return;
 }
 
-define( 'FILEDECK_VERSION', '2.72.1' );
+define( 'FILEDECK_VERSION', '2.72.7' );
 define( 'FILEDECK_FILE', __FILE__ );
 define( 'FILEDECK_DIR', plugin_dir_path( __FILE__ ) );
 define( 'FILEDECK_URL', plugin_dir_url( __FILE__ ) );
@@ -326,7 +326,9 @@ function filedeck_uninstall_leave_recovery_note( $fdk_deleted = false ) {
 
 	$fdk_up  = wp_upload_dir();
 	$fdk_dir = trailingslashit( $fdk_up['basedir'] ) . 'filedeck-protected';
-	if ( ! is_dir( $fdk_dir ) || ! is_writable( $fdk_dir ) ) {
+	// wp_is_writable(), not is_writable(): Plugin Check flags the bare PHP call
+	// as a wordpress.org ERROR, and it blocked the listing gate for seven pushes.
+	if ( ! is_dir( $fdk_dir ) || ! wp_is_writable( $fdk_dir ) ) {
 		return;
 	}
 

@@ -1,14 +1,14 @@
 === FileDeck – Document Library & Download Manager ===
 Contributors: josephlines
-Tags: document library, download manager, document management, document search, client portal
+Tags: document library, download manager, document management, document viewer, client portal
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.72.1
+Stable tag: 2.72.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Document libraries, tracked downloads and client portals — show any files in searchable table, grid, gallery or folder layouts.
+Document libraries, tracked downloads and client portals — every layout free (table, grid, gallery, folders), instant search, no document limit.
 
 == Description ==
 
@@ -44,7 +44,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 * **Shareable filtered views** – search, filters, sort order and page all live in the URL with a one-click “copy link”; hover previews show a thumbnail and file details
 * **Pagination your way** – page numbers, a Load more button or infinite scroll, plus an optional fixed library height that scrolls the documents in place
 * **External links** – list documents hosted on Google Drive, Dropbox, SharePoint, or any URL — pasted Google Docs, Sheets, Slides and Drive links embed as live previews
-* **Custom fields & taxonomies** – add any post meta (cf:field) or taxonomy (tax:slug) as a column
+* **Custom field & taxonomy columns** – add any post meta (cf:field) or taxonomy (tax:slug) as a column; Pro adds the field builder that defines those fields, fields that apply only to chosen categories, and one-click import of your existing ACF field groups
 * **Document previews** – lightbox preview for PDFs and images, and featured images open in a lightbox from the image column
 * **Inline document embed** – embed a single document as an always-visible viewer on any page with the `[filedeck_embed]` shortcode, the Document Embed block or the Elementor widget: PDFs, images and Google links, with width and height controls, an optional download link and a full-screen button
 * **Single document pages** – a clean page with file details and a download button
@@ -62,15 +62,18 @@ If you're looking for a Download Monitor alternative, a WordPress Download Manag
 
 = FileDeck Pro =
 
-Upgrade for the features organizations need — from $59/year, and your renewal never increases:
+Upgrade for the features organizations need — from $59/year, your renewal never increases, and every purchase is covered by a 30-day money-back guarantee:
 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
-* **Access control & protected files** – role and password restrictions (on categories or any single document), plus assigning a document to specific named people — hidden entirely from everyone else, not padlocked with a deny-all vault and signed, expiring download links — direct file URLs stop working
+* **Access control** – role restrictions on categories, password protection on a category or any single document, plus assigning a document to specific named people — an assigned document is hidden entirely from everyone else, not padlocked
+* **Protected files** – restricted files move to a deny-all vault and stream only after an access check, so direct file URLs stop working; optional signed links expire, for sharing with someone who can't log in
 * **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
+* **Import a server folder** – point FileDeck at a folder in your uploads directory and every file becomes a document, with sub-folders becoming nested categories; an optional daily re-scan imports new files on their own, so SFTP-ing a file in is enough to publish it
 * **Automatic PDF thumbnails** – plus Office, audio and video previews and inline embeds on top of the free PDF/image lightbox and embed
 * **Self-hosted PDF viewer** – embedded PDFs render from your own server with zoom, in-document find, print and full screen; because no external viewer service is involved, protected files, signed links and watermarked documents all display. Popup mode opens any embed in an overlay that loads only when clicked
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
+* **Check-out & editing locks** – claim a document while you prepare its next revision, so nobody else can replace the attached file until you check it back in
 * **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, multi-select zip downloads, and Download all on a folder
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
@@ -79,6 +82,8 @@ Upgrade for the features organizations need — from $59/year, and your renewal 
 * **Search analytics** – popular searches and a content-gap report of searches that found nothing, fed by every search box: library search, the command palette, full-text and AI search
 * **Document feedback** – anonymous "Was this helpful?" votes on document pages, with a least-helpful report (off until you enable it)
 * **Cloud storage** – browse and attach files from Amazon S3 or any S3-compatible service (Cloudflare R2, Wasabi, DigitalOcean Spaces), plus Dropbox, Google Drive, OneDrive, SharePoint document libraries and Box
+* **Vault offload** – mirror protected files into an S3-compatible bucket and serve downloads by short-lived presigned link, so the bucket carries the bandwidth while every access check still runs first
+* **Multisite shared libraries** – render one site's library on any other site of a WordPress network, with the source site's access rules still enforcing
 * **Publish & embed** – put your whole library on any other website (Wix, Squarespace, Shopify, Webflow, Framer, or a custom front end) with one line of code; embeds show public documents only
 
 Plus custom fields with faceted filtering, CSV import/export, bulk add from the Media Library, change subscriptions, a library health monitor, a GDPR toolkit and more — [see every feature](https://www.getfiledeck.com/features/). An optional AI tier adds records governance — retention schedules, access certification, transmittals, acknowledgment tracking and PDF accessibility screening — plus semantic search, smart collections and "Ask this library". Full pricing: https://www.getfiledeck.com/pricing/
@@ -132,7 +137,7 @@ Amazon S3 terms: https://aws.amazon.com/service-terms/ — Dropbox: https://www.
 
 **Bot protection & mailing lists (Pro, optional)** — if you add Cloudflare Turnstile keys, the token from a completed check is verified against `challenges.cloudflare.com` (Turnstile terms: https://www.cloudflare.com/website-terms/). If you connect a mailing-list provider, captured lead names and emails are sent to the provider you chose — Mailchimp (`api.mailchimp.com`, https://mailchimp.com/legal/) or Brevo (`api.brevo.com`, https://www.brevo.com/legal/termsofuse/). Both are off until you configure them.
 
-The optional Pro **AI features** (semantic search and Ask this library) are not part of this free plugin. If you upgrade and enable them with your own API key, the document text you choose to index is sent to the AI provider you pick (OpenAI, Anthropic, or Voyage) to create embeddings and answers. They are off by default and never active in the free version.
+The optional **AI tier** features (semantic search and Ask this library) are not part of this free plugin, and are not included in Pro. If you buy the AI tier and enable them with your own API key, the document text you choose to index is sent to the AI provider you pick (OpenAI, Anthropic, Voyage or Fireworks AI) to create embeddings and answers. They are off by default and never active in the free version.
 
 == Frequently Asked Questions ==
 
@@ -152,6 +157,26 @@ Yes, every document shows a running download count (visible in the admin list an
 
 FileDeck uses minimal, namespaced styles designed to inherit your theme's typography, and works with any properly-coded theme.
 
+= What do I get in the free version? =
+
+Every layout — table, grid, gallery and folders — plus instant search, sortable columns, multi-select filters with counts, the Gutenberg block, shortcodes, native Elementor, Bricks and Divi elements, download tracking, and no cap on how many documents you can list. Pro adds full-text search inside your files, access control, version history and one-click migration from other plugins.
+
+= Can visitors search inside my PDFs and Word documents? =
+
+With Pro, yes. Full-text search reads the contents of your PDFs, Office and text files — with optional OCR for scanned documents — and it runs on your own server, so your documents stay on your site.
+
+= Can I restrict documents to certain people? =
+
+With Pro, yes. Restrict a whole category or a single document by role, by password, or to logged-in users. Restricted files move into a protected folder and are streamed through FileDeck rather than served from a guessable URL.
+
+= Does it work with Elementor, Bricks or Divi? =
+
+Yes, and in the free version. FileDeck ships native Elementor widgets — Library, Document Embed (also listed as "PDF Viewer") and Search — plus Library and Document Embed elements for Bricks and Divi, with the same layout, filter and column options as the block.
+
+= Can I move my library over from another plugin? =
+
+With Pro, yes — in one click, read straight from your own database, with no export files and no column mapping. Supported sources include Download Monitor, WordPress Download Manager, Document Library Lite and Pro, Shared Files, Simple Download Monitor, Simple File List, FileBird, BSK PDF Manager, Download Attachments, WP Customer Area and Advanced File Manager. The import is safe to re-run.
+
 = I'm on nginx — how do I protect restricted files? =
 
 FileDeck moves restricted documents' files into `wp-content/uploads/filedeck-protected/` and drops in an `.htaccess` deny rule. Apache honours that automatically. nginx ignores `.htaccess`, so add one location block to your server config and reload nginx:
@@ -170,6 +195,28 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.72.7 =
+* Fixed: an uninstall helper used a direct PHP file check where WordPress's own wrapper is required. No behaviour change; it clears a wordpress.org review error.
+
+= 2.72.6 =
+* Fixed: labels that share the filter-chip style — the "AI tier" tag beside a setting, for example — were drawn with a "×" as though you could dismiss them. The × now appears only on an active filter chip, which is the one you can actually remove.
+
+= 2.72.5 =
+* Fixed: the "enter your details to download" form and the document preview box are now announced properly by screen readers — both fields have real labels and autofill hints, and each box identifies itself as a dialog.
+* Changed: this readme's feature list now covers check-out & editing locks, server-folder import, vault offload and multisite shared libraries, all of which already shipped, and describes access control accurately (role restrictions apply to categories; password protection applies to either).
+
+= 2.72.4 =
+* Fixed (AI tier): a document whose title contains an ampersand was listed under an "Ask this library" answer with the raw HTML code showing — "Returns &#038; Refunds Policy" instead of "Returns & Refunds Policy". The title is also now passed to the AI unescaped.
+
+= 2.72.3 =
+* Fixed (AI tier): answers from Fireworks models could contain stray citation markers such as 【1†L1-L4】 in the middle of a sentence. They are now rendered as [1], matching the numbered sources listed under the answer.
+* Changed (AI tier): Fireworks requests now ask for a low reasoning budget. Reasoning counts against the answer's token allowance, so this makes answers cheaper and faster, and stops a long deliberation from using up the whole budget and returning nothing. Models that don't accept the setting are detected and retried without it.
+
+= 2.72.2 =
+* Added (AI tier): Fireworks AI joins Anthropic and OpenAI as a chat provider for "Ask this library" and the AI summary & tag suggestions. Bring your own Fireworks key; the default model is gpt-oss-120b, and you can set any Fireworks model id (a bare id is qualified for you).
+* Changed: the chat provider list on the Settings screen is now built from the registered providers, so a provider added by the filedeck_chat_providers filter is both selectable and saveable.
+* Fixed: this readme described the AI features as part of Pro. They are the separate AI tier and are not included in Pro.
 
 = 2.72.1 =
 * Fixed: if a second copy of FileDeck was installed alongside the first (most often the Pro download added as its own folder while the free version was still active), activating it failed with WordPress's "plugin could not be activated because it triggered a fatal error". FileDeck now stands down cleanly and tells you which copy is running and which to remove.

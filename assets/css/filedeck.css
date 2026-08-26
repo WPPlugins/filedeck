@@ -396,6 +396,10 @@
 	display: contents;
 }
 
+/* The pill shape is shared: an active-filter chip is a <button>, but the same
+   class also labels things that are not removable — "AI tier" beside a setting
+   in wp-admin, and the marketing theme's feature pills. Only the button gets
+   the affordances below. */
 .fdk-chip {
 	display: inline-flex;
 	align-items: center;
@@ -406,20 +410,24 @@
 	background: var(--fdk-surface-2);
 	color: inherit;
 	font-size: 0.85em;
-	cursor: pointer;
 }
 
-/* The × is decorative — the accessible name is on the button itself. */
-.fdk-chip::after {
+button.fdk-chip { cursor: pointer; }
+
+/* The × is decorative — the accessible name is on the button itself.
+   Scoped to button.fdk-chip deliberately: unscoped, it put a "remove" cross on
+   every static label sharing the class, which read as a dismissible filter the
+   visitor was supposed to clear. */
+button.fdk-chip::after {
 	content: "\00d7";
 	font-size: 1.15em;
 	line-height: 1;
 	opacity: 0.6;
 }
 
-.fdk-chip:hover { border-color: var(--fdk-accent); }
+button.fdk-chip:hover { border-color: var(--fdk-accent); }
 
-.fdk-chip:hover::after { opacity: 1; }
+button.fdk-chip:hover::after { opacity: 1; }
 
 .fdk-active-clear {
 	padding: 0.2em 0.4em;

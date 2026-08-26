@@ -450,14 +450,29 @@ class FileDeck_Render {
 
 			<nav class="fdk-pagination" aria-label="<?php esc_attr_e( 'Document library pagination', 'filedeck' ); ?>"></nav>
 
+			<?php
+			// A page may render more than one library, so every id here is
+			// namespaced with the per-instance $uid — duplicate ids would break
+			// both aria-labelledby and the input labels wherever two libraries
+			// share a page.
+			//
+			// Deliberately NO aria-modal="true" on these dialogs: it tells
+			// assistive tech that everything outside the dialog is inert, and
+			// assets/js/filedeck.js does not deliver that — it sets initial
+			// focus and closes on Escape, but never contains Tab (WCAG SC
+			// 2.1.2), never marks the rest of the page inert/aria-hidden, and
+			// closeModals() does not return focus to the trigger. role="dialog"
+			// plus an accessible name is what we can honestly assert. Add the
+			// attribute only in the same change that adds the focus trap.
+			?>
 			<?php if ( $features['leads'] ) : ?>
-				<div class="fdk-modal fdk-lead-modal" hidden>
+				<div class="fdk-modal fdk-lead-modal" role="dialog" aria-labelledby="<?php echo esc_attr( $uid . '-lead-title' ); ?>" hidden>
 					<div class="fdk-modal-box">
 						<button type="button" class="fdk-modal-close" aria-label="<?php esc_attr_e( 'Close', 'filedeck' ); ?>">&times;</button>
-						<h3><?php esc_html_e( 'Enter your details to download', 'filedeck' ); ?></h3>
+						<h3 id="<?php echo esc_attr( $uid . '-lead-title' ); ?>"><?php esc_html_e( 'Enter your details to download', 'filedeck' ); ?></h3>
 						<form class="fdk-lead-form">
-							<input type="text" name="name" placeholder="<?php esc_attr_e( 'Name', 'filedeck' ); ?>" required />
-							<input type="email" name="email" placeholder="<?php esc_attr_e( 'Email', 'filedeck' ); ?>" required />
+							<input type="text" name="name" id="<?php echo esc_attr( $uid . '-lead-name' ); ?>" aria-label="<?php esc_attr_e( 'Name', 'filedeck' ); ?>" autocomplete="name" placeholder="<?php esc_attr_e( 'Name', 'filedeck' ); ?>" required />
+							<input type="email" name="email" id="<?php echo esc_attr( $uid . '-lead-email' ); ?>" aria-label="<?php esc_attr_e( 'Email', 'filedeck' ); ?>" autocomplete="email" placeholder="<?php esc_attr_e( 'Email', 'filedeck' ); ?>" required />
 							<button type="submit" class="fdk-dl-button"><?php esc_html_e( 'Download', 'filedeck' ); ?></button>
 							<div class="fdk-lead-msg" aria-live="polite" hidden></div>
 						</form>
@@ -477,7 +492,8 @@ class FileDeck_Render {
 
 			<?php // The free featured-image lightbox reuses the preview modal shell. ?>
 			<?php if ( $features['preview'] || $features['lightbox'] ) : ?>
-				<div class="fdk-modal fdk-preview-modal" hidden>
+				<?php // No heading to point aria-labelledby at — the body is injected by the JS — so the dialog carries its own name. See the note above on why aria-modal is absent. ?>
+				<div class="fdk-modal fdk-preview-modal" role="dialog" aria-label="<?php esc_attr_e( 'Document preview', 'filedeck' ); ?>" hidden>
 					<div class="fdk-modal-box fdk-modal-wide">
 						<button type="button" class="fdk-modal-close" aria-label="<?php esc_attr_e( 'Close', 'filedeck' ); ?>">&times;</button>
 						<div class="fdk-preview-body"></div>

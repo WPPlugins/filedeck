@@ -220,13 +220,25 @@ class FileDeck_Single {
 			esc_html__( 'Download', 'filedeck' )
 		);
 		if ( $lead_gated ) {
-			$html .= '<div class="fdk-modal fdk-lead-modal" hidden>'
+			// Namespaced per render, the same way the library shell does it: the
+			// download block can appear more than once on a page (a filter or a
+			// template part may print it again), and duplicate ids would break
+			// both aria-labelledby and the input labels.
+			//
+			// No aria-modal="true" here either — see the note in
+			// class-filedeck-render.php: the JS sets initial focus and closes on
+			// Escape but does not trap Tab or restore focus on close, so
+			// asserting an inert background would be a promise the code does not
+			// keep. role="dialog" plus the name is the honest subset.
+			$uid = 'fdk-' . wp_generate_uuid4();
+
+			$html .= '<div class="fdk-modal fdk-lead-modal" role="dialog" aria-labelledby="' . esc_attr( $uid . '-lead-title' ) . '" hidden>'
 				. '<div class="fdk-modal-box">'
 				. '<button type="button" class="fdk-modal-close" aria-label="' . esc_attr__( 'Close', 'filedeck' ) . '">&times;</button>'
-				. '<h3>' . esc_html__( 'Enter your details to download', 'filedeck' ) . '</h3>'
+				. '<h3 id="' . esc_attr( $uid . '-lead-title' ) . '">' . esc_html__( 'Enter your details to download', 'filedeck' ) . '</h3>'
 				. '<form class="fdk-lead-form">'
-				. '<input type="text" name="name" placeholder="' . esc_attr__( 'Name', 'filedeck' ) . '" required />'
-				. '<input type="email" name="email" placeholder="' . esc_attr__( 'Email', 'filedeck' ) . '" required />'
+				. '<input type="text" name="name" id="' . esc_attr( $uid . '-lead-name' ) . '" aria-label="' . esc_attr__( 'Name', 'filedeck' ) . '" autocomplete="name" placeholder="' . esc_attr__( 'Name', 'filedeck' ) . '" required />'
+				. '<input type="email" name="email" id="' . esc_attr( $uid . '-lead-email' ) . '" aria-label="' . esc_attr__( 'Email', 'filedeck' ) . '" autocomplete="email" placeholder="' . esc_attr__( 'Email', 'filedeck' ) . '" required />'
 				. '<button type="submit" class="fdk-dl-button">' . esc_html__( 'Download', 'filedeck' ) . '</button>'
 				. '<div class="fdk-lead-msg" aria-live="polite" hidden></div>'
 				. '</form></div></div>';
