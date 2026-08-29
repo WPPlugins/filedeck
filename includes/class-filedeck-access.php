@@ -27,6 +27,23 @@ class FileDeck_Access {
 	// Written by the premium build's document controls; enforced here
 	// regardless of licence, like every other restriction.
 	const META_USERS    = '_filedeck_allowed_users';
+
+	/**
+	 * Term meta: an email domain whose users may reach this category. One row
+	 * per domain, stored lowercase without the "@". Evaluated at ACCESS time
+	 * rather than resolved to user IDs on save — the whole point of a domain
+	 * rule is that someone who joins the domain tomorrow gets in without anyone
+	 * editing the category.
+	 */
+	const TERM_DOMAIN   = 'filedeck_allowed_domain';
+
+	/**
+	 * Term meta: a group (FileDeck_Groups post ID) admitted to this category.
+	 * Doc meta: the same, per document. Both mirror TERM_USER / META_USERS so
+	 * the evaluation joins the existing chain instead of opening a second one.
+	 */
+	const TERM_GROUP    = 'filedeck_allowed_group';
+	const META_GROUPS   = '_filedeck_allowed_groups';
 	const COOKIE_PREFIX = 'filedeck_cat_';
 	// The protected-vault directory name, mirrored into free core. Writing the
 	// vault is premium (FileDeck_Files::DIR is the authority when loaded);
@@ -116,15 +133,48 @@ class FileDeck_Access {
 			$wpdb->prepare(
 				"SELECT DISTINCT tm.term_id FROM {$wpdb->termmeta} tm
 				 INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = tm.term_id
-				 WHERE tt.taxonomy = %s AND tm.meta_key IN ( %s, %s, %s ) AND tm.meta_value <> ''",
+				 WHERE tt.taxonomy = %s AND tm.meta_key IN ( %s, %s, %s, %s, %s ) AND tm.meta_value <> ''",
 				FileDeck_Post_Type::TAX_CAT,
 				self::TERM_ROLES,
 				self::TERM_PASSWORD,
-				self::TERM_USER
+				self::TERM_USER,
+				self::TERM_DOMAIN,
+				self::TERM_GROUP
 			)
 		);
 		self::$restricted_ids = array_map( 'intval', (array) $rows );
 		return self::$restricted_ids;
+	}
+
+	/**
+	 * The "documents assigned to me" clause — named directly, or via a group.
+	 *
+	 * ONE definition, because there are two callers and they have drifted
+	 * before: visitor_query_exclusions() below, and
+	 * FileDeck_Render::build_query_args(), which sets the same rule
+	 * unconditionally on every library query. When groups were added, the
+	 * render copy did not learn about them, and the result was a member who
+	 * could open a document the library swore did not exist. Anything else
+	 * needing the same question takes it from here rather than writing a third
+	 * copy.
+	 *
+	 * Managers get an empty clause: they must be able to audit what they have
+	 * handed out, which both callers already documented separately.
+	 *
+	 * @return array
+	 */
+	public static function assigned_clause() {
+		if ( current_user_can( 'manage_options' ) ) {
+			return array();
+		}
+		return array(
+			// NOT in the hidden list: a 'users' document has to stay visible to
+			// the people it is assigned to, which is the whole point of it. The
+			// dedicated clause expresses "mine, or not a users-document" in SQL
+			// so a non-assignee never sees the title.
+			'users_unless_assigned' => get_current_user_id(),
+			'assigned_groups'       => class_exists( 'FileDeck_Groups' ) ? FileDeck_Groups::groups_for_user( get_current_user_id() ) : array(),
+		);
 	}
 
 	/**
@@ -190,14 +240,11 @@ class FileDeck_Access {
 		// multiply out one row per postmeta row per document across the whole
 		// library. See FileDeck_Query for the measurement.
 		$hidden      = is_user_logged_in() ? array( 'author' ) : array( 'logged_in', 'author' );
-		$ex['where'] = array(
-			'visibility_not_in' => $hidden,
-			// NOT in $hidden: a 'users' document has to stay visible to the
-			// people it is assigned to, which is the whole point of it. The
-			// dedicated clause expresses "mine, or not a users-document" in
-			// SQL so a non-assignee never sees the title.
-			'users_unless_assigned' => get_current_user_id(),
-		);
+		// 'users' is deliberately NOT in $hidden: such a document has to stay
+		// visible to the people it is assigned to, which is the whole point of
+		// it. assigned_clause() expresses "mine, or not a users-document" in
+		// SQL so a non-assignee never sees the title.
+		$ex['where'] = array( 'visibility_not_in' => $hidden ) + self::assigned_clause();
 
 		// Category restrictions the visitor fails (wrong/no role, a locked
 		// password category, or a client area they're not assigned to).
@@ -651,12 +698,62 @@ class FileDeck_Access {
 			return;
 		}
 		$id = get_queried_object_id();
-		if ( $id && ! self::can_view( $id ) ) {
-			global $wp_query;
-			$wp_query->set_404();
-			status_header( 404 );
-			nocache_headers();
+		if ( ! $id || self::can_view( $id ) ) {
+			return;
 		}
+
+		// A configured "request access" page, but ONLY where the document's
+		// existence is not itself the secret. See existence_is_secret().
+		$settings = FileDeck_Settings::get();
+		$page     = isset( $settings['denied_page'] ) ? (int) $settings['denied_page'] : 0;
+		if ( $page && ! self::existence_is_secret( $id ) && 'publish' === get_post_status( $page ) ) {
+			nocache_headers();
+			wp_safe_redirect( (string) get_permalink( $page ), 302 );
+			exit;
+		}
+
+		global $wp_query;
+		$wp_query->set_404();
+		status_header( 404 );
+		nocache_headers();
+	}
+
+	/**
+	 * Whether the mere EXISTENCE of a document must not be disclosed.
+	 *
+	 * The difference decides whether a locked document may say "you need
+	 * access" or must 404 outright.
+	 *
+	 * A role-restricted or password-locked category already shows padlocked
+	 * rows in libraries, so its documents are known to exist and a friendlier
+	 * refusal costs nothing. A 'users' document or a client-area category is
+	 * the opposite: those never appear in anyone else's library even as a
+	 * locked row, precisely so one client cannot learn the names of another
+	 * client's files. Redirecting those to a "request access" page would
+	 * confirm the document exists to anyone who guessed the URL, which is the
+	 * disclosure the 404 exists to prevent.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return bool
+	 */
+	public static function existence_is_secret( $post_id ) {
+		if ( 'users' === (string) get_post_meta( $post_id, '_filedeck_visibility', true ) ) {
+			return true;
+		}
+		$terms = get_the_terms( $post_id, FileDeck_Post_Type::TAX_CAT );
+		if ( $terms && ! is_wp_error( $terms ) ) {
+			foreach ( $terms as $term ) {
+				foreach ( self::restriction_chain( (int) $term->term_id ) as $tid ) {
+					// A client area: assigned users, a group, or a domain rule.
+					if ( get_term_meta( $tid, self::TERM_USER, true )
+						|| get_term_meta( $tid, self::TERM_GROUP, true )
+						|| get_term_meta( $tid, self::TERM_DOMAIN, true ) ) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -860,7 +957,14 @@ class FileDeck_Access {
 				return false;
 			}
 			$assigned = array_map( 'intval', (array) get_post_meta( $post_id, self::META_USERS, false ) );
-			if ( ! in_array( get_current_user_id(), $assigned, true ) ) {
+			$groups   = self::doc_groups( $post_id );
+			$by_user  = in_array( get_current_user_id(), $assigned, true );
+			$by_group = $groups && class_exists( 'FileDeck_Groups' )
+				&& FileDeck_Groups::user_in_any( get_current_user_id(), $groups );
+			// Named people OR a named group — the same OR client_allowed()
+			// applies to categories. Assigning a group must not revoke the
+			// individuals already named, and vice versa.
+			if ( ! $by_user && ! $by_group ) {
 				return false;
 			}
 		}
@@ -1004,7 +1108,7 @@ class FileDeck_Access {
 				return false;
 			}
 		}
-		if ( ! self::user_assigned( $term_id ) ) {
+		if ( ! self::client_allowed( $term_id ) ) {
 			return false;
 		}
 		return self::category_unlocked( $term_id );
@@ -1024,7 +1128,7 @@ class FileDeck_Access {
 		}
 		$failing = array();
 		foreach ( self::restricted_category_ids() as $term_id ) {
-			if ( ! self::user_assigned( $term_id ) ) {
+			if ( ! self::client_allowed( $term_id ) ) {
 				$failing[] = $term_id;
 			}
 		}
@@ -1081,6 +1185,112 @@ class FileDeck_Access {
 	}
 
 	/**
+	 * The full client-area rule: named users OR a matching email domain.
+	 *
+	 * The two are deliberately an OR, not an AND. "Everyone at acme.example,
+	 * plus these two contractors" is the shape people actually ask for, and
+	 * ANDing them would mean a domain rule silently revoked every individually
+	 * assigned user the moment it was added.
+	 *
+	 * A category carrying neither is not a client area and everyone passes —
+	 * same contract user_assigned() has always had.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return bool
+	 */
+	public static function client_allowed( $term_id ) {
+		$term_id = (int) $term_id;
+		$users   = array_map( 'intval', (array) get_term_meta( $term_id, self::TERM_USER, false ) );
+		$domains = self::term_domains( $term_id );
+		$groups  = self::term_groups( $term_id );
+
+		if ( ! $users && ! $domains && ! $groups ) {
+			return true;
+		}
+		if ( ! is_user_logged_in() ) {
+			return false;
+		}
+		if ( $users && in_array( get_current_user_id(), $users, true ) ) {
+			return true;
+		}
+		if ( $domains && in_array( self::current_email_domain(), $domains, true ) ) {
+			return true;
+		}
+		return $groups && class_exists( 'FileDeck_Groups' )
+			&& FileDeck_Groups::user_in_any( get_current_user_id(), $groups );
+	}
+
+	/**
+	 * The groups assigned to a category.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return int[]
+	 */
+	public static function term_groups( $term_id ) {
+		return array_values( array_filter( array_map( 'intval', (array) get_term_meta( (int) $term_id, self::TERM_GROUP, false ) ) ) );
+	}
+
+	/**
+	 * The groups named on a document.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return int[]
+	 */
+	public static function doc_groups( $post_id ) {
+		return array_values( array_filter( array_map( 'intval', (array) get_post_meta( (int) $post_id, self::META_GROUPS, false ) ) ) );
+	}
+
+	/**
+	 * The email domains assigned to a category, normalised.
+	 *
+	 * @param int $term_id Category term ID.
+	 * @return string[]
+	 */
+	public static function term_domains( $term_id ) {
+		$out = array();
+		foreach ( (array) get_term_meta( (int) $term_id, self::TERM_DOMAIN, false ) as $domain ) {
+			$domain = self::normalise_domain( $domain );
+			if ( '' !== $domain ) {
+				$out[] = $domain;
+			}
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * Lowercase a domain and drop a leading "@" or "*@", so "@Acme.Example",
+	 * "*@acme.example" and "acme.example" are one rule rather than three.
+	 *
+	 * @param string $domain Raw entry.
+	 * @return string Normalised domain, or '' when it is not one.
+	 */
+	public static function normalise_domain( $domain ) {
+		$domain = strtolower( trim( (string) $domain ) );
+		$domain = preg_replace( '/^\*?@/', '', $domain );
+		// Must look like a domain: at least one dot, no spaces or @ left over.
+		return preg_match( '/^[a-z0-9.-]+\.[a-z]{2,}$/', (string) $domain ) ? (string) $domain : '';
+	}
+
+	/**
+	 * The current user's email domain, lowercased.
+	 *
+	 * Read from the user record, never from anything the visitor supplies —
+	 * an unverified address a visitor could edit would make this a
+	 * self-service key to every domain-gated category.
+	 *
+	 * @return string
+	 */
+	protected static function current_email_domain() {
+		if ( ! is_user_logged_in() ) {
+			return '';
+		}
+		$user = wp_get_current_user();
+		$mail = $user && isset( $user->user_email ) ? (string) $user->user_email : '';
+		$at   = strrpos( $mail, '@' );
+		return ( false === $at ) ? '' : strtolower( substr( $mail, $at + 1 ) );
+	}
+
+	/**
 	 * Whether a document is restricted at all (for padlock display).
 	 *
 	 * @param int $post_id Document ID.
@@ -1124,6 +1334,99 @@ class FileDeck_Access {
 	 * @param WP_Term $term Category term.
 	 * @return string
 	 */
+	/**
+	 * Whether this visitor's IP clears the site's IP rules.
+	 *
+	 * Site-wide policy rather than per-document authorization, so the download
+	 * route checks it alongside expiry and the download limit — BEFORE a signed
+	 * share link short-circuits the per-visitor checks. "Only our network may
+	 * reach these files" has to bind a share link too, or the control is
+	 * decorative.
+	 *
+	 * Site managers are exempt. A mistyped allowlist would otherwise lock the
+	 * owner out of their own library with no way back in through the front end,
+	 * and can_view() already takes the same position for the same reason.
+	 *
+	 * Fails OPEN on an empty rule list: an allowlist mode with nothing in it is
+	 * a half-finished setting, not an instruction to refuse the world.
+	 *
+	 * @return bool
+	 */
+	public static function ip_allowed() {
+		$settings = FileDeck_Settings::get();
+		$mode     = isset( $settings['ip_mode'] ) ? (string) $settings['ip_mode'] : 'off';
+		if ( 'allow' !== $mode && 'deny' !== $mode ) {
+			return true;
+		}
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
+		}
+
+		$raw   = isset( $settings['ip_rules'] ) ? (string) $settings['ip_rules'] : '';
+		$rules = array_filter( array_map( 'trim', explode( "\n", $raw ) ) );
+		if ( ! $rules ) {
+			return true;
+		}
+
+		$ip = class_exists( 'FileDeck_REST' ) ? FileDeck_REST::client_ip() : '';
+		if ( '' === $ip ) {
+			// No address to judge (CLI, a proxy that stripped it). Allow-mode
+			// cannot confirm the visitor is inside, deny-mode cannot confirm
+			// they are on the list; both answers are the cautious one.
+			return 'deny' === $mode;
+		}
+
+		$matched = false;
+		foreach ( $rules as $rule ) {
+			if ( self::ip_matches( $ip, $rule ) ) {
+				$matched = true;
+				break;
+			}
+		}
+
+		return 'allow' === $mode ? $matched : ! $matched;
+	}
+
+	/**
+	 * Whether an IP falls inside a rule — a bare address or a CIDR range.
+	 *
+	 * Compares packed binary (inet_pton), so IPv4 and IPv6 both work and a
+	 * v4 address is never accidentally matched against a v6 range.
+	 *
+	 * @param string $ip   Client address.
+	 * @param string $rule Address or CIDR.
+	 * @return bool
+	 */
+	protected static function ip_matches( $ip, $rule ) {
+		$parts  = explode( '/', $rule, 2 );
+		$subnet = trim( $parts[0] );
+		$packed = @inet_pton( $ip );     // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- invalid input is a false return, not an error to report.
+		$target = @inet_pton( $subnet ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above; rules are user-typed and may be malformed.
+
+		if ( false === $packed || false === $target || strlen( $packed ) !== strlen( $target ) ) {
+			return false;
+		}
+		if ( ! isset( $parts[1] ) || '' === trim( $parts[1] ) ) {
+			return $packed === $target;
+		}
+
+		$bits = (int) trim( $parts[1] );
+		$max  = strlen( $packed ) * 8;
+		if ( $bits < 0 || $bits > $max ) {
+			return false;
+		}
+		$whole = intdiv( $bits, 8 );
+		$rest  = $bits % 8;
+		if ( $whole > 0 && 0 !== strncmp( $packed, $target, $whole ) ) {
+			return false;
+		}
+		if ( 0 === $rest ) {
+			return true;
+		}
+		$mask = chr( ( 0xFF << ( 8 - $rest ) ) & 0xFF );
+		return ( $packed[ $whole ] & $mask ) === ( $target[ $whole ] & $mask );
+	}
+
 	public static function unlock_form( $term ) {
 		ob_start();
 		?>

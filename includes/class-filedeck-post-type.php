@@ -199,7 +199,7 @@ class FileDeck_Post_Type {
 		if ( ! class_exists( 'FileDeck_Access' ) ) {
 			return;
 		}
-		$watched = array( FileDeck_Access::TERM_ROLES, FileDeck_Access::TERM_PASSWORD, FileDeck_Access::TERM_USER );
+		$watched = array( FileDeck_Access::TERM_ROLES, FileDeck_Access::TERM_PASSWORD, FileDeck_Access::TERM_USER, FileDeck_Access::TERM_DOMAIN, FileDeck_Access::TERM_GROUP );
 		if ( ! in_array( (string) $meta_key, $watched, true ) ) {
 			return;
 		}

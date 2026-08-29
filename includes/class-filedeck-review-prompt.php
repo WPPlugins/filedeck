@@ -10,10 +10,16 @@
  * Why it is built the way it is:
  *
  * - It triggers on EARNED USE, not on activation or a timer. A site must have a
- *   real library (documents) that people are actually using (downloads) and
- *   have lived with it for a week. Asking on day one is how review prompts
- *   became a thing users resent — and it collects retaliatory one-stars from
- *   people who have not yet got any value.
+ *   real library (documents) and have lived with it for a fortnight. Asking on
+ *   day one is how review prompts became a thing users resent — and it collects
+ *   retaliatory one-stars from people who have not yet got any value.
+ * - Downloads are NOT a gate (they were, at >=10, until Aug 2026). A download is
+ *   a VISITOR action: an intranet, a pre-launch site or a quiet council library
+ *   can have fifty documents and no downloads, and the owner is still a happy
+ *   user with something to say. Requiring ten made the prompt unreachable for
+ *   most of the install base — the plugin shipped with 0 reviews for five weeks
+ *   partly because of it. The key stays filterable so it can be raised again if
+ *   the asks turn out to be premature; the days gate went 7 -> 14 to compensate.
  * - It appears on FileDeck's OWN screens only, never the global dashboard.
  *   Hijacking every admin page is the behaviour the wordpress.org guidelines
  *   exist to discourage, and it is rude besides.
@@ -148,8 +154,8 @@ class FileDeck_Review_Prompt {
 			'filedeck_review_thresholds',
 			array(
 				'documents' => 5,
-				'downloads' => 10,
-				'days'      => 7,
+				'downloads' => 0,
+				'days'      => 14,
 			)
 		);
 	}
@@ -270,11 +276,20 @@ class FileDeck_Review_Prompt {
 			<p>
 				<strong><?php esc_html_e( 'Enjoying FileDeck?', 'filedeck' ); ?></strong>
 				<?php
-				printf(
-					/* translators: %s: number of downloads the library has served. */
-					esc_html__( 'Your library has served %s downloads. A short review on WordPress.org helps other people find the plugin — it is the main way a small plugin gets discovered.', 'filedeck' ),
-					'<strong>' . esc_html( number_format_i18n( self::total_downloads() ) ) . '</strong>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-				);
+				$fdk_downloads = self::total_downloads();
+				if ( $fdk_downloads > 0 ) {
+					printf(
+						/* translators: %s: number of downloads the library has served. */
+						esc_html__( 'Your library has served %s downloads. A short review on WordPress.org helps other people find the plugin — it is the main way a small plugin gets discovered.', 'filedeck' ),
+						'<strong>' . esc_html( number_format_i18n( $fdk_downloads ) ) . '</strong>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					);
+				} else {
+					printf(
+						/* translators: %s: number of documents in the library. */
+						esc_html__( 'You have built a library of %s documents. A short review on WordPress.org helps other people find the plugin — it is the main way a small plugin gets discovered.', 'filedeck' ),
+						'<strong>' . esc_html( number_format_i18n( self::document_count() ) ) . '</strong>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					);
+				}
 				?>
 			</p>
 			<p>

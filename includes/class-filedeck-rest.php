@@ -606,6 +606,30 @@ class FileDeck_REST {
 	}
 
 	/**
+	 * The site-wide IP rules, as a refusal or nothing.
+	 *
+	 * Lives at the SERVING entry points and deliberately NOT in validate(),
+	 * for the same reason is_crawler() does: validate() is a shared verdict
+	 * that render paths reuse to decide what to DRAW. An answer that varies by
+	 * client IP makes a library render differently per visitor and, behind any
+	 * URL-keyed page cache, freezes one visitor's verdict for everyone served
+	 * that cached copy afterwards.
+	 *
+	 * Enforcement loses nothing by moving: every path that actually hands over
+	 * bytes calls this — /download, /zip and the view-only route — and each
+	 * calls it BEFORE the signed-link short-circuit, so an allowlist still
+	 * cannot be routed around by forwarding a share link.
+	 *
+	 * @return WP_Error|null
+	 */
+	public static function ip_refusal() {
+		if ( class_exists( 'FileDeck_Access' ) && ! FileDeck_Access::ip_allowed() ) {
+			return new WP_Error( 'filedeck_ip_blocked', __( 'This document is not available from your network.', 'filedeck' ), array( 'status' => 403 ) );
+		}
+		return null;
+	}
+
+	/**
 	 * Count the download and redirect to the file.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -617,15 +641,24 @@ class FileDeck_REST {
 		}
 		$post_id = (int) $request['id'];
 
+		$fdk_ip = self::ip_refusal();
+		if ( $fdk_ip ) {
+			return $fdk_ip;
+		}
+
 		// Signed, time-limited share link: the signature is the authorization,
 		// so a valid one bypasses the per-visitor access + lead checks below
 		// (but not existence/expiry). A genuine-but-stale link returns 410.
 		$signed = false;
 		$sig    = (string) $request->get_param( 'fdk_sig' );
+		$once   = (string) $request->get_param( 'fdk_once' );
 		if ( '' !== $sig && class_exists( 'FileDeck_Files' ) ) {
-			$state = FileDeck_Files::verify( $post_id, (int) $request->get_param( 'fdk_exp' ), $sig );
+			$state = FileDeck_Files::verify( $post_id, (int) $request->get_param( 'fdk_exp' ), $sig, $once );
 			if ( 'expired' === $state ) {
 				return new WP_Error( 'filedeck_link_expired', __( 'This download link has expired.', 'filedeck' ), array( 'status' => 410 ) );
+			}
+			if ( 'spent' === $state ) {
+				return new WP_Error( 'filedeck_link_spent', __( 'This download link has already been used.', 'filedeck' ), array( 'status' => 410 ) );
 			}
 			$signed = ( 'valid' === $state );
 		}
@@ -665,6 +698,31 @@ class FileDeck_REST {
 			);
 		}
 
+		// Hotlink protection: refuse a download requested from another site's
+		// page. Only when a Referer is actually present — a bare URL, a
+		// bookmark and most email clients send none, and refusing those would
+		// break ordinary use to stop nothing. Signed share links are exempt:
+		// they are meant to be forwarded, and a recipient clicking one out of
+		// webmail legitimately arrives with a foreign referrer.
+		if ( ! $signed && ! empty( FileDeck_Settings::get()['block_hotlink'] ) ) {
+			$referer = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+			if ( '' !== $referer ) {
+				$from = wp_parse_url( $referer, PHP_URL_HOST );
+				$here = wp_parse_url( home_url(), PHP_URL_HOST );
+				/**
+				 * Hosts allowed to link straight to downloads, beyond this site.
+				 *
+				 * @param string[] $hosts   Additional permitted referrer hosts.
+				 * @param int      $post_id Document ID.
+				 */
+				$allowed = (array) apply_filters( 'filedeck_hotlink_allowed_hosts', array(), $post_id );
+				$allowed[] = $here;
+				if ( $from && ! in_array( strtolower( (string) $from ), array_map( 'strtolower', array_filter( $allowed ) ), true ) ) {
+					return new WP_Error( 'filedeck_hotlink_blocked', __( 'Downloads are not available from that site.', 'filedeck' ), array( 'status' => 403 ) );
+				}
+			}
+		}
+
 		// Lead capture gate: when enabled, the direct URL must not bypass the
 		// form — require a token issued by the /lead endpoint. A signed share
 		// link is exempt (it already carries authorization).
@@ -688,6 +746,16 @@ class FileDeck_REST {
 			return ( $allowed instanceof WP_Error )
 				? $allowed
 				: new WP_Error( 'filedeck_download_denied', __( 'Downloads are limited right now. Please try again later.', 'filedeck' ), array( 'status' => 429 ) );
+		}
+
+		// The download is now certain to be served, so a single-use link is spent
+		// HERE rather than at verification — a request turned away by the IP
+		// rules, the crawler refusal or a quota must not consume the one use.
+		// The claim is atomic, so two simultaneous clicks cannot both win; the
+		// loser is refused rather than quietly served a second copy.
+		if ( $signed && '' !== $once && class_exists( 'FileDeck_Files' )
+			&& ! FileDeck_Files::spend_once( $once, (int) $request->get_param( 'fdk_exp' ) ) ) {
+			return new WP_Error( 'filedeck_link_spent', __( 'This download link has already been used.', 'filedeck' ), array( 'status' => 410 ) );
 		}
 
 		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );

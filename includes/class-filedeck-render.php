@@ -443,6 +443,20 @@ class FileDeck_Render {
 				} else {
 					self::render_table( $docs, $columns, $args, $features );
 				}
+
+				/**
+				 * A library has finished rendering its rows.
+				 *
+				 * Fired once per rendered library. The premium seen/new markers
+				 * use it to decide whether this request counts as the visitor
+				 * "looking" — stamping on every request instead would make the
+				 * last-looked timestamp always equal now, and nothing would ever
+				 * be new.
+				 *
+				 * @param array $docs Rendered rows.
+				 * @param array $args Display args.
+				 */
+				do_action( 'filedeck_library_rendered', $docs, $args );
 				?>
 				<?php // Infinite scroll watches THIS, not the button, and roots the observer on .fdk-scroll — inside a fixed-height library the viewport never intersects anything, so a viewport-rooted observer would simply never fire while every isolated test still passed. ?>
 				<div class="fdk-scroll-end" aria-hidden="true"></div>
@@ -582,9 +596,13 @@ class FileDeck_Render {
 			// library — while readme.txt, the changelog and the metabox all
 			// promise they can. The owner of the site must be able to audit
 			// what they have handed out.
-			FileDeck_Query::VAR => current_user_can( 'manage_options' )
-				? array()
-				: array( 'users_unless_assigned' => get_current_user_id() ),
+			//
+			// Taken from FileDeck_Access::assigned_clause() rather than written
+			// out here: this line and visitor_query_exclusions() are two
+			// expressions of one rule, and when groups were added the copy that
+			// lived here did not learn about them — a group member could open a
+			// document that this query swore did not exist.
+			FileDeck_Query::VAR => FileDeck_Access::assigned_clause(),
 		);
 
 		$tax_query = array();
@@ -2226,10 +2244,34 @@ class FileDeck_Render {
 	 * @param array $args     Display args.
 	 * @param array $features Feature flags.
 	 */
+	/**
+	 * Extra CSS classes for a library row.
+	 *
+	 * A seam for modules that want to mark a row without owning the markup —
+	 * the premium seen/new markers use it. Free core returns nothing, so the
+	 * class attribute is omitted entirely rather than rendering empty.
+	 *
+	 * @param array $d Row data.
+	 * @return string Space-separated classes, or ''.
+	 */
+	protected static function row_class( $d ) {
+		/**
+		 * Filter the CSS classes on a library row.
+		 *
+		 * @param string[] $classes Class names.
+		 * @param array    $d       Row data.
+		 */
+		$classes = (array) apply_filters( 'filedeck_row_class', array(), $d );
+		$classes = array_filter( array_map( 'sanitize_html_class', $classes ) );
+		return implode( ' ', array_unique( $classes ) );
+	}
+
 	protected static function render_rows( $rows, $cols, $args, $features ) {
 		foreach ( $rows as $d ) :
 			?>
 			<tr data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+				<?php $fdk_row_class = self::row_class( $d ); ?>
+				<?php if ( '' !== $fdk_row_class ) : ?>class="<?php echo esc_attr( $fdk_row_class ); ?>" <?php endif; ?>
 				data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
 				data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
 				<?php foreach ( $cols as $col ) : ?>
@@ -2576,6 +2618,18 @@ class FileDeck_Render {
 					echo esc_html( $d['title'] );
 				} else {
 					printf( '<a href="%s">%s</a>', esc_url( $d['permalink'] ), esc_html( $d['title'] ) );
+				}
+				/**
+				 * Markup appended inside the title cell — a real element, not a
+				 * CSS pseudo-element, so a "New" marker is announced to screen
+				 * readers rather than being decoration only sighted users get.
+				 *
+				 * @param string $suffix Default ''.
+				 * @param array  $d      Row data.
+				 */
+				$fdk_suffix = (string) apply_filters( 'filedeck_title_suffix', '', $d );
+				if ( '' !== $fdk_suffix ) {
+					echo wp_kses_post( $fdk_suffix );
 				}
 				break;
 			case 'excerpt':

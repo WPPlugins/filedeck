@@ -2442,6 +2442,152 @@
 	}
 
 	/**
+	 * Match-my-theme contrast guard.
+	 *
+	 * The match-theme preset inherits the active theme's palette through a
+	 * var() fallback chain (see filedeck.css). A chain cannot judge what it
+	 * finds: var() has no conditional logic, and themes routinely name a
+	 * decorative pastel "accent" — Twenty Twenty-Four's is #cfcabe, Twenty
+	 * Twenty-Three's a neon lime, measured at 1.55:1 and 1.25:1 against their
+	 * own page background. Adopted as a button fill those are unreadable, and
+	 * between them those two themes are ~800k installs.
+	 *
+	 * So: read what the chain actually resolved to, and when the accent is
+	 * unusable, fall back to the theme's OWN text colour paired with its
+	 * surface. A dark control on a light page is what most block themes do
+	 * anyway, so the library still looks native — better than dropping an
+	 * unrelated FileDeck blue into someone else's design.
+	 *
+	 * That fallback is written as var(--fdk-ink) rather than a literal on
+	 * purpose: it stays live, so a theme whose tokens flip under a dark colour
+	 * scheme takes the guard's choice with it.
+	 */
+
+	// Minimum contrast for an accent to work as a control fill. WCAG 1.4.11
+	// asks 3:1 of UI components, which is the right bar here: the job is to
+	// catch an inherited colour nobody can read, not to overrule a brand choice
+	// for failing AAA. Checking the accent against the SURFACE is enough on its
+	// own — an accent too pale for a white page is equally unreadable under a
+	// white label, so the one test catches both ends.
+	var FDK_MIN_CONTRAST = 3;
+
+	function fdkLuminance( rgb ) {
+		var c = rgb.map( function ( v ) {
+			v /= 255;
+			return v <= 0.03928 ? v / 12.92 : Math.pow( ( v + 0.055 ) / 1.055, 2.4 );
+		} );
+		return ( 0.2126 * c[ 0 ] ) + ( 0.7152 * c[ 1 ] ) + ( 0.0722 * c[ 2 ] );
+	}
+
+	function fdkContrast( a, b ) {
+		var la = fdkLuminance( a );
+		var lb = fdkLuminance( b );
+		return ( Math.max( la, lb ) + 0.05 ) / ( Math.min( la, lb ) + 0.05 );
+	}
+
+	/**
+	 * "rgb(30, 64, 175)" / "rgb(30 64 175 / 50%)" -> [ 30, 64, 175 ].
+	 *
+	 * Null when nothing resolved or the value is fully transparent — either way
+	 * there is no colour to judge, and guessing would be worse than leaving the
+	 * theme alone.
+	 */
+	function fdkParseRgb( value ) {
+		var m = /rgba?\(([^)]+)\)/.exec( value || '' );
+		if ( ! m ) {
+			return null;
+		}
+		var parts = m[ 1 ].split( /[,\/\s]+/ ).filter( function ( x ) {
+			return '' !== x;
+		} );
+		if ( parts.length < 3 ) {
+			return null;
+		}
+		if ( parts.length > 3 && 0 === parseFloat( parts[ 3 ] ) ) {
+			return null;
+		}
+		return [ parseFloat( parts[ 0 ] ), parseFloat( parts[ 1 ] ), parseFloat( parts[ 2 ] ) ];
+	}
+
+	/**
+	 * Resolve the FileDeck colour tokens in force on `el` to real rgb triples.
+	 *
+	 * Read them through a throwaway probe rather than asking for the custom
+	 * property directly: a custom property computes to whatever token the chain
+	 * landed on — a hex, a named colour, a further var() — whereas `color` and
+	 * friends always come back normalised as rgb(). Let the browser parse it.
+	 *
+	 * @param {Element} el Element carrying the match-theme preset.
+	 * @return {{accent:?Array, surface:?Array, ink:?Array}} Resolved colours.
+	 */
+	function fdkResolveTokens( el ) {
+		var probe = document.createElement( 'span' );
+		probe.setAttribute( 'aria-hidden', 'true' );
+		probe.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
+		probe.style.color = 'var(--fdk-accent)';
+		probe.style.backgroundColor = 'var(--fdk-surface)';
+		probe.style.borderTopColor = 'var(--fdk-ink)';
+		el.appendChild( probe );
+		var cs = window.getComputedStyle( probe );
+		var out = {
+			accent: fdkParseRgb( cs.color ),
+			surface: fdkParseRgb( cs.backgroundColor ),
+			ink: fdkParseRgb( cs.borderTopColor )
+		};
+		el.removeChild( probe );
+		return out;
+	}
+
+	/**
+	 * Apply the guard to every match-theme container beneath `root`.
+	 *
+	 * Scoped to [data-preset="match-theme"] rather than to .filedeck because
+	 * the preset also dresses the single-download, Ask, submit, login, unlock,
+	 * search and subscribe surfaces — all of which can appear on a page with no
+	 * library on it at all.
+	 *
+	 * @param {Element|Document} [root] Scope to search. Defaults to document.
+	 */
+	function fdkGuardMatchTheme( root ) {
+		var scope = ( root && root.querySelectorAll ) ? root : document;
+		var sel = '[data-preset="match-theme"]';
+		var nodes = Array.prototype.slice.call( scope.querySelectorAll( sel ) );
+		if ( 1 === scope.nodeType && scope.matches && scope.matches( sel ) ) {
+			nodes.push( scope );
+		}
+		nodes.forEach( function ( el ) {
+			// An accent chosen in Settings → Display arrives as an inline
+			// --fdk-accent. That is a deliberate decision; never second-guess it.
+			if ( el.style.getPropertyValue( '--fdk-accent' ) ) {
+				return;
+			}
+			if ( el.getAttribute( 'data-fdk-guarded' ) ) {
+				return;
+			}
+			el.setAttribute( 'data-fdk-guarded', '1' );
+
+			var t = fdkResolveTokens( el );
+			if ( ! t.accent || ! t.surface ) {
+				return;
+			}
+			if ( fdkContrast( t.accent, t.surface ) >= FDK_MIN_CONTRAST ) {
+				return;
+			}
+			if ( t.ink && fdkContrast( t.ink, t.surface ) >= FDK_MIN_CONTRAST ) {
+				el.style.setProperty( '--fdk-accent', 'var(--fdk-ink)' );
+				el.style.setProperty( '--fdk-accent-contrast', 'var(--fdk-surface)' );
+				return;
+			}
+			// The theme's own text colour is unreadable on its own surface, so
+			// there is nothing native left to borrow. Ours is known-legible.
+			el.style.setProperty( '--fdk-accent', '#1e40af' );
+			el.style.setProperty( '--fdk-accent-contrast', '#fff' );
+		} );
+	}
+
+	window.filedeckGuardMatchTheme = fdkGuardMatchTheme;
+
+	/**
 	 * Start every library beneath `root` (default: the whole document) that is
 	 * not already running, announcing each one with a bubbling `fdk:ready`.
 	 *
@@ -2461,6 +2607,9 @@
 	 */
 	function filedeckInit( root ) {
 		var scope = ( root && root.querySelectorAll ) ? root : document;
+		// Before any library starts: the preset dresses surfaces that are not
+		// libraries, so this runs over the whole root rather than per-instance.
+		fdkGuardMatchTheme( root );
 		// Index against EVERY library in the document, not just the ones being
 		// started here. fdkIdx namespaces an instance's URL share-state and
 		// position is the only stable key (see initLibrary), so a library

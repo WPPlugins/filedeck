@@ -99,6 +99,10 @@ class FileDeck_Query {
 	 *     category restrictions do) would tell every client in a portal what
 	 *     every other client has. Pass 0 for an anonymous visitor — no assignment
 	 *     row is ever written for user 0, so the clause excludes all of them.
+	 * - `assigned_groups => int[]`
+	 *     Optional companion to the above: group ids the visitor belongs to, so
+	 *     a document shared with a group is visible to its members. Omitted or
+	 *     empty for anonymous visitors, which leaves the clause unchanged.
 	 * - `visibility_not_in => string[]`
 	 *     No `_filedeck_visibility`, or one whose value is outside the given
 	 *     list. The SQL counterpart of the per-row access check, needed because
@@ -144,13 +148,31 @@ class FileDeck_Query {
 		}
 
 		if ( isset( $clauses['users_unless_assigned'] ) ) {
-			$where .= $wpdb->prepare(
-				" AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_uv WHERE fdk_uv.post_id = {$posts}.ID AND fdk_uv.meta_key = %s AND fdk_uv.meta_value = %s ) OR EXISTS ( SELECT 1 FROM {$meta} fdk_ua WHERE fdk_ua.post_id = {$posts}.ID AND fdk_ua.meta_key = %s AND fdk_ua.meta_value = %s ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+			$sql = " AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_uv WHERE fdk_uv.post_id = {$posts}.ID AND fdk_uv.meta_key = %s AND fdk_uv.meta_value = %s )"
+				. " OR EXISTS ( SELECT 1 FROM {$meta} fdk_ua WHERE fdk_ua.post_id = {$posts}.ID AND fdk_ua.meta_key = %s AND fdk_ua.meta_value = %s )";
+			$args = array(
 				'_filedeck_visibility',
 				'users',
 				FileDeck_Access::META_USERS,
-				(string) (int) $clauses['users_unless_assigned']
+				(string) (int) $clauses['users_unless_assigned'],
 			);
+
+			// A third arm for group membership. Without it a document shared
+			// with a GROUP the visitor belongs to is openable but invisible:
+			// can_view() would allow it while this clause dropped the row from
+			// every listing, so the person would be told the library was empty.
+			$groups = array_values( array_filter( array_map( 'intval', (array) ( isset( $clauses['assigned_groups'] ) ? $clauses['assigned_groups'] : array() ) ) ) );
+			if ( $groups ) {
+				$placeholders = implode( ', ', array_fill( 0, count( $groups ), '%s' ) );
+				$sql .= " OR EXISTS ( SELECT 1 FROM {$meta} fdk_ug WHERE fdk_ug.post_id = {$posts}.ID AND fdk_ug.meta_key = %s AND fdk_ug.meta_value IN ( {$placeholders} ) )";
+				$args[] = FileDeck_Access::META_GROUPS;
+				foreach ( $groups as $gid ) {
+					$args[] = (string) $gid;
+				}
+			}
+			$sql .= ' )';
+
+			$where .= $wpdb->prepare( $sql, $args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $sql is assembled from code-defined fragments ($wpdb table names and a generated placeholder string); every VALUE is a placeholder replaced from $args. The suppression sits at the END of the line it covers, per the note at the top of this method.
 		}
 
 		if ( ! empty( $clauses['visibility_not_in'] ) ) {

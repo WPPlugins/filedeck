@@ -246,6 +246,14 @@ class FileDeck_Settings {
 			'turnstile_site_key'     => '',
 			'turnstile_secret'       => '',
 			'botgate_downloads'      => 0,
+			'block_hotlink'          => 0,
+			'search_synonyms'        => '',
+			'search_fuzzy'           => 0,
+			'seen_markers'           => 0,
+			'denied_message'         => '',
+			'denied_page'            => 0,
+			'ip_mode'                => 'off',
+			'ip_rules'               => '',
 			'retention_enabled'      => 0,
 			'offload_enabled'        => 0,
 			'esp_provider'           => '',
@@ -614,7 +622,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'block_hotlink', 'search_fuzzy', 'seen_markers', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -653,6 +661,38 @@ class FileDeck_Settings {
 		// full terms, sanitised with the post kses set like any other stored
 		// rich text.
 		$clean['terms_text'] = isset( $input['terms_text'] ) ? wp_kses_post( trim( (string) $input['terms_text'] ) ) : '';
+
+		// Access-denied experience.
+		$clean['denied_message'] = isset( $input['denied_message'] ) ? wp_kses_post( trim( (string) $input['denied_message'] ) ) : '';
+		$clean['denied_page']    = isset( $input['denied_page'] ) ? absint( $input['denied_page'] ) : 0;
+
+		// Synonym groups: one group per line, members comma-separated. Stored as
+		// typed so the admin sees their own list back; parsed on read.
+		$syn_raw   = isset( $input['search_synonyms'] ) ? (string) $input['search_synonyms'] : '';
+		$syn_lines = array();
+		foreach ( preg_split( '/[\r\n]+/', $syn_raw ) as $syn_line ) {
+			$syn_line = trim( sanitize_text_field( $syn_line ) );
+			if ( '' !== $syn_line && false !== strpos( $syn_line, ',' ) ) {
+				$syn_lines[] = $syn_line;
+			}
+		}
+		$clean['search_synonyms'] = implode( "\n", array_slice( $syn_lines, 0, 300 ) );
+
+		// IP rules: a mode plus a list of addresses/ranges, one per line. Stored
+		// as text rather than an array so the admin sees back exactly what they
+		// typed; the evaluator parses and validates on read, and silently ignores
+		// any line that is not a valid address or CIDR.
+		$ip_mode          = isset( $input['ip_mode'] ) ? sanitize_key( $input['ip_mode'] ) : 'off';
+		$clean['ip_mode'] = in_array( $ip_mode, array( 'off', 'allow', 'deny' ), true ) ? $ip_mode : 'off';
+		$ip_rules         = isset( $input['ip_rules'] ) ? (string) $input['ip_rules'] : '';
+		$ip_lines         = array();
+		foreach ( preg_split( '/[\r\n,]+/', $ip_rules ) as $ip_line ) {
+			$ip_line = trim( sanitize_text_field( $ip_line ) );
+			if ( '' !== $ip_line ) {
+				$ip_lines[] = $ip_line;
+			}
+		}
+		$clean['ip_rules'] = implode( "\n", array_slice( array_unique( $ip_lines ), 0, 500 ) );
 
 		// Library-event webhook: same https rule. The payload describes documents
 		// (titles, categories, restriction state), which is not public data on a
@@ -888,7 +928,13 @@ class FileDeck_Settings {
 			'ai_provider',
 			'ai_redact',
 			'approval_gate',
+			'block_hotlink',
 			'botgate_downloads',
+			'search_fuzzy',
+			'denied_message',
+			'denied_page',
+			'seen_markers',
+			'search_synonyms',
 			'digest_frequency',
 			'download_log',
 			'enable_feedback',
@@ -905,6 +951,8 @@ class FileDeck_Settings {
 			'formgate_shortcode',
 			'ga_events',
 			'hide_protected',
+			'ip_mode',
+			'ip_rules',
 			'lead_capture',
 			'lead_webhook',
 			'log_anonymize_ip',
@@ -1199,7 +1247,7 @@ class FileDeck_Settings {
 								<option value="bordered" <?php selected( $s['style_preset'], 'bordered' ); ?>><?php esc_html_e( 'Bordered (stronger lines)', 'filedeck' ); ?></option>
 								<option value="compact" <?php selected( $s['style_preset'], 'compact' ); ?>><?php esc_html_e( 'Compact (dense rows)', 'filedeck' ); ?></option>
 							</select>
-							<p class="description"><?php esc_html_e( '“Match my theme” pulls colours from your theme’s global styles (best on block themes). Presets only re-point colours — they compose with the accent and scheme.', 'filedeck' ); ?></p>
+							<p class="description"><?php esc_html_e( '“Match my theme” pulls colours from your theme — block themes plus Astra, Kadence, GeneratePress, OceanWP, Blocksy, Neve and more. An inherited colour too faint to read is swapped for your theme’s text colour. Presets only re-point colours — they compose with the accent and scheme.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>

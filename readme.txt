@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document viewer, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.72.7
+Stable tag: 2.79.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,9 +65,9 @@ If you're looking for a Download Monitor alternative, a WordPress Download Manag
 Upgrade for the features organizations need — from $59/year, your renewal never increases, and every purchase is covered by a 30-day money-back guarantee:
 
 * **Full-text search inside files** – search the text inside PDFs, Office documents and text files (optional OCR makes scanned PDFs searchable too); extraction runs on your own server, and results tell you which page of a PDF the match is on so you can jump straight to it
-* **Access control** – role restrictions on categories, password protection on a category or any single document, plus assigning a document to specific named people — an assigned document is hidden entirely from everyone else, not padlocked
-* **Protected files** – restricted files move to a deny-all vault and stream only after an access check, so direct file URLs stop working; optional signed links expire, for sharing with someone who can't log in
-* **Client areas** – per-client private portals with front-end submission, moderation and new-document emails
+* **Access control** – role restrictions on categories, password protection on a category or any single document, plus assigning a document to specific named people or to a **group** you define once and reuse — an assigned document is hidden from everyone else, not padlocked. Site-wide **IP rules** can limit downloads to your own networks, and a refused visitor can be sent to a page of your own instead of a dead end
+* **Protected files** – restricted files move to a deny-all vault and stream only after an access check, so direct file URLs stop working; optional signed links expire, for sharing with someone who can't log in, and a **single-use link** works for exactly one download and then stops. Optional hotlink protection refuses downloads requested from other sites' pages
+* **Client areas** – per-client private portals with front-end submission, moderation and new-document emails; admit people by name, by group, or by **email domain** so a whole company gets in without being listed one by one. Add a personal download history so each person can see what they already took, and new/already-downloaded markers so a portal shows what has changed since their last visit
 * **One-click migration** – from Download Monitor, Simple Download Monitor, WordPress Download Manager, Document Library Lite/Pro, Shared Files, Simple File List, Advanced File Manager, BSK PDF Manager, Download Attachments, WP Customer Area and FileBird (see above)
 * **Import a server folder** – point FileDeck at a folder in your uploads directory and every file becomes a document, with sub-folders becoming nested categories; an optional daily re-scan imports new files on their own, so SFTP-ing a file in is enough to publish it
 * **Automatic PDF thumbnails** – plus Office, audio and video previews and inline embeds on top of the free PDF/image lightbox and embed
@@ -79,6 +79,7 @@ Upgrade for the features organizations need — from $59/year, your renewal neve
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
 * **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), analytics dashboard, optional GA4 events, CSV export
+* **Search synonyms & spelling tolerance** – teach the library your own shorthand so "PO" finds "purchase order", and let a search that returned no results retry against the closest spelling in your titles and categories, saying which word it used
 * **Search analytics** – popular searches and a content-gap report of searches that found nothing, fed by every search box: library search, the command palette, full-text and AI search
 * **Document feedback** – anonymous "Was this helpful?" votes on document pages, with a least-helpful report (off until you enable it)
 * **Cloud storage** – browse and attach files from Amazon S3 or any S3-compatible service (Cloudflare R2, Wasabi, DigitalOcean Spaces), plus Dropbox, Google Drive, OneDrive, SharePoint document libraries and Box
@@ -167,7 +168,7 @@ With Pro, yes. Full-text search reads the contents of your PDFs, Office and text
 
 = Can I restrict documents to certain people? =
 
-With Pro, yes. Restrict a whole category or a single document by role, by password, or to logged-in users. Restricted files move into a protected folder and are streamed through FileDeck rather than served from a guessable URL.
+With Pro, yes. Restrict a whole category or a single document by role, by password, to logged-in users, to named people, to a group you define once and reuse, or to everyone with an email address at a given domain. Restricted files move into a protected folder and are streamed through FileDeck rather than served from a guessable URL. Site-wide IP rules can additionally limit downloads to chosen networks.
 
 = Does it work with Elementor, Bricks or Divi? =
 
@@ -195,6 +196,35 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.79.0 =
+* New: mark library rows as new since a signed-in visitor last looked, and dim the ones they have already downloaded. Read from the activity log and a per-person timestamp; logged-out visitors see no markers.
+* New: send someone who opens a document they cannot access to a page of your own — a "request access" page — instead of a not-found page. Documents assigned to named people, to a group, or filed in a client area keep the not-found page, so their existence is not disclosed.
+
+= 2.78.0 =
+* New: search synonyms. Define groups of equivalent terms so "PO" finds "purchase order". Each word you type is still required; a synonym only widens what satisfies it.
+* New: spelling tolerance. A search that returned no results is retried against the closest spelling from your titles, categories and tags, and the library says which word it used. Only ever a fallback — a search that found something is not second-guessed.
+
+= 2.77.0 =
+* New: groups. Name a set of people once, then give that group a client area or an individual document. Change the membership and every grant follows.
+* Fixed: a document shared with a group now appears in that member's library, not only on its own page.
+
+= 2.76.0 =
+* New: admit a whole company to a client area by email domain, so someone who joins that domain later gets in without the category being edited. Named people, groups and domains are all honoured together.
+* New: [filedeck_my_downloads] shows a signed-in visitor what they have already downloaded. Documents they can no longer access drop out of the list.
+
+= 2.75.0 =
+* New: single-use download links. A link that works for exactly one download and then stops, for sending a document to one person. It expires after 7 days if unused.
+* New: optional hotlink protection refuses downloads requested from another site's pages. Requests with no referrer, and signed share links, are unaffected.
+
+= 2.74.0 =
+* New: IP rules. Limit downloads to chosen addresses or CIDR ranges, or block specific ones. Applies to every download, signed share links included. Site administrators keep access, so a mistyped rule cannot lock you out.
+* New: assigning a document to named people now emails them, the same as publishing into a client area already did.
+
+= 2.73.1 =
+* "Match my theme" now inherits from far more themes. It already read block-theme palettes; it now also reads Astra, Kadence, GeneratePress, OceanWP, Blocksy, Neve, Lightning, Sydney and Elementor's global colours.
+* Fixed: on Twenty Twenty-Three and Twenty Twenty-Four, "Match my theme" adopted a decorative pastel as the button colour, leaving buttons that could not be read. FileDeck now checks the inherited colour for contrast and falls back to your theme's own text colour when it would be illegible.
+* Fixed: on Twenty Twenty-Five, "Match my theme" did not pick up the theme's accent colours and used the FileDeck blue instead.
 
 = 2.72.7 =
 * Fixed: an uninstall helper used a direct PHP file check where WordPress's own wrapper is required. No behaviour change; it clears a wordpress.org review error.
