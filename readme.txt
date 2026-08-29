@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document viewer, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.80.0
+Stable tag: 2.81.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -78,7 +78,7 @@ Upgrade for the features organizations need — from $59/year, your renewal neve
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
-* **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), analytics dashboard, optional GA4 events, CSV export
+* **Analytics & audit** – activity log with per-document history (now including country, referrer and user agent), a running per-document view count you can show as a library column, analytics dashboard, optional GA4 events, CSV export
 * **Search synonyms & spelling tolerance** – teach the library your own shorthand so "PO" finds "purchase order", and let a search that returned no results retry against the closest spelling in your titles and categories, saying which word it used
 * **Search analytics** – popular searches and a content-gap report of searches that found nothing, fed by every search box: library search, the command palette, full-text and AI search
 * **Document feedback** – anonymous "Was this helpful?" votes on document pages, with a least-helpful report (off until you enable it)
@@ -104,7 +104,7 @@ Use the **Document Library block** or the `[filedeck]` shortcode to place librar
 = Shortcode options =
 
 * `layout` – table, grid, gallery, or folders
-* `columns` – comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, preview, link
+* `columns` – comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, views, preview, link (`views` needs Pro activity logging)
 * `category` – limit to category slugs (comma-separated)
 * `per_page` – documents per page
 * `sort_by` – title, date, modified, menu_order
@@ -196,6 +196,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.81.0 =
+* New: a `views` column shows how many times each document has been looked at, sortable like any other column. Needs activity logging; with it off the column shows a dash rather than a zero.
+* New: Duplicate a document from the Documents list. The copy keeps categories, custom fields, access rules and delivery settings, starts as a draft, and does not inherit the original's download or view counts.
 
 = 2.80.0 =
 * The folders layout now follows your category hierarchy: a sub-category renders inside its parent, as deep as your categories go. Each folder's count includes its sub-folders, and Download all on a parent takes them too.

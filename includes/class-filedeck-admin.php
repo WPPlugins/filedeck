@@ -32,6 +32,8 @@ class FileDeck_Admin {
 		add_action( 'admin_notices', array( __CLASS__, 'bulk_notice' ) );
 
 		// Category / tag / file-type filter dropdowns on the documents list.
+		add_filter( 'post_row_actions', array( __CLASS__, 'row_actions' ), 10, 2 );
+		add_action( 'admin_post_filedeck_duplicate', array( __CLASS__, 'handle_duplicate' ) );
 		add_action( 'restrict_manage_posts', array( __CLASS__, 'list_filters' ) );
 		add_filter( 'parse_query', array( __CLASS__, 'apply_list_filters' ) );
 
@@ -609,6 +611,117 @@ class FileDeck_Admin {
 		}
 		$screen = get_current_screen();
 		return $screen && 'edit-' . FileDeck_Post_Type::POST_TYPE === $screen->id;
+	}
+
+	/**
+	 * A "Duplicate" row action on the Documents list.
+	 *
+	 * Copying a document by hand means re-picking its categories, access rules,
+	 * custom fields and delivery options — the settings, not the file, are what
+	 * take the time on a library that has a house style.
+	 *
+	 * @param array   $actions Existing row actions.
+	 * @param WP_Post $post    The row's post.
+	 * @return array
+	 */
+	public static function row_actions( $actions, $post ) {
+		if ( ! $post instanceof WP_Post || FileDeck_Post_Type::POST_TYPE !== $post->post_type ) {
+			return $actions;
+		}
+		// create_posts, not edit_post: duplicating makes a NEW document, and a
+		// Contributor who may edit their own may not necessarily add another.
+		$type = get_post_type_object( FileDeck_Post_Type::POST_TYPE );
+		if ( ! $type || ! current_user_can( $type->cap->create_posts ) || ! current_user_can( 'edit_post', $post->ID ) ) {
+			return $actions;
+		}
+		$url = wp_nonce_url(
+			admin_url( 'admin-post.php?action=filedeck_duplicate&post=' . $post->ID ),
+			'filedeck_duplicate_' . $post->ID
+		);
+		$actions['filedeck_duplicate'] = sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( $url ),
+			esc_html__( 'Duplicate', 'filedeck' )
+		);
+		return $actions;
+	}
+
+	/**
+	 * Create the copy and open it for editing.
+	 *
+	 * The copy is always a DRAFT, whatever the original was. A duplicate that
+	 * published itself would put an unedited "(copy)" of somebody's document
+	 * straight into the live library — and, if the original was restricted, in
+	 * front of whoever the copy's rules happened to admit.
+	 */
+	public static function handle_duplicate() {
+		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
+		check_admin_referer( 'filedeck_duplicate_' . $post_id );
+
+		$post = $post_id ? get_post( $post_id ) : null;
+		$type = get_post_type_object( FileDeck_Post_Type::POST_TYPE );
+		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type
+			|| ! $type || ! current_user_can( $type->cap->create_posts ) || ! current_user_can( 'edit_post', $post_id ) ) {
+			wp_die( esc_html__( 'You cannot duplicate this document.', 'filedeck' ), '', array( 'response' => 403 ) );
+		}
+
+		$new_id = wp_insert_post(
+			array(
+				'post_type'      => FileDeck_Post_Type::POST_TYPE,
+				'post_status'    => 'draft',
+				/* translators: %s: original document title */
+				'post_title'     => sprintf( __( '%s (copy)', 'filedeck' ), $post->post_title ),
+				'post_content'   => $post->post_content,
+				'post_excerpt'   => $post->post_excerpt,
+				'menu_order'     => $post->menu_order,
+				'comment_status' => $post->comment_status,
+			),
+			true
+		);
+		if ( is_wp_error( $new_id ) ) {
+			wp_die( esc_html( $new_id->get_error_message() ), '', array( 'response' => 500 ) );
+		}
+
+		// Taxonomies, including any registered later by an add-on.
+		foreach ( get_object_taxonomies( FileDeck_Post_Type::POST_TYPE ) as $tax ) {
+			$terms = wp_get_object_terms( $post_id, $tax, array( 'fields' => 'ids' ) );
+			if ( $terms && ! is_wp_error( $terms ) ) {
+				wp_set_object_terms( $new_id, $terms, $tax );
+			}
+		}
+
+		// Meta, minus the things that must not be inherited. Counters would hand
+		// the copy the original's history; the checksum and page map describe a
+		// file this copy has not been through; the acknowledgment and
+		// notification records belong to the original's audience.
+		$skip = array(
+			'_filedeck_downloads',
+			'_filedeck_views',
+			'_filedeck_checksum',
+			'_filedeck_page_map',
+			'_filedeck_assign_notified',
+			'_edit_lock',
+			'_edit_last',
+		);
+		/**
+		 * Meta keys a duplicate must not inherit.
+		 *
+		 * @param string[] $skip    Keys to drop.
+		 * @param int      $post_id Original document ID.
+		 */
+		$skip = (array) apply_filters( 'filedeck_duplicate_skip_meta', $skip, $post_id );
+
+		foreach ( get_post_meta( $post_id ) as $key => $values ) {
+			if ( in_array( $key, $skip, true ) ) {
+				continue;
+			}
+			foreach ( (array) $values as $value ) {
+				add_post_meta( $new_id, $key, maybe_unserialize( $value ) );
+			}
+		}
+
+		wp_safe_redirect( (string) get_edit_post_link( $new_id, 'raw' ) );
+		exit;
 	}
 
 	/**

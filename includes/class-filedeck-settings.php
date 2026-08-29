@@ -1185,7 +1185,7 @@ class FileDeck_Settings {
 								name="<?php echo esc_attr( self::OPTION ); ?>[columns]"
 								value="<?php echo esc_attr( $s['columns'] ); ?>" />
 							<p class="description fdk-col-desc">
-								<?php esc_html_e( 'Comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, preview, link. Custom fields: cf:field_name. Custom taxonomies: tax:taxonomy_slug.', 'filedeck' ); ?>
+								<?php esc_html_e( 'Comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, views, preview, link. Custom fields: cf:field_name. Custom taxonomies: tax:taxonomy_slug.', 'filedeck' ); ?>
 								<br /><?php esc_html_e( 'Any name not in this list is ignored, so a typo simply won’t appear as a column.', 'filedeck' ); ?>
 							</p>
 						</td>

@@ -101,7 +101,7 @@ class FileDeck_Render {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'type' );
+	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'views', 'type' );
 
 	/**
 	 * Values one filter may carry in a single request (see slug_list()).
@@ -1232,7 +1232,7 @@ class FileDeck_Render {
 	 * @return bool
 	 */
 	protected static function is_meta_sort( $key ) {
-		return 0 === strpos( $key, 'cf:' ) || in_array( $key, array( 'size', 'downloads', 'type' ), true );
+		return 0 === strpos( $key, 'cf:' ) || in_array( $key, array( 'size', 'downloads', 'views', 'type' ), true );
 	}
 
 	/**
@@ -1253,6 +1253,7 @@ class FileDeck_Render {
 		$meta_keys = array(
 			'size'      => array( '_filedeck_file_size', 'NUMERIC' ),
 			'downloads' => array( '_filedeck_downloads', 'NUMERIC' ),
+			'views'     => array( '_filedeck_views', 'NUMERIC' ),
 			'type'      => array( '_filedeck_file_type', 'CHAR' ),
 		);
 
@@ -1491,6 +1492,7 @@ class FileDeck_Render {
 			'tags'        => ( $can_view && $tags && ! is_wp_error( $tags ) ) ? wp_list_pluck( $tags, 'name' ) : array(),
 			'tag_slugs'   => ( $can_view && $tags && ! is_wp_error( $tags ) ) ? wp_list_pluck( $tags, 'slug' ) : array(),
 			'size'        => (int) get_post_meta( $post->ID, '_filedeck_file_size', true ),
+			'views'       => (int) get_post_meta( $post->ID, '_filedeck_views', true ),
 			'type'        => $type,
 			// Blanked for non-viewers so the filename never leaks — not through a
 			// column, not through the inline client-side search index.
@@ -2089,6 +2091,7 @@ class FileDeck_Render {
 			'type'       => __( 'Type', 'filedeck' ),
 			'filename'   => __( 'Filename', 'filedeck' ),
 			'downloads'  => __( 'Downloads', 'filedeck' ),
+			'views'      => __( 'Views', 'filedeck' ),
 			'preview'    => __( 'Preview', 'filedeck' ),
 			'link'       => __( 'Download', 'filedeck' ),
 		);
@@ -2141,7 +2144,7 @@ class FileDeck_Render {
 		if ( ! empty( $features['server'] ) ) {
 			$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
 		} else {
-			$sortable = array( 'title', 'date', 'modified', 'size', 'type', 'downloads', 'filename', 'author', 'id' );
+			$sortable = array( 'title', 'date', 'modified', 'size', 'type', 'downloads', 'views', 'filename', 'author', 'id' );
 			foreach ( $columns as $col ) {
 				if ( 0 === strpos( $col, 'cf:' ) ) {
 					$sortable[] = $col;
@@ -2643,6 +2646,7 @@ class FileDeck_Render {
 		switch ( $col ) {
 			case 'size':
 			case 'downloads':
+			case 'views':
 			case 'id':
 				return (string) $d[ $col ];
 			case 'date':
@@ -2818,6 +2822,16 @@ class FileDeck_Render {
 				break;
 			case 'downloads':
 				echo esc_html( (string) $d['downloads'] );
+				break;
+			case 'views':
+				// Only meaningful where views are actually recorded. Rendering a
+				// confident 0 on a site with logging off would read as "nobody
+				// looked at this", which is a different and untrue claim.
+				if ( class_exists( 'FileDeck_Log' ) && FileDeck_Log::enabled() ) {
+					echo esc_html( number_format_i18n( (int) $d['views'] ) );
+				} else {
+					echo '<span class="fdk-muted">&mdash;</span>';
+				}
 				break;
 			case 'preview':
 				if ( $d['previewable'] ) {
