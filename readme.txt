@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document viewer, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.79.0
+Stable tag: 2.80.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,7 +28,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 
 = Free features =
 
-* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders by category, in the order you choose
+* **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders that follow your category hierarchy, sub-folders and all, in the order you choose
 * **Instant search** – filters as you type, no page reloads
 * **Sortable columns** – title, date, size, type, downloads, and more
 * **Unlimited documents** – no cap; search scales automatically as your library grows
@@ -74,7 +74,7 @@ Upgrade for the features organizations need — from $59/year, your renewal neve
 * **Self-hosted PDF viewer** – embedded PDFs render from your own server with zoom, in-document find, print and full screen; because no external viewer service is involved, protected files, signed links and watermarked documents all display. Popup mode opens any embed in an overlay that loads only when clicked
 * **Document lifecycle** – version history, supersede with evergreen links, review cycles, approval workflow and auto-expiry
 * **Check-out & editing locks** – claim a document while you prepare its next revision, so nobody else can replace the attached file until you check it back in
-* **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, multi-select zip downloads, and Download all on a folder
+* **Downloads toolkit** – email/webhook download notifications, daily quotas, per-document download limits (expire after N downloads), optional Cloudflare Turnstile bot friction, lead capture with Mailchimp/Brevo sync, multi-select zip downloads with a select-all control in the table header, and Download all on a folder
 * **Require a form before download** – gate downloads behind Gravity Forms, Ninja Forms, WPForms, Contact Form 7 or any other form plugin you already use
 * **Attach documents to a post** – tick documents in the post editor and they list automatically at the end of the page
 * **Terms before download** – require readers to accept licence conditions or a disclaimer first, with every acceptance recorded in the activity log
@@ -196,6 +196,10 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.80.0 =
+* The folders layout now follows your category hierarchy: a sub-category renders inside its parent, as deep as your categories go. Each folder's count includes its sub-folders, and Download all on a parent takes them too.
+* New: a select-all checkbox in the table header ticks every document at once — or, in the folders layout, just that folder.
 
 = 2.79.0 =
 * New: mark library rows as new since a signed-in visitor last looked, and dim the ones they have already downloaded. Read from the activity log and a per-person timestamp; logged-out visitors see no markers.

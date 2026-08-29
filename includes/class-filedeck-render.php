@@ -2159,7 +2159,12 @@ class FileDeck_Render {
 							<?php if ( in_array( $col, $sortable, true ) ) : ?>
 								class="fdk-sortable" tabindex="0" role="button" aria-sort="none"
 							<?php endif; ?>>
-							<?php echo esc_html( self::label( $col ) ); ?>
+							<?php if ( 'select' === $col ) : ?>
+								<?php // Ticks every selectable row in THIS table. Inside the folders layout each folder renders its own table, so the box selects that folder — which is what a header control in that position should mean. ?>
+								<input type="checkbox" class="fdk-select-all" aria-label="<?php esc_attr_e( 'Select all documents', 'filedeck' ); ?>" />
+							<?php else : ?>
+								<?php echo esc_html( self::label( $col ) ); ?>
+							<?php endif; ?>
 						</th>
 					<?php endforeach; ?>
 				</tr>
@@ -2381,8 +2386,7 @@ class FileDeck_Render {
 	 * @param array $features Feature flags.
 	 */
 	protected static function render_folders( $docs, $columns, $args, $features ) {
-		$groups        = array();
-		$group_terms   = array();
+		$by_term       = array();
 		$uncategorized = array();
 
 		foreach ( $docs as $d ) {
@@ -2391,50 +2395,171 @@ class FileDeck_Render {
 				continue;
 			}
 			foreach ( $d['cats'] as $i => $name ) {
-				$groups[ $name ][] = $d;
-				if ( ! isset( $group_terms[ $name ] ) ) {
-					$group_terms[ $name ] = isset( $d['cat_ids'][ $i ] ) ? (int) $d['cat_ids'][ $i ] : 0;
+				$tid = isset( $d['cat_ids'][ $i ] ) ? (int) $d['cat_ids'][ $i ] : 0;
+				if ( $tid ) {
+					$by_term[ $tid ][] = $d;
+				} else {
+					// A category we have a name for but no id (shouldn't happen,
+					// but a row missing its id must not vanish from the library).
+					$uncategorized[] = $d;
 				}
 			}
 		}
-		$groups = self::order_folder_groups( $groups, $group_terms );
-		if ( $uncategorized ) {
-			$groups[ __( 'Other', 'filedeck' ) ] = $uncategorized;
-		}
 
-		$open           = ! empty( $args['folders_open'] );
-		$default_folder = '<span class="fdk-folder-icon" aria-hidden="true">&#128193;</span>';
+		// Every folder that has documents, PLUS the ancestors needed to hang it
+		// off. Without the ancestors a sub-folder would render at the top level
+		// as though it were unrelated to its parent, which is the flat layout
+		// this replaces.
+		$terms    = array();
+		$children = array();
+		$queue    = array_keys( $by_term );
+		while ( $queue ) {
+			$tid = (int) array_shift( $queue );
+			if ( isset( $terms[ $tid ] ) ) {
+				continue;
+			}
+			$term = get_term( $tid, FileDeck_Post_Type::TAX_CAT );
+			if ( ! $term || is_wp_error( $term ) ) {
+				continue;
+			}
+			$terms[ $tid ] = $term;
+			$parent        = (int) $term->parent;
+			$children[ $parent ][] = $tid;
+			if ( $parent && ! isset( $terms[ $parent ] ) ) {
+				$queue[] = $parent;
+			}
+		}
 
 		echo '<div class="fdk-folders">';
-		foreach ( $groups as $name => $group ) {
-			$term_id = isset( $group_terms[ $name ] ) ? $group_terms[ $name ] : 0;
-			/**
-			 * Filter a folder's icon markup. Pro returns the icon chosen on the
-			 * category edit screen (or the default when none is set); free core
-			 * returns the default folder glyph.
-			 *
-			 * @param string $icon    Icon HTML — a span; caller treats it as safe.
-			 * @param int    $term_id Category term ID (0 for the "Other" group).
-			 */
-			$folder_icon = (string) apply_filters( 'filedeck_folder_icon', $default_folder, $term_id );
-			?>
-			<details class="fdk-folder" <?php echo $open ? 'open' : ''; ?>>
-				<summary>
-					<?php echo $folder_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- icon markup from a trusted filter (default glyph or a built-in SVG). ?>
-					<?php echo esc_html( $name ); ?>
-					<span class="fdk-folder-count"><?php echo esc_html( (string) count( $group ) ); ?></span>
-					<?php if ( ! empty( $features['zip'] ) ) : ?>
-						<?php // Ticks this folder's rows and presses the real zip button, so it inherits every gate that button already passes — lead capture, terms, bot check. A second download path would be a second place for those to be forgotten. ?>
-						<button type="button" class="fdk-folder-zip"><?php esc_html_e( 'Download all', 'filedeck' ); ?></button>
-					<?php endif; ?>
-				</summary>
-				<div class="fdk-folder-body">
-					<?php self::render_table( $group, $columns, $args, $features ); ?>
-				</div>
-			</details>
-			<?php
+		if ( isset( $children[0] ) ) {
+			self::render_folder_level( $children[0], $terms, $children, $by_term, $columns, $args, $features, 0 );
+		}
+		if ( $uncategorized ) {
+			self::render_folder( 0, __( 'Other', 'filedeck' ), $uncategorized, array(), $terms, $children, $by_term, $columns, $args, $features, 0 );
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * Render one level of folders, ordered.
+	 *
+	 * @param int[] $ids      Term IDs at this level.
+	 * @param array $terms    Term objects keyed by id.
+	 * @param array $children Child ids keyed by parent id.
+	 * @param array $by_term  Doc rows keyed by term id.
+	 * @param array $columns  Columns.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 * @param int   $depth    Nesting depth, for the CSS hook.
+	 */
+	protected static function render_folder_level( $ids, $terms, $children, $by_term, $columns, $args, $features, $depth ) {
+		$named = array();
+		foreach ( $ids as $tid ) {
+			if ( isset( $terms[ $tid ] ) ) {
+				$named[ $terms[ $tid ]->name ] = $tid;
+			}
+		}
+		// Reuse the existing ordering rule (Folder order meta, then alphabetical)
+		// by handing it the same shape it already takes.
+		$ordered = self::order_folder_groups( array_map( function () {
+			return array();
+		}, $named ), $named );
+
+		foreach ( array_keys( $ordered ) as $name ) {
+			$tid = $named[ $name ];
+			self::render_folder(
+				$tid,
+				$name,
+				isset( $by_term[ $tid ] ) ? $by_term[ $tid ] : array(),
+				isset( $children[ $tid ] ) ? $children[ $tid ] : array(),
+				$terms,
+				$children,
+				$by_term,
+				$columns,
+				$args,
+				$features,
+				$depth
+			);
+		}
+	}
+
+	/**
+	 * Render one folder — its sub-folders first, then its own documents.
+	 *
+	 * Sub-folders come first because a folder that opened onto a wall of files
+	 * with its sub-folders buried underneath reads as though it had none.
+	 *
+	 * @param int    $term_id  Category term ID (0 for the "Other" group).
+	 * @param string $name     Folder label.
+	 * @param array  $rows     Documents filed directly in this folder.
+	 * @param int[]  $kids     Child term IDs.
+	 * @param array  $terms    Term objects keyed by id.
+	 * @param array  $children Child ids keyed by parent id.
+	 * @param array  $by_term  Doc rows keyed by term id.
+	 * @param array  $columns  Columns.
+	 * @param array  $args     Display args.
+	 * @param array  $features Feature flags.
+	 * @param int    $depth    Nesting depth.
+	 */
+	protected static function render_folder( $term_id, $name, $rows, $kids, $terms, $children, $by_term, $columns, $args, $features, $depth ) {
+		$open           = ! empty( $args['folders_open'] );
+		$default_folder = '<span class="fdk-folder-icon" aria-hidden="true">&#128193;</span>';
+		$total          = self::folder_total( $term_id, $kids, $children, $by_term, count( $rows ) );
+
+		/**
+		 * Filter a folder's icon markup. Pro returns the icon chosen on the
+		 * category edit screen (or the default when none is set); free core
+		 * returns the default folder glyph.
+		 *
+		 * @param string $icon    Icon HTML — a span; caller treats it as safe.
+		 * @param int    $term_id Category term ID (0 for the "Other" group).
+		 */
+		$folder_icon = (string) apply_filters( 'filedeck_folder_icon', $default_folder, $term_id );
+		?>
+		<details class="fdk-folder fdk-folder-depth-<?php echo esc_attr( (string) min( $depth, 5 ) ); ?>" <?php echo $open ? 'open' : ''; ?>>
+			<summary>
+				<?php echo $folder_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- icon markup from a trusted filter (default glyph or a built-in SVG). ?>
+				<?php echo esc_html( $name ); ?>
+				<?php // The count includes sub-folders: a parent showing only its direct files reads as nearly empty when everything lives one level down. ?>
+				<span class="fdk-folder-count"><?php echo esc_html( (string) $total ); ?></span>
+				<?php if ( ! empty( $features['zip'] ) && $total > 0 ) : ?>
+					<?php // Ticks this folder's rows and presses the real zip button, so it inherits every gate that button already passes — lead capture, terms, bot check. A second download path would be a second place for those to be forgotten. Nested folders come along, because they are inside this <details>. ?>
+					<button type="button" class="fdk-folder-zip"><?php esc_html_e( 'Download all', 'filedeck' ); ?></button>
+				<?php endif; ?>
+			</summary>
+			<div class="fdk-folder-body">
+				<?php
+				if ( $kids ) {
+					self::render_folder_level( $kids, $terms, $children, $by_term, $columns, $args, $features, $depth + 1 );
+				}
+				if ( $rows ) {
+					self::render_table( $rows, $columns, $args, $features );
+				}
+				?>
+			</div>
+		</details>
+		<?php
+	}
+
+	/**
+	 * How many documents a folder holds, including everything below it.
+	 *
+	 * @param int   $term_id  Term id.
+	 * @param int[] $kids     Child term ids.
+	 * @param array $children Child ids keyed by parent id.
+	 * @param array $by_term  Doc rows keyed by term id.
+	 * @param int   $direct   Documents filed directly here.
+	 * @return int
+	 */
+	protected static function folder_total( $term_id, $kids, $children, $by_term, $direct ) {
+		$total = (int) $direct;
+		foreach ( (array) $kids as $kid ) {
+			$kid       = (int) $kid;
+			$kid_rows  = isset( $by_term[ $kid ] ) ? count( $by_term[ $kid ] ) : 0;
+			$kid_kids  = isset( $children[ $kid ] ) ? $children[ $kid ] : array();
+			$total    += self::folder_total( $kid, $kid_kids, $children, $by_term, $kid_rows );
+		}
+		return $total;
 	}
 
 	/**

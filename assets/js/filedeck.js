@@ -2094,6 +2094,30 @@
 		// it ticks that folder's rows and presses the existing zip button, so
 		// it passes the lead-capture, terms and bot gates that button already
 		// passes. A parallel path is exactly how a gate gets skipped.
+		// "Select all" in the table header. Scoped to its OWN table, so in the
+		// folders layout each folder's header box selects that folder rather
+		// than the whole library. Only rows that actually have a checkbox are
+		// touched — a restricted row has none, and must not become selectable
+		// by way of a header control.
+		root.addEventListener( 'change', function ( e ) {
+			var master = e.target && e.target.classList && e.target.classList.contains( 'fdk-select-all' ) ? e.target : null;
+			if ( ! master ) {
+				return;
+			}
+			var table = master.closest ? master.closest( 'table' ) : null;
+			if ( ! table ) {
+				return;
+			}
+			Array.prototype.forEach.call( table.querySelectorAll( 'tbody .fdk-select' ), function ( cb ) {
+				if ( cb.checked !== master.checked ) {
+					cb.checked = master.checked;
+					// The bulk bar counts checked boxes on change, so a silent
+					// property write would leave it showing a stale total.
+					cb.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+				}
+			} );
+		} );
+
 		root.addEventListener( 'click', function ( e ) {
 			var btn = e.target.closest ? e.target.closest( '.fdk-folder-zip' ) : null;
 			if ( ! btn ) {

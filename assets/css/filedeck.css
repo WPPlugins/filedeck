@@ -2026,3 +2026,20 @@ body.fdk-modal-open {
 tr.fdk-downloaded td[data-col="title"] a {
 	opacity: .72;
 }
+
+/* Nested folders. The indent is on the BODY, not the <details>, so a folder's
+   own summary stays aligned with its siblings and only its contents step in —
+   which is what makes the hierarchy readable at a glance. */
+.fdk-folder .fdk-folder-body .fdk-folder {
+	margin-inline-start: 1.1em;
+	border-inline-start: 1px solid var(--fdk-border, #e2e8f0);
+	padding-inline-start: .6em;
+}
+
+.fdk-folder-depth-1 > summary,
+.fdk-folder-depth-2 > summary,
+.fdk-folder-depth-3 > summary,
+.fdk-folder-depth-4 > summary,
+.fdk-folder-depth-5 > summary {
+	font-size: .96em;
+}
