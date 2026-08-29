@@ -52,6 +52,8 @@ class FileDeck_Shortcode {
 		$atts = shortcode_atts(
 			array(
 				'layout'                => '',
+				'period'                => '',
+				'show_period_filter'    => '',
 				'columns'               => '',
 				'category'              => '',
 				'tag'                   => '',

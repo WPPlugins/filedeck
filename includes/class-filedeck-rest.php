@@ -73,6 +73,7 @@ class FileDeck_REST {
 					'order'    => array( 'type' => 'string' ),
 					'q'        => array( 'type' => 'string' ),
 					'cat'      => array( 'type' => 'string' ),
+					'period'   => array( 'type' => 'string' ),
 					'tag'      => array( 'type' => 'string' ),
 				),
 			)
@@ -181,6 +182,8 @@ class FileDeck_REST {
 			'order'   => (string) $request->get_param( 'order' ),
 			'q'       => substr( (string) $request->get_param( 'q' ), 0, 100 ),
 			'cat'     => (string) $request->get_param( 'cat' ),
+			// Day count; absent or junk reads as 0 and filters nothing.
+			'period'  => (string) absint( $request->get_param( 'period' ) ),
 			'tag'     => (string) $request->get_param( 'tag' ),
 		);
 		// Absent numeric params must fall back to the ctx defaults, not to 0.

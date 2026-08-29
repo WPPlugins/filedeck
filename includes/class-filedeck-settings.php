@@ -217,6 +217,7 @@ class FileDeck_Settings {
 			'download_log'           => 0,
 			'expiry_unpublish'       => 0,
 			'hide_protected'         => 0,
+			'show_period_filter'     => 0,
 			'show_page_length'       => 0,
 			'folders_open'           => 0,
 			'grid_columns'           => 0,
@@ -622,7 +623,7 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'block_hotlink', 'search_fuzzy', 'seen_markers', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
+		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'show_period_filter', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'block_hotlink', 'search_fuzzy', 'seen_markers', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
 		}
 
@@ -1393,6 +1394,7 @@ class FileDeck_Settings {
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[command_palette]" value="1" <?php checked( $s['command_palette'], 1 ); ?> /> <?php esc_html_e( 'Site-wide ⌘K / Ctrl-K quick search overlay', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[new_tab]" value="1" <?php checked( $s['new_tab'], 1 ); ?> /> <?php esc_html_e( 'Open downloads in a new tab', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_page_length]" value="1" <?php checked( $s['show_page_length'], 1 ); ?> /> <?php esc_html_e( 'Show a “documents per page” dropdown above libraries', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_period_filter]" value="1" <?php checked( $s['show_period_filter'], 1 ); ?> /> <?php esc_html_e( 'Show a “date added” filter (Any time / Past week / month / 3 months / year)', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[folders_open]" value="1" <?php checked( $s['folders_open'], 1 ); ?> /> <?php esc_html_e( 'Folders layout: folders start open', 'filedeck' ); ?></label>
 							</fieldset>
 						</td>

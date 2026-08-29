@@ -574,6 +574,8 @@ class FileDeck_Render {
 	}
 
 	protected static function build_query_args( $args ) {
+		$fdk_period = isset( $args['period'] ) ? absint( $args['period'] ) : 0;
+
 		$query_args = array(
 			'post_type'      => FileDeck_Post_Type::POST_TYPE,
 			'post_status'    => self::query_status( $args ),
@@ -604,6 +606,18 @@ class FileDeck_Render {
 			// document that this query swore did not exist.
 			FileDeck_Query::VAR => FileDeck_Access::assigned_clause(),
 		);
+
+		if ( $fdk_period > 0 ) {
+			// Published within the last N days. 'after' with a relative string is
+			// WP's own parser, so this stays correct across DST and timezones
+			// rather than doing date arithmetic here.
+			$query_args['date_query'] = array(
+				array(
+					'after'     => $fdk_period . ' days ago',
+					'inclusive' => true,
+				),
+			);
+		}
 
 		$tax_query = array();
 		if ( ! empty( $args['category'] ) ) {
@@ -1773,7 +1787,56 @@ class FileDeck_Render {
 			$out[ 'cf:' . $facet['key'] ] = (string) ob_get_clean();
 		}
 
+		if ( ! empty( $args['show_period_filter'] ) ) {
+			ob_start();
+			self::render_period_filter( isset( $args['period'] ) ? (string) $args['period'] : '' );
+			$out['period'] = (string) ob_get_clean();
+		}
+
 		return array_filter( $out, 'strlen' );
+	}
+
+	/**
+	 * The "added" period filter.
+	 *
+	 * A single <select> of relative periods rather than a pair of date pickers.
+	 * "Anything from the last month" is the question people actually ask of a
+	 * library; a from/to pair asks them to know the answer before they search,
+	 * and doubles the state that has to stay in sync between the two render
+	 * modes. It is a plain <select> with a name, so it also submits usefully
+	 * without JavaScript.
+	 *
+	 * @param string $current Currently selected value.
+	 */
+	protected static function render_period_filter( $current ) {
+		$choices = self::period_choices();
+		?>
+		<label class="fdk-filter-period-wrap">
+			<span class="screen-reader-text"><?php esc_html_e( 'Filter by date added', 'filedeck' ); ?></span>
+			<select class="fdk-filter-period" name="filedeck_period" aria-label="<?php esc_attr_e( 'Filter by date added', 'filedeck' ); ?>">
+				<?php foreach ( $choices as $value => $label ) : ?>
+					<option value="<?php echo esc_attr( (string) $value ); ?>" <?php selected( (string) $current, (string) $value ); ?>><?php echo esc_html( $label ); ?></option>
+				<?php endforeach; ?>
+			</select>
+		</label>
+		<?php
+	}
+
+	/**
+	 * The period choices, as value => label. Values are a count of DAYS, so the
+	 * same number means the same thing to the client filter and to the server
+	 * date_query without a lookup table on either side.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function period_choices() {
+		return array(
+			''    => __( 'Any time', 'filedeck' ),
+			'7'   => __( 'Past week', 'filedeck' ),
+			'30'  => __( 'Past month', 'filedeck' ),
+			'90'  => __( 'Past 3 months', 'filedeck' ),
+			'365' => __( 'Past year', 'filedeck' ),
+		);
 	}
 
 	/**
@@ -2278,6 +2341,7 @@ class FileDeck_Render {
 		foreach ( $rows as $d ) :
 			?>
 			<tr data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+				data-date="<?php echo esc_attr( (string) $d['date_iso'] ); ?>"
 				<?php $fdk_row_class = self::row_class( $d ); ?>
 				<?php if ( '' !== $fdk_row_class ) : ?>class="<?php echo esc_attr( $fdk_row_class ); ?>" <?php endif; ?>
 				data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"

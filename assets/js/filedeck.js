@@ -190,6 +190,8 @@
 		// Custom-field facet controls (Pro, inline mode). Each carries its field
 		// key in data-facet-key; matching + live counts run off the inline index.
 		var facetSelects = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet' ) );
+		// Relative-period filter. A plain <select>, so it needs no panel wiring.
+		var periodSelect = root.querySelector( '.fdk-filter-period' );
 
 		// ---- Filter panels open as an overlay, not in flow --------------------
 		// Leaving the panel in flow pushed the whole table down the page every
@@ -412,7 +414,10 @@
 					id: id,
 					text: deaccent( row.textContent.toLowerCase() ),
 					cats: ( row.getAttribute( 'data-cats' ) || '' ).split( ' ' ).filter( Boolean ),
-					tags: ( row.getAttribute( 'data-tags' ) || '' ).split( ' ' ).filter( Boolean )
+					tags: ( row.getAttribute( 'data-tags' ) || '' ).split( ' ' ).filter( Boolean ),
+					// ISO yyyy-mm-dd, so a lexicographic compare against the
+					// cutoff is a date compare — no Date parsing per row.
+					date: row.getAttribute( 'data-date' ) || ''
 				};
 			}
 		} );
@@ -424,6 +429,8 @@
 			// list and keeps working.
 			cats: listParam( pkey( 'filedeck_cat' ) ),
 			tags: listParam( pkey( 'filedeck_tag' ) ),
+			// Day count. '' or 0 means any time.
+			period: parseInt( param( pkey( 'filedeck_period' ) ), 10 ) || 0,
 			page: Math.max( 1, parseInt( param( pkey( 'filedeck_page' ) ), 10 ) || 1 ),
 			shown: perPage,
 			visible: rows.slice(),
@@ -523,6 +530,7 @@
 			q ? p.set( pkey( 'filedeck_s' ), q ) : p.delete( pkey( 'filedeck_s' ) );
 			state.cats.length ? p.set( pkey( 'filedeck_cat' ), state.cats.join( ',' ) ) : p.delete( pkey( 'filedeck_cat' ) );
 			state.tags.length ? p.set( pkey( 'filedeck_tag' ), state.tags.join( ',' ) ) : p.delete( pkey( 'filedeck_tag' ) );
+			state.period ? p.set( pkey( 'filedeck_period' ), String( state.period ) ) : p.delete( pkey( 'filedeck_period' ) );
 			facetSelects.forEach( function ( sel ) {
 				var key = sel.getAttribute( 'data-facet-key' );
 				var vals = state.facets[ key ] || [];
@@ -644,6 +652,10 @@
 				state.query = '';
 				state.cats = [];
 				state.tags = [];
+				state.period = 0;
+				if ( periodSelect ) {
+					periodSelect.value = '';
+				}
 				state.facets = {};
 				state.ranges = {};
 				state.page = 1;
@@ -823,6 +835,33 @@
 
 		// skipFacet: when re-counting a facet, ignore that facet's own selection so
 		// its option counts reflect "what you'd get if you picked this instead".
+		// The oldest date still inside a period, as yyyy-mm-dd. Built from the
+		// browser's LOCAL date so it agrees with what the visitor considers
+		// today; the server does the same relative arithmetic through WP, so
+		// the two modes can differ by a few hours at a boundary and never by a
+		// day in ordinary use.
+		function cutoffISO( days ) {
+			var d = new Date();
+			d.setDate( d.getDate() - days );
+			var m = String( d.getMonth() + 1 );
+			var day = String( d.getDate() );
+			return d.getFullYear() + '-' + ( m.length < 2 ? '0' + m : m ) + '-' + ( day.length < 2 ? '0' + day : day );
+		}
+
+		if ( periodSelect ) {
+			periodSelect.addEventListener( 'change', function () {
+				state.period = parseInt( periodSelect.value, 10 ) || 0;
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+				fetchContent();
+			} );
+			// Restore from the URL so a shared link shows what it claims to.
+			if ( state.period ) {
+				periodSelect.value = String( state.period );
+			}
+		}
+
 		function matches( row, skipFacet ) {
 			var item = index[ row.getAttribute( 'data-id' ) ];
 			if ( ! item ) {
@@ -844,6 +883,11 @@
 			}
 			if ( 'tag' !== skipFacet && state.tags.length && ! anyOf( item.tags, state.tags ) ) {
 				return false;
+			}
+			if ( state.period > 0 ) {
+				if ( ! item.date || item.date < cutoffISO( state.period ) ) {
+					return false;
+				}
 			}
 			for ( var fk in state.facets ) {
 				if ( ! state.facets.hasOwnProperty( fk ) || ! state.facets[ fk ] || ! state.facets[ fk ].length || fk === skipFacet ) {
@@ -977,6 +1021,9 @@
 			}
 			if ( state.tags.length ) {
 				params.push( 'tag=' + encodeURIComponent( state.tags.join( ',' ) ) );
+			}
+			if ( state.period > 0 ) {
+				params.push( 'period=' + encodeURIComponent( String( state.period ) ) );
 			}
 			if ( state.sorts.length ) {
 				params.push( 'sort=' + encodeURIComponent( sortString() ) );

@@ -4,7 +4,7 @@ Tags: document library, download manager, document management, document viewer, 
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.81.0
+Stable tag: 2.82.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,6 +30,7 @@ FileDeck is a WordPress plugin for documents, downloads and client portals. It t
 
 * **Four layouts** – searchable table, responsive card grid, a thumbnail-forward document gallery, or collapsible folders that follow your category hierarchy, sub-folders and all, in the order you choose
 * **Instant search** – filters as you type, no page reloads
+* **Date-added filter** – narrow a library to the past week, month or year (optional)
 * **Sortable columns** – title, date, size, type, downloads, and more
 * **Unlimited documents** – no cap; search scales automatically as your library grows
 * **Download tracking** – per-document download counts
@@ -196,6 +197,9 @@ Until that rule is in place, authorised downloads still work (they are streamed 
 6. ⌘K command palette — site-wide quick search that jumps straight to any document
 
 == Changelog ==
+
+= 2.82.0 =
+* New: a "date added" filter — Any time / Past week / month / 3 months / year — so a long library narrows to what arrived recently. Off until you switch it on, and available per library. You can also pre-filter without showing the control with `period="30"`.
 
 = 2.81.0 =
 * New: a `views` column shows how many times each document has been looked at, sortable like any other column. Needs activity logging; with it off the column shows a dash rather than a zero.
