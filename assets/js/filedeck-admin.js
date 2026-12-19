@@ -65,6 +65,7 @@
 				$( '#fdk-file-id' ).val( attachment.id );
 				$( '#fdk-file-name' ).text( attachment.filename || attachment.title );
 				syncFileUI( true );
+				syncNoteRequired();
 				maybeFillTitle( attachment.filename || attachment.title );
 			} );
 
@@ -77,6 +78,39 @@
 			$( '#fdk-file-id' ).val( '' );
 			$name.text( $name.data( 'empty' ) || '' );
 			syncFileUI( false );
+			syncNoteRequired();
 		} );
+
+		// Pro: when the site asks for a "What changed" note with every new
+		// file, ask for it here as soon as a different file is chosen, rather
+		// than letting the save go through and the server keep the old file.
+		// The classic editor's form honours `required`; the block editor
+		// saves through its own button, so saving is locked there until the
+		// note is filled in. The server still refuses a note-less file.
+		var $note = $( '#fdk-version-note' );
+		function noteMissing() {
+			if ( ! $note.length || '1' !== String( $note.data( 'fdkNoteRequired' ) ) ) {
+				return false;
+			}
+			var current = String( $note.data( 'fdkCurrentFile' ) || '0' );
+			var chosen = String( $( '#fdk-file-id' ).val() || '0' );
+			var replacing = '0' !== current && '0' !== chosen && '' !== chosen && chosen !== current;
+			return replacing && '' === String( $note.val() || '' ).trim();
+		}
+		function syncNoteRequired() {
+			if ( ! $note.length ) {
+				return;
+			}
+			var missing = noteMissing();
+			$note.prop( 'required', missing ).attr( 'aria-invalid', missing ? 'true' : null );
+			if ( window.wp && wp.data && wp.data.dispatch && wp.data.select( 'core/editor' ) ) {
+				if ( missing ) {
+					wp.data.dispatch( 'core/editor' ).lockPostSaving( 'filedeck-version-note' );
+				} else {
+					wp.data.dispatch( 'core/editor' ).unlockPostSaving( 'filedeck-version-note' );
+				}
+			}
+		}
+		$note.on( 'input', syncNoteRequired );
 	} );
 } )( jQuery );

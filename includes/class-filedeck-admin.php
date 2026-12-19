@@ -28,7 +28,10 @@ class FileDeck_Admin {
 		// Bulk "assign category" on the documents list.
 		add_filter( 'bulk_actions-edit-' . FileDeck_Post_Type::POST_TYPE, array( __CLASS__, 'bulk_actions' ) );
 		add_filter( 'handle_bulk_actions-edit-' . FileDeck_Post_Type::POST_TYPE, array( __CLASS__, 'handle_bulk' ), 10, 3 );
-		add_action( 'admin_footer-edit.php', array( __CLASS__, 'bulk_category_field' ) );
+		// admin_footer, not admin_footer-edit.php: the suffixed hook fires after
+		// the footer scripts have printed, so the picker script ran before its
+		// template existed and Apply recategorized nothing.
+		add_action( 'admin_footer', array( __CLASS__, 'bulk_category_field' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'bulk_notice' ) );
 
 		// Category / tag / file-type filter dropdowns on the documents list.
@@ -47,6 +50,7 @@ class FileDeck_Admin {
 		// First-run empty state + a nudge on fileless published documents.
 		add_action( 'admin_notices', array( __CLASS__, 'empty_state_notice' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'fileless_notice' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'empty_categories_notice' ) );
 
 		// Submenu order and hub grouping live in FileDeck_Admin_Hubs.
 
@@ -55,13 +59,13 @@ class FileDeck_Admin {
 		add_filter( 'admin_body_class', array( __CLASS__, 'admin_body_class' ) );
 		add_filter( 'admin_footer_text', array( __CLASS__, 'footer_text' ) );
 
-		// Documentation + live-demo links on the Plugins screen.
+		// Documentation, live-demo and support links on the Plugins screen.
 		add_filter( 'plugin_row_meta', array( __CLASS__, 'row_meta' ), 10, 2 );
 	}
 
 	/**
-	 * Append Documentation and Live demo links to FileDeck's row on the
-	 * Plugins screen.
+	 * Append Documentation, Live demo and Support links to FileDeck's row on
+	 * the Plugins screen.
 	 *
 	 * @param string[] $links Existing row-meta links.
 	 * @param string   $file  Plugin file this row is for.
@@ -71,21 +75,39 @@ class FileDeck_Admin {
 		if ( plugin_basename( FILEDECK_FILE ) !== $file ) {
 			return $links;
 		}
-		$links[] = '<a href="https://www.getfiledeck.com/docs/" target="_blank" rel="noopener">' . esc_html__( 'Documentation', 'filedeck' ) . '</a>';
-		$links[] = '<a href="https://www.getfiledeck.com/demo/" target="_blank" rel="noopener">' . esc_html__( 'Live demo', 'filedeck' ) . '</a>';
+		$links[] = '<a href="' . esc_url( filedeck_site_url( 'docs/', 'plugins-row' ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Documentation', 'filedeck' ) . '</a>';
+		$links[] = '<a href="' . esc_url( filedeck_site_url( 'demo/', 'plugins-row' ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Live demo', 'filedeck' ) . '</a>';
+		$links[] = '<a href="' . esc_url( self::support_url( 'plugins-row' ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Support', 'filedeck' ) . '</a>';
 		return $links;
 	}
 
 	/**
+	 * Where a site owner asks for help. The free plugin's support is its
+	 * wordpress.org forum, where an answered question also answers the next
+	 * person who searches for it. A Pro licence comes with support from
+	 * getfiledeck.com instead (the forum is for the free plugin only), so Pro
+	 * filters this.
+	 *
+	 * @param string $campaign Which screen asks (passed to the filter, so Pro's
+	 *                         getfiledeck.com link can carry it as its tag).
+	 * @return string
+	 */
+	public static function support_url( $campaign = 'support' ) {
+		return (string) apply_filters( 'filedeck_support_url', 'https://wordpress.org/support/plugin/filedeck/', $campaign );
+	}
+
+	/**
 	 * Replace the "Thank you for creating with WordPress" admin footer with the
-	 * FileDeck sign-off — on FileDeck screens only, per directory etiquette.
+	 * FileDeck sign-off and a support link — on FileDeck screens only, per
+	 * directory etiquette.
 	 *
 	 * @param string $text Default footer text.
 	 * @return string
 	 */
 	public static function footer_text( $text ) {
 		if ( self::is_filedeck_screen() ) {
-			return esc_html__( 'FileDeck is made with ❤️ in London', 'filedeck' );
+			return esc_html__( 'FileDeck is made with ❤️ in London', 'filedeck' )
+				. ' · <a href="' . esc_url( self::support_url( 'footer' ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Support', 'filedeck' ) . '</a>';
 		}
 		return $text;
 	}
@@ -243,7 +265,7 @@ class FileDeck_Admin {
 
 		$term_id = isset( $_REQUEST['filedeck_bulk_cat'] ) ? absint( $_REQUEST['filedeck_bulk_cat'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification
 		$count   = 0;
-		if ( $term_id && term_exists( $term_id, FileDeck_Post_Type::TAX_CAT ) ) {
+		if ( $term_id && term_exists( $term_id, FileDeck_Post_Type::TAX_CAT ) && FileDeck_Access::may_file_into( $term_id ) ) {
 			foreach ( (array) $post_ids as $post_id ) {
 				if ( current_user_can( 'edit_post', $post_id ) ) {
 					wp_set_object_terms( (int) $post_id, array( $term_id ), FileDeck_Post_Type::TAX_CAT, true );
@@ -260,6 +282,11 @@ class FileDeck_Admin {
 	 * to the bulk-actions selector on the documents list.
 	 */
 	public static function bulk_category_field() {
+		// admin_footer fires on every admin screen, and a third party can fire
+		// it outside wp-admin, where the screen API is not loaded.
+		if ( ! function_exists( 'get_current_screen' ) ) {
+			return;
+		}
 		$screen = get_current_screen();
 		if ( ! $screen || 'edit-' . FileDeck_Post_Type::POST_TYPE !== $screen->id ) {
 			return;
@@ -277,6 +304,7 @@ class FileDeck_Admin {
 					'option_none_value' => 0,
 					'hide_empty'        => false,
 					'hierarchical'      => true,
+					'exclude'           => FileDeck_Access::documents_list_hidden_category_ids(),
 				)
 			);
 			?>
@@ -434,7 +462,7 @@ class FileDeck_Admin {
 
 		$file_id      = (int) get_post_meta( $post->ID, '_filedeck_file_id', true );
 		$external_url = (string) get_post_meta( $post->ID, '_filedeck_external_url', true );
-		$filename     = $file_id ? wp_basename( get_attached_file( $file_id ) ) : '';
+		$filename     = $file_id ? ( class_exists( 'FileDeck_Files' ) ? FileDeck_Files::display_filename( $file_id ) : wp_basename( (string) get_attached_file( $file_id ) ) ) : '';
 		// "Has a source" = an attached file OR an external URL. The warning +
 		// help hide when either is set; the JS keeps these in sync live when a
 		// file is picked/removed before the post is saved (so the metabox never
@@ -484,6 +512,17 @@ class FileDeck_Admin {
 			do_action( 'filedeck_metabox_file_meta', $post, $file_id );
 		}
 		?>
+		<hr />
+		<?php $fdk_reference = (string) get_post_meta( $post->ID, FileDeck_Post_Type::REFERENCE_META, true ); ?>
+		<p>
+			<label for="fdk-reference"><strong><?php esc_html_e( 'Reference number', 'filedeck' ); ?></strong></label>
+			<input type="text" class="widefat" id="fdk-reference" name="filedeck_reference"
+				value="<?php echo esc_attr( $fdk_reference ); ?>"
+				placeholder="<?php esc_attr_e( 'e.g. DOC-0208, SDS-2026-14, Form 3971', 'filedeck' ); ?>" />
+		</p>
+		<p class="description">
+			<?php esc_html_e( 'Optional. A part number, document code or form number. Visitors can search for it, and it is available as a “Reference” column.', 'filedeck' ); ?>
+		</p>
 		<hr />
 		<p>
 			<label for="fdk-external-url"><strong><?php esc_html_e( 'Or link to an external URL', 'filedeck' ); ?></strong></label>
@@ -556,6 +595,13 @@ class FileDeck_Admin {
 			update_post_meta( $post_id, '_filedeck_external_url', $url );
 		} else {
 			delete_post_meta( $post_id, '_filedeck_external_url' );
+		}
+
+		$reference = isset( $_POST['filedeck_reference'] ) ? sanitize_text_field( wp_unslash( $_POST['filedeck_reference'] ) ) : '';
+		if ( '' !== $reference ) {
+			update_post_meta( $post_id, FileDeck_Post_Type::REFERENCE_META, $reference );
+		} else {
+			delete_post_meta( $post_id, FileDeck_Post_Type::REFERENCE_META );
 		}
 
 		$delivery = isset( $_POST['filedeck_delivery'] ) ? sanitize_key( $_POST['filedeck_delivery'] ) : '';
@@ -647,6 +693,61 @@ class FileDeck_Admin {
 	}
 
 	/**
+	 * On the Document Categories screen, count the categories no published
+	 * document is filed in. They never appear in a library — not as a filter
+	 * option, not as a folder — so a visitor can't tell they exist; a site
+	 * that created twenty-five textbook-chapter sub-categories before adding a
+	 * single file was looking at an empty folders page wondering why.
+	 */
+	public static function empty_categories_notice() {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || 'edit-' . FileDeck_Post_Type::TAX_CAT !== $screen->id || ! current_user_can( 'manage_categories' ) ) {
+			return;
+		}
+		$terms = get_terms(
+			array(
+				'taxonomy'   => FileDeck_Post_Type::TAX_CAT,
+				'hide_empty' => false,
+			)
+		);
+		if ( ! is_array( $terms ) || ! $terms ) {
+			return;
+		}
+		// count is direct filings only. A parent whose documents all sit in
+		// sub-categories renders as a folder (the ancestors are hung on
+		// deliberately), so it is not empty for this purpose.
+		$by_parent = array();
+		foreach ( $terms as $term ) {
+			$by_parent[ (int) $term->parent ][] = $term;
+		}
+		$holds = function ( $term ) use ( &$holds, $by_parent ) {
+			if ( (int) $term->count > 0 ) {
+				return true;
+			}
+			foreach ( isset( $by_parent[ (int) $term->term_id ] ) ? $by_parent[ (int) $term->term_id ] : array() as $child ) {
+				if ( $holds( $child ) ) {
+					return true;
+				}
+			}
+			return false;
+		};
+		$empty = 0;
+		foreach ( $terms as $term ) {
+			if ( ! $holds( $term ) ) {
+				++$empty;
+			}
+		}
+		if ( ! $empty ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-info"><p>%s %s</p></div>',
+			esc_html( sprintf( /* translators: %d: number of categories */ _n( '%d category has no published documents.', '%d categories have no published documents.', $empty, 'filedeck' ), $empty ) ),
+			esc_html__( 'Empty categories never appear in a library — not as a filter, not as a folder — until a document is filed in them.', 'filedeck' )
+		);
+	}
+
+	/**
 	 * Create the copy and open it for editing.
 	 *
 	 * The copy is always a DRAFT, whatever the original was. A duplicate that
@@ -683,23 +784,51 @@ class FileDeck_Admin {
 		}
 
 		// Taxonomies, including any registered later by an add-on.
-		foreach ( get_object_taxonomies( FileDeck_Post_Type::POST_TYPE ) as $tax ) {
-			$terms = wp_get_object_terms( $post_id, $tax, array( 'fields' => 'ids' ) );
-			if ( $terms && ! is_wp_error( $terms ) ) {
-				wp_set_object_terms( $new_id, $terms, $tax );
+		// The copy sits wherever the original sits, hidden categories included:
+		// these are the original's categories, not a choice this user made
+		// (FileDeck_Access::guard_filed_terms()).
+		FileDeck_Access::trusted_filing(
+			static function () use ( $post_id, $new_id ) {
+				foreach ( get_object_taxonomies( FileDeck_Post_Type::POST_TYPE ) as $tax ) {
+					$terms = wp_get_object_terms( $post_id, $tax, array( 'fields' => 'ids' ) );
+					if ( $terms && ! is_wp_error( $terms ) ) {
+						wp_set_object_terms( $new_id, $terms, $tax );
+					}
+				}
 			}
-		}
+		);
 
-		// Meta, minus the things that must not be inherited. Counters would hand
-		// the copy the original's history; the checksum and page map describe a
-		// file this copy has not been through; the acknowledgment and
-		// notification records belong to the original's audience.
+		self::duplicate_meta( $post_id, $new_id );
+
+		wp_safe_redirect( (string) get_edit_post_link( $new_id, 'raw' ) );
+		exit;
+	}
+
+	/**
+	 * Copy a document's meta onto its duplicate, minus the things that must
+	 * not be inherited.
+	 *
+	 * Counters would hand the copy the original's history; the checksum and
+	 * page map describe a file this copy has not been through; the
+	 * acknowledgment and notification records belong to the original's
+	 * audience. The import provenance names the source item the ORIGINAL was
+	 * made from: a copy carrying it would answer that item's old links and
+	 * count as the item's import on a re-run.
+	 *
+	 * @param int $post_id Original document ID.
+	 * @param int $new_id  The duplicate.
+	 */
+	public static function duplicate_meta( $post_id, $new_id ) {
 		$skip = array(
 			'_filedeck_downloads',
 			'_filedeck_views',
 			'_filedeck_checksum',
 			'_filedeck_page_map',
 			'_filedeck_assign_notified',
+			'_filedeck_area_notified',
+			'_filedeck_client_notify_pending',
+			FileDeck_Legacy_Links::SRC_META,
+			FileDeck_Post_Type::LINK_WRITER_META, // the copy's link is recorded as written by whoever duplicates it
 			'_edit_lock',
 			'_edit_last',
 		);
@@ -719,9 +848,6 @@ class FileDeck_Admin {
 				add_post_meta( $new_id, $key, maybe_unserialize( $value ) );
 			}
 		}
-
-		wp_safe_redirect( (string) get_edit_post_link( $new_id, 'raw' ) );
-		exit;
 	}
 
 	/**
@@ -751,9 +877,14 @@ class FileDeck_Admin {
 					'hide_empty'       => false,
 					'hierarchical'     => is_taxonomy_hierarchical( $tax ),
 					'show_count'       => false,
+					// No terms yet: no dropdown, rather than an empty one with no label.
+					'hide_if_empty'    => true,
 					'orderby'          => 'name',
 					'value_field'      => 'slug',
 					'selected'         => $current,
+					// Not the restricted categories this user may not see named:
+					// everyone who may write a document sees this list.
+					'exclude'          => FileDeck_Post_Type::TAX_CAT === $tax ? FileDeck_Access::documents_list_hidden_category_ids() : array(),
 				)
 			);
 		}
@@ -799,7 +930,13 @@ class FileDeck_Admin {
 	 * documents and the setup wizard.
 	 */
 	public static function empty_state_notice() {
-		if ( ! self::is_docs_list() || ! current_user_can( 'edit_posts' ) ) {
+		// upload_files, not edit_posts: two of its three links lead to screens
+		// that need it, and a contributor would land on "not allowed".
+		if ( ! self::is_docs_list() || ! current_user_can( 'upload_files' ) ) {
+			return;
+		}
+		// The "Get your library live" checklist offers the same ways in.
+		if ( class_exists( 'FileDeck_Onboarding' ) && FileDeck_Onboarding::checklist_showing() ) {
 			return;
 		}
 		// Only when there are genuinely no documents and no active search/filter.
@@ -811,12 +948,14 @@ class FileDeck_Admin {
 			return;
 		}
 		$add  = admin_url( 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE );
-		$bulk = admin_url( 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE . '&page=filedeck-import' );
+		// Upload Documents, not the Pro-only Media Library import screen: a free
+		// site would answer this link with "not allowed to access this page".
+		$bulk = admin_url( 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE . '&page=' . FileDeck_Upload::SLUG );
 		$wiz  = admin_url( 'admin.php?page=filedeck-setup' );
 		echo '<div class="notice notice-info"><p><strong>' . esc_html__( 'No documents yet.', 'filedeck' ) . '</strong> ';
 		printf(
 			/* translators: 1: add URL, 2: bulk URL, 3: setup URL */
-			wp_kses_post( __( '<a href="%1$s">Add your first document</a>, <a href="%2$s">bulk add from the Media Library</a>, or <a href="%3$s">run the setup wizard</a>.', 'filedeck' ) ),
+			wp_kses_post( __( '<a href="%1$s">Add your first document</a>, <a href="%2$s">upload several at once</a>, or <a href="%3$s">run the setup wizard</a>.', 'filedeck' ) ),
 			esc_url( $add ),
 			esc_url( $bulk ),
 			esc_url( $wiz )
@@ -894,6 +1033,7 @@ class FileDeck_Admin {
 	var tpl = document.getElementById( 'fdk-bulk-cat-tpl' );
 	if ( ! tpl ) { return; }
 	var sel = tpl.querySelector( 'select' );
+	var picks = [];
 	document.querySelectorAll( '.bulkactions' ).forEach( function ( bar, i ) {
 		var action = bar.querySelector( 'select[name="action"], select[name="action2"]' );
 		if ( ! action ) { return; }
@@ -902,9 +1042,16 @@ class FileDeck_Admin {
 		pick.style.display = 'none';
 		pick.style.marginLeft = '4px';
 		action.parentNode.insertBefore( pick, action.nextSibling );
+		picks.push( pick );
 		function toggle() { pick.style.display = ( action.value === 'filedeck_assign_cat' ) ? '' : 'none'; }
 		action.addEventListener( 'change', toggle );
 		toggle();
+		// The top and bottom bars both submit a picker under one name, and the
+		// later one wins: keep them equal, or the untouched bottom picker's
+		// "— category —" cancels the choice made at the top.
+		pick.addEventListener( 'change', function () {
+			picks.forEach( function ( other ) { other.value = pick.value; } );
+		} );
 	} );
 	tpl.parentNode.removeChild( tpl );
 } )();

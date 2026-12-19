@@ -166,12 +166,20 @@ class FileDeck_Admin_Hubs {
 			'filedeck-upload',
 			'filedeck-import',
 			'filedeck-migrate',
+			// Getting documents in, then deciding how they show, then who
+			// they are for.
+			'filedeck-builder',
+			'filedeck-appearance',
+			'filedeck-clients',
 			'filedeck-acks',
 			'filedeck-reviews',
 			'filedeck-retention',
 			'filedeck-certify',
 			'filedeck-transmittals',
 			'filedeck-accessibility',
+			// Visitors asking for a document in a format they can use: an
+			// accessibility duty, so beside the accessibility screen.
+			'filedeck-format-requests',
 			'filedeck-analytics',
 			'filedeck-log',
 			'filedeck-leads',

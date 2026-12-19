@@ -68,11 +68,6 @@ class FileDeck_Review_Prompt {
 	const REVIEW_URL = 'https://wordpress.org/support/plugin/filedeck/reviews/#new-post';
 
 	/**
-	 * Where to get help instead.
-	 */
-	const SUPPORT_URL = 'https://www.getfiledeck.com/support/';
-
-	/**
 	 * Hooks (admin only — this is an admin notice and nothing else).
 	 */
 	public static function init() {
@@ -177,6 +172,12 @@ class FileDeck_Review_Prompt {
 			return false;
 		}
 		if ( 'later' === $state && time() < (int) get_option( self::SNOOZE_OPTION, 0 ) ) {
+			return false;
+		}
+
+		// A site that is still being told what its library is missing is not
+		// one to ask for a review in the same breath.
+		if ( class_exists( 'FileDeck_Nudges' ) && '' !== FileDeck_Nudges::current() ) {
 			return false;
 		}
 
@@ -303,7 +304,7 @@ class FileDeck_Review_Prompt {
 					printf(
 						/* translators: %s: link to the support page. */
 						esc_html__( 'Something not working? %s instead — we would rather fix it.', 'filedeck' ),
-						'<a href="' . esc_url( self::SUPPORT_URL ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Get help', 'filedeck' ) . '</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+						'<a href="' . esc_url( FileDeck_Admin::support_url( 'review-prompt' ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Get help', 'filedeck' ) . '</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 					);
 					?>
 				</span>

@@ -1,0 +1,54 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "filedeck/library",
+	"title": "Document Library",
+	"category": "widgets",
+	"icon": "media-document",
+	"description": "Searchable, sortable document library by FileDeck.",
+	"keywords": [
+		"documents",
+		"downloads",
+		"files"
+	],
+	"attributes": {
+		"layout": {
+			"type": "string",
+			"default": ""
+		},
+		"columns": {
+			"type": "string",
+			"default": ""
+		},
+		"category": {
+			"type": "string",
+			"default": ""
+		},
+		"perPage": {
+			"type": "number",
+			"default": 0
+		},
+		"atts": {
+			"type": "object"
+		}
+	},
+	"supports": {
+		"color": {
+			"background": true,
+			"text": true,
+			"link": false,
+			"gradients": false
+		},
+		"__experimentalBorder": {
+			"radius": true,
+			"__experimentalDefaultControls": {
+				"radius": true
+			}
+		},
+		"spacing": {
+			"margin": true
+		}
+	},
+	"textdomain": "filedeck",
+	"editorScript": "filedeck-block"
+}

@@ -59,11 +59,15 @@ class FileDeck_Classic {
 			return;
 		}
 
+		// Anyone who may write sees this dialog: no category the Documents
+		// list would not name to them (client areas they are not on, other
+		// restricted categories).
 		$cats = get_terms(
 			array(
 				'taxonomy'   => FileDeck_Post_Type::TAX_CAT,
 				'hide_empty' => false,
 				'number'     => 200,
+				'exclude'    => FileDeck_Access::documents_list_hidden_category_ids(),
 			)
 		);
 		if ( is_wp_error( $cats ) ) {

@@ -74,7 +74,10 @@ class FileDeck_REST {
 					'q'        => array( 'type' => 'string' ),
 					'cat'      => array( 'type' => 'string' ),
 					'period'   => array( 'type' => 'string' ),
+					'year'     => array( 'type' => 'string' ),
 					'tag'      => array( 'type' => 'string' ),
+					'type'     => array( 'type' => 'string' ),
+					'author'   => array( 'type' => 'string' ),
 				),
 			)
 		);
@@ -82,10 +85,14 @@ class FileDeck_REST {
 	}
 
 	/**
-	 * Command-palette search: fast title/excerpt lookup for the ⌘K overlay.
+	 * Command-palette search: fast title/summary/description lookup for the
+	 * ⌘K overlay, plus (Pro) the text inside files.
 	 *
 	 * Free, unauthenticated, rate-limited. Restricted documents are filtered
 	 * out for anyone who can't view them, so the palette never leaks titles.
+	 * The query follows the grammar every FileDeck search box shares
+	 * (FileDeck_Search_Syntax): words in any order, "quoted words" together,
+	 * OR between alternatives. Title matches come first, then newest first.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
@@ -95,24 +102,84 @@ class FileDeck_REST {
 			return self::too_many();
 		}
 
-		$q = trim( (string) $request->get_param( 'q' ) );
-		if ( strlen( $q ) < 2 ) {
+		// The same 100-character cap as the library route: every group is
+		// another LIKE over three columns.
+		$q      = trim( substr( (string) $request->get_param( 'q' ), 0, 100 ) );
+		$groups = FileDeck_Search_Syntax::parse( $q );
+		if ( strlen( $q ) < 2 || ! $groups ) {
 			return new WP_REST_Response( array( 'results' => array() ) );
 		}
 
+		// Pro: documents whose FILE text matches as well. search() has already
+		// dropped every document this visitor cannot view.
+		$content = array();
+		if ( class_exists( 'FileDeck_Search' ) ) {
+			$content = array_slice( array_map( 'intval', (array) FileDeck_Search::search( $q, array(), 24 ) ), 0, 24 );
+		}
+
+		// WP_Query keeps its own filters (languages, visibility) and the search
+		// SQL is swapped for the shared grammar's. Core's own parser has no OR,
+		// and reads quote marks differently from the library box.
+		$where   = static function ( $search, $wp_query ) use ( $groups, $content ) {
+			if ( ! $wp_query->get( 'filedeck_palette' ) ) {
+				return $search;
+			}
+			global $wpdb;
+			list( $match, $params ) = FileDeck_Search_Syntax::like_sql(
+				$groups,
+				array( "{$wpdb->posts}.post_title", "{$wpdb->posts}.post_excerpt", "{$wpdb->posts}.post_content" )
+			);
+			if ( '' === $match ) {
+				return ' AND 0 = 1';
+			}
+			// $match holds code-defined columns and %s placeholders only.
+			$sql = $wpdb->prepare( $match, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders are in $match.
+			if ( $content ) {
+				$sql = '(' . $sql . ") OR {$wpdb->posts}.ID IN (" . implode( ',', $content ) . ')';
+			}
+			// Core leaves password-protected documents out for visitors who
+			// are not signed in; replacing its clause must not undo that.
+			$password = is_user_logged_in() ? '' : " AND ({$wpdb->posts}.post_password = '')";
+			return ' AND (' . $sql . ')' . $password;
+		};
+		$order   = static function ( $orderby, $wp_query ) use ( $groups ) {
+			if ( ! $wp_query->get( 'filedeck_palette' ) ) {
+				return $orderby;
+			}
+			global $wpdb;
+			list( $match, $params ) = FileDeck_Search_Syntax::like_sql( $groups, array( "{$wpdb->posts}.post_title" ) );
+			if ( '' === $match ) {
+				return $orderby;
+			}
+			// $match holds a code-defined column and %s placeholders only.
+			$case = 'CASE WHEN ' . $match . ' THEN 0 ELSE 1 END';
+			return $wpdb->prepare( $case, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders are in $case.
+		};
+		add_filter( 'posts_search', $where, 10, 2 );
+		add_filter( 'posts_search_orderby', $order, 10, 2 );
 		$query = new WP_Query(
 			array(
 				'post_type'           => FileDeck_Post_Type::POST_TYPE,
 				'post_status'         => 'publish',
 				's'                   => $q,
-				'posts_per_page'      => 8,
+				'filedeck_palette'    => true,
+				'orderby'             => 'date',
+				'order'               => 'DESC',
+				// Room for the documents the access check below drops, so a
+				// visitor still sees up to eight they can open.
+				'posts_per_page'      => 24,
 				'no_found_rows'       => true,
 				'ignore_sticky_posts' => true,
 			)
 		);
+		remove_filter( 'posts_search', $where, 10 );
+		remove_filter( 'posts_search_orderby', $order, 10 );
 
 		$results = array();
 		foreach ( $query->posts as $post ) {
+			if ( count( $results ) >= 8 ) {
+				break;
+			}
 			// Never surface a document the requester can't view — FileDeck access
 			// rules, and WordPress's own native post password (parity with every
 			// other surface: download/search/semantic/library all check this).
@@ -128,7 +195,7 @@ class FileDeck_REST {
 				// Plain-text boundary: the palette renders via textContent, so
 				// entities from the_title filters would display literally (&amp;).
 				'title' => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
-				'url'   => get_permalink( $post ),
+				'url'   => FileDeck_Single::visitor_url( $post ),
 				'type'  => FileDeck_Post_Type::type_label( (string) get_post_meta( $post->ID, '_filedeck_file_type', true ) ),
 				'cat'   => ( is_array( $cats ) && $cats ) ? $cats[0]->name : '',
 			);
@@ -184,7 +251,14 @@ class FileDeck_REST {
 			'cat'     => (string) $request->get_param( 'cat' ),
 			// Day count; absent or junk reads as 0 and filters nothing.
 			'period'  => (string) absint( $request->get_param( 'period' ) ),
+			// Four-digit year; absent or junk reads as 0 and filters nothing.
+			'year'    => (string) absint( $request->get_param( 'year' ) ),
 			'tag'     => (string) $request->get_param( 'tag' ),
+			// File-type families ("pdf,word") and author IDs ("3,7"). Validated
+			// where they are applied (family_list(), id_list()): an unknown
+			// family or a junk ID is dropped, never passed to SQL.
+			'type'    => (string) $request->get_param( 'type' ),
+			'author'  => (string) $request->get_param( 'author' ),
 		);
 		// Absent numeric params must fall back to the ctx defaults, not to 0.
 		if ( (int) $request->get_param( 'page' ) > 0 ) {
@@ -274,6 +348,79 @@ class FileDeck_REST {
 	}
 
 	/**
+	 * Whether this document's plain file may reach the current visitor
+	 * OUTSIDE the download route — shown on its page, or handed to an agent
+	 * as text — without skipping anything the route would do to it. The
+	 * route's own rules, asked without serving anything:
+	 *
+	 *   - not view-only: the route refuses those outright;
+	 *   - not a PDF the site watermarks per reader: the route stamps it, and
+	 *     a copy from anywhere else is the unstamped file;
+	 *   - no lead capture: the route wants the reader's details first, and a
+	 *     page render or an agent has none to give;
+	 *   - and the final gate every download passes (filedeck_download_allowed:
+	 *     the terms, the form gate, the bot check, the download quota), asked
+	 *     the way the zip builder asks it — read-only, nothing counted, as a
+	 *     plain request with no signed link.
+	 *
+	 * The caller has already decided the visitor may open the document at all
+	 * (can_view, post password, lifecycle_state); this is only the gates. ONE
+	 * rule for every surface that hands a file over without the route, so none
+	 * of them can drift from what the route refuses. Free core registers no
+	 * gate, so there it is always true; every Pro class is reached behind
+	 * class_exists(), the rest through the filter.
+	 *
+	 * Per visitor, like the gates themselves: one who accepted the terms or
+	 * passed the form or bot check is let through. A page that shows the
+	 * result must keep such a visitor's copy out of shared caches.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return bool
+	 */
+	public static function plain_file_allowed( $post_id ) {
+		$post_id = (int) $post_id;
+		// The download route's own first refusal: a network the site has
+		// shut out gets no document text through an ability either.
+		if ( self::ip_refusal() ) {
+			return false;
+		}
+		if ( class_exists( 'FileDeck_ViewOnly' ) && FileDeck_ViewOnly::is_view_only( $post_id ) ) {
+			return false;
+		}
+		if ( class_exists( 'FileDeck_Watermark' ) && FileDeck_Watermark::enabled()
+			&& 'pdf' === strtolower( (string) get_post_meta( $post_id, '_filedeck_file_type', true ) ) ) {
+			return false;
+		}
+		if ( class_exists( 'FileDeck_Leads' ) && FileDeck_Leads::enabled() ) {
+			return false;
+		}
+		/** This filter is documented in includes/class-filedeck-rest.php (download()). */
+		return true === apply_filters( 'filedeck_download_allowed', true, $post_id, false );
+	}
+
+	/**
+	 * The post password, asked again for a page link.
+	 *
+	 * validate() lets any valid signed link past its per-visitor checks. That
+	 * is right for a share link (an owner's grant to a named recipient) but a
+	 * page link vouches only for WHO the visitor is: it says nothing about
+	 * whether they have entered the document's post password, so a page link
+	 * minted for a list or a widget must not become a way round it. The
+	 * password cookie travels with the click, so a visitor who entered the
+	 * password is still served.
+	 *
+	 * @param int  $post_id Document ID.
+	 * @param bool $vouched Whether the request carries a valid page link.
+	 * @return WP_Error|null Refusal, or null to continue.
+	 */
+	public static function page_link_password_refusal( $post_id, $vouched ) {
+		if ( ! $vouched || ! post_password_required( (int) $post_id ) ) {
+			return null;
+		}
+		return new WP_Error( 'filedeck_protected', __( 'This document is password protected.', 'filedeck' ), array( 'status' => 403 ) );
+	}
+
+	/**
 	 * Validate a document is downloadable by the current visitor.
 	 *
 	 * @param int $post_id Document ID.
@@ -283,6 +430,19 @@ class FileDeck_REST {
 		$post = get_post( $post_id );
 
 		if ( ! $post || FileDeck_Post_Type::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status ) {
+			return new WP_Error( 'filedeck_not_found', __( 'Document not found.', 'filedeck' ), array( 'status' => 404 ) );
+		}
+
+		// A document whose existence is itself the secret (a 'users' document,
+		// a client area: existence_is_secret()) answers exactly as a missing
+		// one does, and before expiry or the download limit can answer 410.
+		// Otherwise the download, lead, view and preview routes told a caller
+		// walking ids which ones were another client's files: 404 for nothing,
+		// 403 or 410 for those. The single page, the REST item and /terms
+		// already answer this way. A signed link carries its own decision,
+		// and someone who may edit the document is told why instead.
+		if ( ! $signed && class_exists( 'FileDeck_Access' ) && ! FileDeck_Access::can_view( $post_id )
+			&& ! current_user_can( 'edit_post', $post_id ) && FileDeck_Access::existence_is_secret( $post_id ) ) {
 			return new WP_Error( 'filedeck_not_found', __( 'Document not found.', 'filedeck' ), array( 'status' => 404 ) );
 		}
 
@@ -316,9 +476,9 @@ class FileDeck_REST {
 			return new WP_Error( 'filedeck_download_limit', __( 'This document has reached its download limit and is no longer available.', 'filedeck' ), array( 'status' => 410 ) );
 		}
 
-		// A validly signed share link is itself the authorization, so it skips
-		// the per-visitor password/access checks (the doc must still exist and
-		// not be expired, checked above).
+		// A validly signed link, share or page, already carries the access
+		// decision, so it skips the per-visitor password/access checks (the
+		// doc must still exist and not be expired, checked above).
 		if ( $signed ) {
 			return true;
 		}
@@ -467,6 +627,185 @@ class FileDeck_REST {
 			}
 		}
 		return $mode;
+	}
+
+	/**
+	 * Whether the web server refuses direct requests for files in this file's
+	 * folder, so a redirect to its uploads URL ends in a 403.
+	 *
+	 * Download plugins keep their files private this way: a deny-all
+	 * .htaccess at the top of their own folder (Memphis Documents'
+	 * uploads/mdocs, Download Monitor's dlm_uploads), which covers the dated
+	 * folders below it, so the folders between the file and uploads count
+	 * too. The uploads root itself does not: security plugins drop an
+	 * .htaccess there to stop PHP running, which says nothing about who may
+	 * read a PDF. Outside uploads only the file's own folder counts. A few
+	 * well-known folder names count even without the file, for an nginx
+	 * install or a folder restored without its dotfiles.
+	 *
+	 * @param string $path         Absolute file path.
+	 * @param bool   $any_htaccess Count any .htaccess, not only a deny-all
+	 *                             one (the importers copy rather than link a
+	 *                             file in such a folder, to be safe).
+	 * @return bool
+	 */
+	public static function folder_refuses_direct( $path, $any_htaccess = false ) {
+		$known = array( 'download-manager-files', 'dlm_uploads', 'wpdm-cache', 'sdm-uploads' );
+		$base  = untrailingslashit( wp_normalize_path( (string) wp_get_upload_dir()['basedir'] ) );
+		$dir   = dirname( wp_normalize_path( (string) $path ) );
+
+		$walk = '' !== $base && 0 === strpos( $dir . '/', $base . '/' );
+		while ( ! $walk || $dir !== $base ) {
+			if ( in_array( strtolower( basename( $dir ) ), $known, true ) ) {
+				return true;
+			}
+			if ( file_exists( $dir . '/.htaccess' ) ) {
+				if ( $any_htaccess ) {
+					return true;
+				}
+				// An .htaccess may only turn off directory listings or rewrite
+				// URLs; asked strictly, only a deny-all rule counts. One inside
+				// a <Files>/<FilesMatch> block guards those files alone (the
+				// usual "no PHP here" hardening), not the folder.
+				$rules = (string) file_get_contents( $dir . '/.htaccess', false, null, 0, 65536 ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+				$rules = (string) preg_replace( '#<Files(Match)?\b.*?</Files(Match)?\s*>#is', '', $rules );
+				if ( preg_match( '/^\s*(deny\s+from\s+all|require\s+all\s+denied)\b/im', $rules ) ) {
+					return true;
+				}
+			}
+			$parent = dirname( $dir );
+			if ( ! $walk || $parent === $dir ) {
+				return false;
+			}
+			$dir = $parent;
+		}
+		return false;
+	}
+
+	/**
+	 * The local file to stream for a document instead of redirecting a
+	 * visitor to $url, or '' to redirect as usual.
+	 *
+	 * Only when $url is this site's own uploads address for the file (a
+	 * cloud copy or CDN answers for itself) and the folder refuses direct
+	 * requests (folder_refuses_direct()). Never for a protected attachment:
+	 * one in the vault, one belonging to a restricted document, or one any
+	 * restricted document uses as its file or an earlier version
+	 * (claimed_by_restricted()). Such a file keeps the redirect, and the
+	 * refusal at the end of it, whatever plugin is running — FileDeck Pro
+	 * serves its own protected files through the checked routes, and a site
+	 * that went back to the free plugin, or whose vault move failed, must not
+	 * start handing them out through a public document that shares them.
+	 *
+	 * @param int    $file_id Attachment ID.
+	 * @param string $url     The URL a visitor would otherwise be sent to.
+	 * @return string Absolute path, or ''.
+	 */
+	public static function refused_file_path( $file_id, $url ) {
+		$file_id = (int) $file_id;
+		$uploads = wp_get_upload_dir();
+		if ( $file_id <= 0 || '' === (string) $url || empty( $uploads['baseurl'] ) ) {
+			return '';
+		}
+		$base = trailingslashit( preg_replace( '#^https?:#i', '', (string) $uploads['baseurl'] ) );
+		if ( 0 !== strpos( preg_replace( '#^https?:#i', '', (string) $url ), $base ) ) {
+			return '';
+		}
+		if ( FileDeck_Access::attachment_is_protected( $file_id, true ) ) {
+			return '';
+		}
+		$path = (string) get_attached_file( $file_id );
+		if ( '' === $path || ! is_file( $path ) || ! self::folder_refuses_direct( $path ) ) {
+			return '';
+		}
+		if ( self::claimed_by_restricted( $file_id ) ) {
+			return '';
+		}
+		/**
+		 * Whether FileDeck serves a public document's file itself when the
+		 * file's folder refuses direct requests. A document's restrictions,
+		 * not the folder, decide who may download it; return false to send
+		 * visitors to the file's own address instead, refusal and all, as
+		 * FileDeck did before it read the folder.
+		 *
+		 * @param bool   $stream  Default true.
+		 * @param int    $file_id Attachment ID.
+		 * @param string $path    Absolute file path.
+		 */
+		return apply_filters( 'filedeck_stream_from_refusing_folder', true, $file_id, $path ) ? $path : '';
+	}
+
+	/**
+	 * Whether any restricted document uses this attachment, as its file or as
+	 * an earlier version. Its post parent is asked elsewhere; two documents
+	 * can share one file whatever its parent (the Media Library picker, bulk
+	 * add, an import), and a file in a refusing folder that the vault has not
+	 * taken (a free build, a failed move) is kept private only by that
+	 * refusal. Only asked of files in such a folder, so it costs nothing on
+	 * an ordinary page.
+	 *
+	 * @param int $file_id Attachment ID.
+	 * @return bool
+	 */
+	protected static function claimed_by_restricted( $file_id ) {
+		if ( class_exists( 'FileDeck_Files' ) && FileDeck_Files::protecting_claimants( (int) $file_id, 0, true ) ) {
+			return true;
+		}
+		return self::restricted_meta_claim( $file_id );
+	}
+
+	/**
+	 * Whether a restricted document OTHER than $except_post_id claims an
+	 * attachment, from the post meta: the free build's answer for a
+	 * supporting file (FileDeck_Post_Type::servable_extra_file_ids()).
+	 *
+	 * @param int $file_id        Attachment ID.
+	 * @param int $except_post_id The document asking.
+	 * @return bool
+	 */
+	public static function restricted_claim_by_other( $file_id, $except_post_id ) {
+		return self::restricted_meta_claim( (int) $file_id, (int) $except_post_id );
+	}
+
+	/**
+	 * claimed_by_restricted() from the post meta alone: what a free build has
+	 * to go on, where Pro's claim map does not exist.
+	 *
+	 * @param int $file_id        Attachment ID.
+	 * @param int $except_post_id A document to leave out, or 0.
+	 * @return bool
+	 */
+	protected static function restricted_meta_claim( $file_id, $except_post_id = 0 ) {
+		global $wpdb;
+		$file_id = (int) $file_id;
+		// Any row holding the number's digits, then read exactly: a number
+		// cannot be stored, however serialized, without them.
+		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE meta_key IN ( '_filedeck_file_id', '_filedeck_versions', '_filedeck_extra_files' ) AND meta_value LIKE %s",
+				'%' . $wpdb->esc_like( (string) $file_id ) . '%'
+			),
+			ARRAY_N
+		);
+		foreach ( (array) $rows as $row ) {
+			$uses = false;
+			if ( '_filedeck_file_id' === $row[1] ) {
+				$uses = (int) $row[2] === $file_id;
+			} else {
+				// Archived versions and supporting files: both lists of
+				// [ 'file_id' => … ] entries.
+				foreach ( (array) maybe_unserialize( $row[2] ) as $version ) {
+					if ( is_array( $version ) && isset( $version['file_id'] ) && (int) $version['file_id'] === $file_id ) {
+						$uses = true;
+						break;
+					}
+				}
+			}
+			if ( $uses && (int) $row[0] !== (int) $except_post_id && FileDeck_Access::is_restricted( (int) $row[0] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -649,27 +988,38 @@ class FileDeck_REST {
 			return $fdk_ip;
 		}
 
-		// Signed, time-limited share link: the signature is the authorization,
-		// so a valid one bypasses the per-visitor access + lead checks below
-		// (but not existence/expiry). A genuine-but-stale link returns 410.
-		$signed = false;
-		$sig    = (string) $request->get_param( 'fdk_sig' );
-		$once   = (string) $request->get_param( 'fdk_once' );
+		// Signed, time-limited links, of two kinds. A share link, which an
+		// owner made for a named recipient, is the authorization: a valid one
+		// bypasses the per-visitor access checks AND the gates below (but not
+		// existence/expiry). A page link, which a page made for the visitor
+		// viewing it, stands in only for who that visitor is, so it bypasses
+		// the access checks and every gate still applies ($signed stays false;
+		// see FileDeck_Files::page_url()). A genuine-but-stale link returns 410.
+		$signed  = false;
+		$vouched = false;
+		$sig     = (string) $request->get_param( 'fdk_sig' );
+		$once    = (string) $request->get_param( 'fdk_once' );
 		if ( '' !== $sig && class_exists( 'FileDeck_Files' ) ) {
-			$state = FileDeck_Files::verify( $post_id, (int) $request->get_param( 'fdk_exp' ), $sig, $once );
+			$page  = FileDeck_Files::is_page_link( $request );
+			$state = FileDeck_Files::verify( $post_id, (int) $request->get_param( 'fdk_exp' ), $sig, $once, $page );
 			if ( 'expired' === $state ) {
 				return new WP_Error( 'filedeck_link_expired', __( 'This download link has expired.', 'filedeck' ), array( 'status' => 410 ) );
 			}
 			if ( 'spent' === $state ) {
 				return new WP_Error( 'filedeck_link_spent', __( 'This download link has already been used.', 'filedeck' ), array( 'status' => 410 ) );
 			}
-			$signed = ( 'valid' === $state );
+			$signed  = ( 'valid' === $state && ! $page );
+			$vouched = ( 'valid' === $state && $page );
 		}
 
-		$valid = self::validate( $post_id, $signed );
+		$valid = self::validate( $post_id, $signed || $vouched );
 
 		if ( true !== $valid ) {
 			return $valid;
+		}
+		$fdk_pw = self::page_link_password_refusal( $post_id, $vouched );
+		if ( $fdk_pw ) {
+			return $fdk_pw;
 		}
 
 		// A METERED document is not served to automated clients.
@@ -751,6 +1101,56 @@ class FileDeck_REST {
 				: new WP_Error( 'filedeck_download_denied', __( 'Downloads are limited right now. Please try again later.', 'filedeck' ), array( 'status' => 429 ) );
 		}
 
+		// One of the document's supporting files (Pro), chosen with ?file=. It
+		// is served under the document's own access, already checked above,
+		// so it must be one this document may hand out: any other attachment
+		// id is refused, never looked up, and so is one another document now
+		// keeps protected (servable_extra_file_ids()). Decided BEFORE a
+		// single-use link is spent, so a refused file does not use it up.
+		//
+		// Or one of its earlier versions, when the document shows them to
+		// visitors (Pro, filedeck_shared_version_ids): served the same way,
+		// under the same access and gates. Free core shares none, so on a
+		// free or downgraded site an earlier version is not served at all.
+		$extra = absint( $request->get_param( 'file' ) );
+		if ( $extra ) {
+			// A share link vouches for the file it was made for: the file id
+			// is not in its signature, so it does not open the document's
+			// supporting files as well. (A page link stands in for the
+			// visitor, not for a file, and goes on to the checks below.)
+			if ( $signed ) {
+				return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to download this document.', 'filedeck' ), array( 'status' => 403 ) );
+			}
+			$is_supporting = in_array( $extra, FileDeck_Post_Type::extra_file_ids( $post_id ), true );
+			/**
+			 * The earlier versions of a document a visitor may download with
+			 * ?file=. Pro fills it for a document set to show its previous
+			 * versions, leaving out any file another document keeps protected.
+			 *
+			 * @param int[] $ids     Default none.
+			 * @param int   $post_id Document ID.
+			 */
+			$is_version = ! $is_supporting && in_array( $extra, array_map( 'intval', (array) apply_filters( 'filedeck_shared_version_ids', array(), $post_id ) ), true );
+			if ( ( ! $is_supporting && ! $is_version ) || 'attachment' !== get_post_type( $extra ) ) {
+				return new WP_Error( 'filedeck_no_file', __( 'No such file in this document.', 'filedeck' ), array( 'status' => 404 ) );
+			}
+			if ( $is_supporting && ! in_array( $extra, FileDeck_Post_Type::servable_extra_file_ids( $post_id ), true ) ) {
+				return new WP_Error( 'filedeck_forbidden', __( 'You do not have permission to download this document.', 'filedeck' ), array( 'status' => 403 ) );
+			}
+			// Whatever filled the list above, an earlier file another, restricted
+			// document keeps protected is not served under this one's access.
+			if ( $is_version && class_exists( 'FileDeck_Files' ) && FileDeck_Files::protecting_claimants( $extra, $post_id, true ) ) {
+				return new WP_Error( 'filedeck_no_file', __( 'No such file in this document.', 'filedeck' ), array( 'status' => 404 ) );
+			}
+			// Nor a file the malware scan holds (flagged, or still waiting for
+			// its verdict), whatever the document's own state says: the hold
+			// is the file's. Read by its key (the scan module's META_HOLD),
+			// which outlives that module and the free build's strip.
+			if ( get_post_meta( $extra, '_filedeck_scan_hold', true ) ) {
+				return new WP_Error( 'filedeck_no_file', __( 'No such file in this document.', 'filedeck' ), array( 'status' => 404 ) );
+			}
+		}
+
 		// The download is now certain to be served, so a single-use link is spent
 		// HERE rather than at verification — a request turned away by the IP
 		// rules, the crawler refusal or a quota must not consume the one use.
@@ -763,6 +1163,13 @@ class FileDeck_REST {
 
 		$file_id      = (int) get_post_meta( $post_id, '_filedeck_file_id', true );
 		$external_url = (string) get_post_meta( $post_id, '_filedeck_external_url', true );
+
+		// A supporting file (checked above) replaces the main file from here
+		// on; the main file's cloud and transform hooks below are skipped.
+		if ( $extra ) {
+			$file_id      = $extra;
+			$external_url = '';
+		}
 
 		// A restricted document's local file must NEVER be handed out as a public
 		// uploads URL — that would be an ungated second door to a file the access
@@ -802,6 +1209,16 @@ class FileDeck_REST {
 				FileDeck_Files::serve( $file_id, 'inline' === self::delivery( $post_id ) ? 'inline' : 'attachment' );
 				return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
 			}
+		}
+
+		// A supporting file always streams (Pro, which is where they exist):
+		// serve() runs the per-file transforms (the AI tier's PDF watermark
+		// stamps by file, not by document) and keeps its uploads address out
+		// of the visitor's hands.
+		if ( $extra && class_exists( 'FileDeck_Files' ) ) {
+			self::count_download( $post_id );
+			FileDeck_Files::serve( $file_id, 'inline' === self::delivery( $post_id ) ? 'inline' : 'attachment' );
+			return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
 		}
 
 		// Per-document delivery override (free): a document set to "force
@@ -857,19 +1274,38 @@ class FileDeck_REST {
 		 * @param string $url     Resolved file URL.
 		 * @param int    $post_id Document ID.
 		 */
-		$url = (string) apply_filters( 'filedeck_download_url', $url, $post_id );
+		if ( ! $extra ) {
+			$url = (string) apply_filters( 'filedeck_download_url', $url, $post_id );
+		}
 
 		self::count_download( $post_id );
 
-		/**
-		 * Fires after the download is counted, before the redirect. A cloud
-		 * provider that cannot hand out a redirectable URL (Google Drive) hooks
-		 * this to stream the file through PHP and exit. Redirect-capable providers
-		 * (S3, Dropbox) do nothing here — they resolved a URL via the filter above.
-		 *
-		 * @param int $post_id Document ID.
-		 */
-		do_action( 'filedeck_pre_download', $post_id );
+		if ( ! $extra ) {
+			/**
+			 * Fires after the download is counted, before the redirect. A cloud
+			 * provider that cannot hand out a redirectable URL (Google Drive) hooks
+			 * this to stream the file through PHP and exit. Redirect-capable providers
+			 * (S3, Dropbox) do nothing here — they resolved a URL via the filter above.
+			 *
+			 * @param int $post_id Document ID.
+			 */
+			do_action( 'filedeck_pre_download', $post_id );
+		}
+
+		// A file in a folder the web server refuses to serve directly, such as
+		// another plugin's private folder: the redirect would end in a 403, so
+		// stream it instead, opened in the browser the way the redirect would
+		// have been (a type the browser cannot show is still saved).
+		$refused = self::refused_file_path( $file_id, $url );
+		if ( '' !== $refused ) {
+			if ( class_exists( 'FileDeck_Files' ) ) {
+				// Premium build: the same serve, integrity check and filename
+				// as a protected download. Exits on success.
+				FileDeck_Files::serve( $file_id, 'inline' );
+				return new WP_Error( 'filedeck_serve_failed', __( 'The file could not be read.', 'filedeck' ), array( 'status' => 500 ) );
+			}
+			self::stream( $refused, 'inline' );
+		}
 
 		$response = new WP_REST_Response( null, 302 );
 		$response->header( 'Location', esc_url_raw( $url ) );
@@ -954,11 +1390,17 @@ class FileDeck_REST {
 	 * otherwise run up from rotating IPs. Returns true when the day's cap is hit;
 	 * increments only when under it.
 	 *
+	 * Work that comes in sizes (embedding a document is up to MAX_CHUNKS
+	 * provider inputs, not one) claims its whole size in the one atomic step,
+	 * so a large batch cannot slip in under a nearly spent ceiling, and the
+	 * ceiling can be stated in the unit that is actually paid for.
+	 *
 	 * @param string $bucket Named bucket.
 	 * @param int    $max    Max operations per day.
+	 * @param int    $amount Operations this call claims (at least 1).
 	 * @return bool
 	 */
-	public static function daily_capped( $bucket, $max ) {
+	public static function daily_capped( $bucket, $max, $amount = 1 ) {
 		if ( (bool) apply_filters( 'filedeck_skip_rate_limit', false, $bucket ) ) {
 			return false;
 		}
@@ -971,7 +1413,7 @@ class FileDeck_REST {
 		// and all write count+1, so fifty paid provider calls advance the counter
 		// by one. That defeats the whole point of this ceiling, which exists
 		// because rotating IPs already sidestep the per-IP throttle.
-		$count = self::bump_counter( $key, DAY_IN_SECONDS );
+		$count = self::bump_counter( $key, DAY_IN_SECONDS, $amount );
 
 		// The claim is taken before the verdict, so an over-cap request has
 		// already consumed its (rejected) slot — the counter can run slightly
@@ -980,18 +1422,20 @@ class FileDeck_REST {
 	}
 
 	/**
-	 * Add 1 to a counter without losing concurrent increments, and return the
-	 * new value (1 for the first caller).
+	 * Add to a counter without losing concurrent increments, and return the
+	 * new value ($by for the first caller).
 	 *
 	 * @param string $key Transient key.
 	 * @param int    $ttl Lifetime in seconds.
+	 * @param int    $by  How much to add (at least 1).
 	 * @return int New counter value.
 	 */
-	public static function bump_counter( $key, $ttl ) {
+	public static function bump_counter( $key, $ttl, $by = 1 ) {
+		$by = max( 1, (int) $by );
 		// A real (external) object cache has an atomic INCR in the backend.
 		if ( function_exists( 'wp_using_ext_object_cache' ) && wp_using_ext_object_cache() ) {
 			wp_cache_add( $key, 0, 'filedeck', $ttl );
-			$new = wp_cache_incr( $key, 1, 'filedeck' );
+			$new = wp_cache_incr( $key, $by, 'filedeck' );
 			// An unreadable counter must not read as "plenty of budget left".
 			return ( false === $new ) ? PHP_INT_MAX : (int) $new;
 		}
@@ -1002,13 +1446,13 @@ class FileDeck_REST {
 		global $wpdb;
 		$name    = '_transient_' . $key;
 		$updated = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- atomic read-modify-write; the transient API cannot express it.
-			$wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = option_value + 1 WHERE option_name = %s", $name )
+			$wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = option_value + %d WHERE option_name = %s", $by, $name )
 		);
 		if ( ! $updated ) {
 			// No row yet (first call of the day). set_transient writes the
 			// companion timeout row too, so the counter still expires.
-			set_transient( $key, 1, $ttl );
-			return 1;
+			set_transient( $key, $by, $ttl );
+			return $by;
 		}
 		// The UPDATE went behind the options cache; drop the stale entry so the
 		// read below sees what we just wrote. (Transients with an expiry are not

@@ -10,8 +10,24 @@
 	'use strict';
 
 	var cfg = window.filedeckPalette || {};
-	if ( ! cfg.url ) {
+	if ( ! cfg.url || 'string' !== typeof cfg.url ) {
 		return;
+	}
+
+	// http(s) only, resolved the way the browser resolves it, or '' (the same
+	// rule as filedeck.js's safeUrl()): a result's URL comes out of a
+	// response, and it is where the visitor is sent.
+	function safeUrl( value ) {
+		if ( 'string' !== typeof value || '' === value || 'function' !== typeof URL ) {
+			return '';
+		}
+		var parsed;
+		try {
+			parsed = new URL( value, document.baseURI );
+		} catch ( e ) {
+			return '';
+		}
+		return ( 'https:' === parsed.protocol || 'http:' === parsed.protocol ) ? parsed.href : '';
 	}
 
 	var built = false;
@@ -44,16 +60,19 @@
 		overlay = document.createElement( 'div' );
 		overlay.className = 'fdk-pal-overlay';
 		overlay.innerHTML =
-			'<div class="fdk-pal" role="dialog" aria-modal="true" aria-label="Search documents">' +
-			'<input type="text" autocomplete="off" spellcheck="false" aria-label="Search documents" />' +
+			'<div class="fdk-pal" role="dialog" aria-modal="true">' +
+			'<input type="text" autocomplete="off" spellcheck="false" />' +
 			'<ul class="fdk-pal-list" role="listbox"></ul>' +
 			'<div class="fdk-pal-status"></div>' +
 			'</div>';
 		document.body.appendChild( overlay );
 		input = overlay.querySelector( 'input' );
-		// Set via the DOM property, not interpolated into the innerHTML above, so
-		// a hostile translation of the placeholder can't break out of the
-		// attribute and inject markup.
+		// Set via the DOM, not interpolated into the innerHTML above, so a
+		// hostile translation of a label or the placeholder can't break out of
+		// the attribute and inject markup.
+		var label = cfg.label || 'Search documents';
+		overlay.querySelector( '.fdk-pal' ).setAttribute( 'aria-label', label );
+		input.setAttribute( 'aria-label', label );
 		input.placeholder = cfg.placeholder || 'Search documents…';
 		list = overlay.querySelector( '.fdk-pal-list' );
 		status = overlay.querySelector( '.fdk-pal-status' );
@@ -106,7 +125,7 @@
 			status.textContent = cfg.hint || 'Type to search your documents.';
 			return;
 		}
-		status.textContent = 'Searching…';
+		status.textContent = cfg.searching || 'Searching…';
 		var reqId = ++lastReq;
 		var url = cfg.url + ( cfg.url.indexOf( '?' ) === -1 ? '?' : '&' ) + 'q=' + encodeURIComponent( q );
 		fetch( url, { headers: { Accept: 'application/json' } } )
@@ -121,7 +140,7 @@
 			} )
 			.catch( function () {
 				if ( reqId === lastReq ) {
-					status.textContent = 'Search is unavailable right now.';
+					status.textContent = cfg.unavailable || 'Search is unavailable right now.';
 				}
 			} );
 	}
@@ -132,7 +151,7 @@
 		list.innerHTML = '';
 		if ( ! results.length ) {
 			if ( input.value.trim().length >= 2 ) {
-				status.textContent = 'No matching documents.';
+				status.textContent = cfg.noResults || 'No matching documents.';
 			}
 			return;
 		}
@@ -168,9 +187,9 @@
 	}
 
 	function go( i ) {
-		var r = items[ i ];
-		if ( r && r.url ) {
-			window.location.href = r.url;
+		var to = items[ i ] ? safeUrl( items[ i ].url ) : '';
+		if ( to ) {
+			window.location.href = to;
 		}
 	}
 

@@ -27,6 +27,16 @@ class FileDeck_Render {
 	const SERVER_SEARCH_LIMIT = 2000;
 
 	/**
+	 * The look options drawn from the stylesheet's token sets (look_attrs()).
+	 */
+	const LOOK_SETS = array(
+		'corners' => array( 'square', 'slight', 'round' ),
+		'spacing' => array( 'compact', 'spacious' ),
+		'lines'   => array( 'none', 'strong' ),
+		'shadow'  => array( 'none', 'raised' ),
+	);
+
+	/**
 	 * Every layout the renderer accepts. Anything else falls back to `table`.
 	 *
 	 * @var string[]
@@ -79,11 +89,22 @@ class FileDeck_Render {
 		'link_style',
 		'new_tab',
 		'enable_preview',
+		'enable_share',
 		'enable_multi_download',
 		'lead_capture',
 		'search_on_click',
 		'dl_text',
 		'image_lightbox',
+		// Date pins from the shortcode ([filedeck period="30"], year="2025"):
+		// signed into the token so a server-mode fetch keeps them.
+		'period',
+		'year',
+		// Whether the library shows the file-type and author filters. They
+		// change no row, but they decide which counts a fragment carries:
+		// without them a server-mode fetch could not know to recount those
+		// two filters, and their numbers would freeze at page load.
+		'show_type_filter',
+		'show_author_filter',
 		// Embed context (FileDeck_Publish): 'embed' forces the anonymous,
 		// chrome-free render; 'origin' is the destination site the snippet was
 		// generated for (drives frame-ancestors + attribution). Both are only
@@ -101,7 +122,7 @@ class FileDeck_Render {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'views', 'type' );
+	const SERVER_SORTABLE = array( 'title', 'date', 'modified', 'id', 'size', 'downloads', 'views', 'type', 'reference' );
 
 	/**
 	 * Values one filter may carry in a single request (see slug_list()).
@@ -129,6 +150,169 @@ class FileDeck_Render {
 	public static $needs_assets = false;
 
 	/**
+	 * The wp_rest nonce a library hands its own requests while something renders
+	 * it under another user's identity, or null to mint one for the current
+	 * user. The client portal's preview sets it to the MANAGER's nonce: it
+	 * renders as the client, but the browser's cookie is the manager's, and a
+	 * nonce minted for the client is refused against that cookie. The library
+	 * then retried anonymously and dropped every client-area document from
+	 * search inside documents.
+	 *
+	 * @var string|null
+	 */
+	public static $rest_nonce = null;
+
+	/**
+	 * The wp_rest nonce for a library's own requests (search, zip, terms, lead
+	 * capture, server mode). Only call it for a signed-in visitor.
+	 *
+	 * @return string
+	 */
+	public static function rest_nonce() {
+		return null !== self::$rest_nonce ? (string) self::$rest_nonce : wp_create_nonce( 'wp_rest' );
+	}
+
+	/**
+	 * The look's token sets, as data attributes on the library: the colour
+	 * scheme, the style preset and the finer sets. All of them live in the
+	 * stylesheet; here we just flag which to apply. Named values only;
+	 * 'default' sets nothing.
+	 *
+	 * @param array $args Display args or settings.
+	 * @return string Attributes, escaped, each with a trailing space.
+	 */
+	public static function look_attrs( $args ) {
+		$out = '';
+		if ( isset( $args['color_scheme'] ) && in_array( $args['color_scheme'], array( 'dark', 'auto' ), true ) ) {
+			$out .= 'data-scheme="' . esc_attr( $args['color_scheme'] ) . '" ';
+		}
+		if ( isset( $args['style_preset'] ) && in_array( $args['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) {
+			$out .= 'data-preset="' . esc_attr( $args['style_preset'] ) . '" ';
+		}
+		foreach ( self::LOOK_SETS as $key => $allowed ) {
+			if ( isset( $args[ $key ] ) && in_array( $args[ $key ], $allowed, true ) ) {
+				$out .= 'data-' . $key . '="' . esc_attr( $args[ $key ] ) . '" ';
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The look's colours and font as --fdk-* declarations. The tints, hairlines
+	 * and muted text derive from the colours, so a single colour re-skins
+	 * everything consistently.
+	 *
+	 * @param array $args Display args or settings.
+	 * @return string[] Declarations, each ending in a semicolon.
+	 */
+	public static function look_tokens( $args ) {
+		$styles = array();
+		$accent = ! empty( $args['accent_color'] ) ? sanitize_hex_color( $args['accent_color'] ) : '';
+		if ( $accent ) {
+			$styles[] = '--fdk-accent: ' . $accent . ';';
+			if ( self::is_pale( $accent ) ) {
+				$styles[] = '--fdk-accent-contrast: #0f172a;';
+			}
+		}
+		$surface = ! empty( $args['surface_color'] ) ? sanitize_hex_color( $args['surface_color'] ) : '';
+		if ( $surface ) {
+			$styles[] = '--fdk-surface: ' . $surface . ';';
+			$styles[] = '--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 5%, ' . $surface . ');';
+			$styles[] = '--fdk-border: color-mix(in srgb, var(--fdk-ink) 14%, ' . $surface . ');';
+		}
+		$text_color = ! empty( $args['text_color'] ) ? sanitize_hex_color( $args['text_color'] ) : '';
+		if ( $text_color ) {
+			$styles[] = '--fdk-ink: ' . $text_color . ';';
+			$styles[] = '--fdk-muted: color-mix(in srgb, ' . $text_color . ' 70%, var(--fdk-surface));';
+		}
+		$font = self::font_stack( isset( $args['font'] ) ? $args['font'] : '' );
+		if ( '' !== $font ) {
+			$styles[] = '--fdk-font: ' . $font . ';';
+		}
+		// Pre-validated --fdk-* declarations from the block's color/border
+		// supports (built + escaped in FileDeck_Block::supports_to_tokens). Last,
+		// so this block's own sidebar choices beat the site's look.
+		if ( ! empty( $args['token_style'] ) && is_string( $args['token_style'] ) ) {
+			$styles[] = $args['token_style'];
+		}
+		return $styles;
+	}
+
+	/**
+	 * Whether white text fails on this colour, so a filled button needs dark
+	 * text instead. The theme's palette is offered as swatches, and a dark scheme
+	 * all but asks for a bright accent. 3:1, not 4.5:1: a mid-tone green or blue
+	 * that has always carried white keeps it.
+	 *
+	 * @param string $hex A sanitized hex colour.
+	 * @return bool
+	 */
+	protected static function is_pale( $hex ) {
+		$hex = ltrim( $hex, '#' );
+		if ( 3 === strlen( $hex ) ) {
+			$hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+		}
+		$lum = 0;
+		foreach ( array( 0.2126, 0.7152, 0.0722 ) as $i => $weight ) {
+			$c    = hexdec( substr( $hex, $i * 2, 2 ) ) / 255;
+			$lum += $weight * ( $c <= 0.03928 ? $c / 12.92 : pow( ( $c + 0.055 ) / 1.055, 2.4 ) );
+		}
+		return 1.05 / ( $lum + 0.05 ) < 3;
+	}
+
+	/**
+	 * The look, for a surface that renders outside a library: the document
+	 * page's download block, the download card, the viewer, the forms. Each is
+	 * a token root of its own, so it never inherits a library's look and has to
+	 * be told.
+	 *
+	 * Nothing at all on a site that has not chosen a look, which keeps the markup
+	 * it always had. data-look joins the surface to the stylesheet's token sets.
+	 *
+	 * @param array|null $args  Display args; the site's settings by default.
+	 * @param string     $style Declarations the surface needs anyway, kept in the same style attribute.
+	 * @return string Attributes, escaped, with a leading space, or ''.
+	 */
+	public static function surface_attrs( $args = null, $style = '' ) {
+		$args = null === $args ? FileDeck_Settings::get() : $args;
+		// Match my theme's contrast guard is in the library's script, which a page
+		// holding only this surface would otherwise never load.
+		if ( isset( $args['style_preset'] ) && 'match-theme' === $args['style_preset'] ) {
+			self::$needs_assets = true;
+		}
+		$data   = trim( self::look_attrs( $args ) );
+		$tokens = implode( ' ', self::look_tokens( $args ) );
+		$out    = ( '' !== $data || '' !== $tokens ) ? trim( ' data-look="1" ' . $data ) : '';
+		$out    = '' === $out ? '' : ' ' . $out;
+		$style  = trim( $style . ' ' . $tokens );
+		return '' === $style ? $out : $out . ' style="' . esc_attr( $style ) . '"';
+	}
+
+	/**
+	 * The CSS font stack a `font` value stands for, or '' for the theme's font.
+	 * A theme font keeps a fallback, so changing theme cannot leave a library
+	 * in a browser default.
+	 *
+	 * @param string $font A `font` value.
+	 * @return string
+	 */
+	public static function font_stack( $font ) {
+		$stacks = array(
+			'system' => 'system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif',
+			'serif'  => 'Georgia, \'Times New Roman\', serif',
+			'mono'   => 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+		);
+		$font   = (string) $font;
+		if ( isset( $stacks[ $font ] ) ) {
+			return $stacks[ $font ];
+		}
+		if ( preg_match( '/^preset:([a-z0-9-]+)$/', $font, $m ) ) {
+			return 'var(--wp--preset--font-family--' . $m[1] . ', inherit)';
+		}
+		return '';
+	}
+
+	/**
 	 * Render a library from args.
 	 *
 	 * @param array $args Display args.
@@ -145,10 +329,7 @@ class FileDeck_Render {
 			$args['hide_protected'] = '1';
 		}
 
-		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
-		if ( ! $columns ) {
-			$columns = array( 'title', 'link' );
-		}
+		$columns = self::parse_columns( $args['columns'] );
 
 		self::$needs_assets = true;
 
@@ -167,7 +348,16 @@ class FileDeck_Render {
 		$server    = false;
 		$total     = 0;
 		$threshold = (int) apply_filters( 'filedeck_server_mode_threshold', self::INLINE_INDEX_LIMIT, $args );
-		if ( 'folders' !== $layout && $threshold > 0 ) {
+		// group_by="category": one library, sectioned by category with a
+		// heading per section — the pattern four of the first five Elementor
+		// customers built by hand as six or seven stacked widgets. Like the
+		// folders layout it renders the whole library at once (a section per
+		// category cannot be paged), so it is exempt from server mode too.
+		// group_by="year" does the same with a section per year, and
+		// group_by="meeting" with a section per meeting (FileDeck_Meetings).
+		$group_by = ( 'folders' !== $layout && isset( $args['group_by'] ) && in_array( $args['group_by'], array( 'category', 'year', 'meeting' ), true ) ) ? $args['group_by'] : '';
+		$grouped  = '' !== $group_by;
+		if ( 'folders' !== $layout && ! $grouped && $threshold > 0 ) {
 			$server = self::doc_count_exceeds( $args, $threshold );
 		}
 
@@ -193,12 +383,23 @@ class FileDeck_Render {
 			$server_terms  = isset( $fragment['terms'] ) ? $fragment['terms'] : null;
 		} else {
 			$docs = self::query_docs( $args, $columns );
+			// Set by the builder's preview alone, which is the only caller that
+			// can: this is not a shortcode attribute.
+			if ( ! $docs && ! empty( $args['stand_ins'] ) ) {
+				$docs = FileDeck_Sample_Content::stand_ins();
+			}
+			// Every document is on the page here, so a descriptive column that
+			// is empty for all of them can go. An empty Summary and Categories
+			// cost a new library on the default theme its Download button: 832px
+			// of table in a 645px column.
+			$columns = self::drop_empty_columns( $columns, $docs );
 		}
 
 		// Basic preview (PDF + images) is free; Office/audio/video preview,
 		// zip and lead capture are Pro (see previewable()).
 		$features = array(
 			'preview'  => ! empty( $args['enable_preview'] ),
+			'share'    => apply_filters( 'filedeck_supports_share', false ) && class_exists( 'FileDeck_Share' ) && FileDeck_Share::active( $args ),
 			'zip'      => apply_filters( 'filedeck_supports_zip', false ) && ! empty( $args['enable_multi_download'] ) && class_exists( 'ZipArchive' ),
 			'leads'    => apply_filters( 'filedeck_supports_leads', false ) && ! empty( $args['lead_capture'] ),
 			// Infinite scroll KEEPS the button: it is the keyboard/AT affordance
@@ -219,7 +420,8 @@ class FileDeck_Render {
 		// headings at all. Both fall back to the bar rather than rendering no
 		// filters.
 		$filter_pos = isset( $args['filter_position'] ) ? (string) $args['filter_position'] : 'above';
-		if ( 'headings' === $filter_pos && 'table' !== $layout ) {
+		// A grouped table is several tables, like folders — same rule.
+		if ( 'headings' === $filter_pos && ( 'table' !== $layout || $grouped ) ) {
 			$filter_pos = 'above';
 		}
 		$features['filter_row'] = array();
@@ -234,41 +436,14 @@ class FileDeck_Render {
 			foreach ( explode( ',', (string) $args['category'] ) as $slug ) {
 				$term = get_term_by( 'slug', sanitize_title( $slug ), FileDeck_Post_Type::TAX_CAT );
 				if ( $term && ! is_wp_error( $term ) && ! FileDeck_Access::category_unlocked( $term->term_id ) ) {
-					echo FileDeck_Access::unlock_form( $term ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+					echo FileDeck_Access::unlock_form( $term, $args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 					return (string) ob_get_clean();
 				}
 			}
 		}
 
-		$accent = ! empty( $args['accent_color'] ) ? sanitize_hex_color( $args['accent_color'] ) : '';
+		$styles = self::look_tokens( $args );
 
-		$styles = array();
-		if ( $accent ) {
-			$styles[] = '--fdk-accent: ' . $accent . ';';
-		}
-		// Pre-validated --fdk-* declarations from the block's color/border
-		// supports (built + escaped in FileDeck_Block::supports_to_tokens).
-		if ( ! empty( $args['token_style'] ) && is_string( $args['token_style'] ) ) {
-			$styles[] = $args['token_style'];
-		}
-		// Custom surface / text colours (Display settings or shortcode). The
-		// tints, hairlines and muted text derive from them so a single colour
-		// re-skins the whole library consistently.
-		$surface = ! empty( $args['surface_color'] ) ? sanitize_hex_color( $args['surface_color'] ) : '';
-		if ( $surface ) {
-			$styles[] = '--fdk-surface: ' . $surface . ';';
-			$styles[] = '--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 5%, ' . $surface . ');';
-			$styles[] = '--fdk-border: color-mix(in srgb, var(--fdk-ink) 14%, ' . $surface . ');';
-		}
-		$text_color = ! empty( $args['text_color'] ) ? sanitize_hex_color( $args['text_color'] ) : '';
-		if ( $text_color ) {
-			$styles[] = '--fdk-ink: ' . $text_color . ';';
-			$styles[] = '--fdk-muted: color-mix(in srgb, ' . $text_color . ' 60%, var(--fdk-surface));';
-		}
-		// Colour scheme (data-scheme) + style preset (data-preset) — the token
-		// sets live in the stylesheet; here we just flag which to apply.
-		$scheme = ( isset( $args['color_scheme'] ) && in_array( $args['color_scheme'], array( 'dark', 'auto' ), true ) ) ? $args['color_scheme'] : '';
-		$preset = ( isset( $args['style_preset'] ) && in_array( $args['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) ? $args['style_preset'] : '';
 		$grid_columns = ! empty( $args['grid_columns'] ) ? min( 6, max( 1, (int) $args['grid_columns'] ) ) : 0;
 		if ( $grid_columns && self::is_cards( $layout ) ) {
 			$styles[] = '--fdk-grid-cols: ' . $grid_columns . ';';
@@ -297,15 +472,24 @@ class FileDeck_Render {
 			$classes .= ' fdk-nowrap';
 		}
 
+		// Stable layout while searching (table layout; filedeck.js lockShape()).
+		// Column widths hold by default — stable_columns="0" opts out; holding
+		// the library's height too is opt-in, stable_height="1", because a
+		// 25-row box around a 2-result search is not what every site wants.
+		$stable_cols   = ! ( isset( $args['stable_columns'] ) && ! wp_validate_boolean( $args['stable_columns'] ) );
+		$stable_height = isset( $args['stable_height'] ) && wp_validate_boolean( $args['stable_height'] );
+
 		$empty_filtered = ! empty( $args['empty_filtered_message'] )
 			? $args['empty_filtered_message']
 			: ( ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents match your search.', 'filedeck' ) );
 		?>
 		<div class="<?php echo esc_attr( $classes ); ?>" id="<?php echo esc_attr( $uid ); ?>"
-			<?php if ( $scheme ) : ?>data-scheme="<?php echo esc_attr( $scheme ); ?>" <?php endif; ?>
-			<?php if ( $preset ) : ?>data-preset="<?php echo esc_attr( $preset ); ?>" <?php endif; ?>
+			<?php echo self::look_attrs( $args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in look_attrs(). ?>
 			data-per-page="<?php echo esc_attr( (string) $per_page ); ?>"
 			data-layout="<?php echo esc_attr( $layout ); ?>"
+			<?php if ( ! $stable_cols ) : ?>data-stable-cols="0" <?php endif; ?>
+			<?php if ( $stable_height ) : ?>data-stable-height="1" <?php endif; ?>
+			<?php if ( $grouped ) : ?>data-group-by="<?php echo esc_attr( $group_by ); ?>" <?php endif; ?>
 			data-fdk-ga="<?php echo esc_attr( ( apply_filters( 'filedeck_supports_ga_events', false ) && ! empty( FileDeck_Settings::get()['ga_events'] ) ) ? '1' : '0' ); ?>"
 			data-hovercard="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_hovercard'] ) ? '1' : '0' ); ?>"
 			data-copy-link="<?php echo esc_attr( ! empty( FileDeck_Settings::get()['enable_copy_link'] ) ? '1' : '0' ); ?>"
@@ -337,9 +521,17 @@ class FileDeck_Render {
 				data-total="<?php echo esc_attr( (string) $total ); ?>"
 				data-library-url="<?php echo esc_url( rest_url( 'filedeck/v1/library' ) ); ?>"
 				data-ctx="<?php echo esc_attr( self::ctx_token( $args ) ); ?>"
-				<?php if ( is_user_logged_in() && empty( $args['embed'] ) ) : // Never in embed context: the nonce is per-user material in a cacheable body, and embed fragment fetches must run anonymous anyway. ?>
-					data-rest-nonce="<?php echo esc_attr( wp_create_nonce( 'wp_rest' ) ); ?>"
-				<?php endif; ?>
+			<?php endif; ?>
+			<?php
+			// The library's own requests (lead capture, terms, zip, search, server
+			// mode) are fetch() calls to REST routes, and core runs a cookie
+			// request that carries no nonce as user 0 — so without this they
+			// refused, or quietly left out, the restricted documents a signed-in
+			// member may have. filedeck.js drops a nonce the server rejects (a
+			// page kept open or cached past its life) and asks again without it.
+			if ( is_user_logged_in() && empty( $args['embed'] ) ) : // Never in embed context: the nonce is per-user material in a cacheable body, and embed fragment fetches must run anonymous anyway.
+				?>
+				data-rest-nonce="<?php echo esc_attr( self::rest_nonce() ); ?>"
 			<?php endif; ?>
 			<?php if ( class_exists( 'FileDeck_Search' ) && ! $server ) : // In server mode content + semantic search run inside filedeck/v1/library (semantic: not yet — see fragment_query). ?>
 				data-search-url="<?php echo esc_url( rest_url( 'filedeck/v1/search' ) ); ?>"
@@ -366,7 +558,13 @@ class FileDeck_Render {
 			?>
 
 			<div class="fdk-controls">
-				<span class="fdk-search-field">
+				<?php
+				// Off means hidden, not gone, here and for the category and tag
+				// filters: a link can still carry a search into this library, and
+				// the script needs the control to show it in the "Filtered by" bar
+				// and take it off again.
+				?>
+				<span class="fdk-search-field"<?php echo self::shows( $args, 'show_search' ) ? '' : ' hidden'; ?>>
 					<svg class="fdk-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
 					<input type="search" class="fdk-search"
 						placeholder="<?php esc_attr_e( 'Search documents…', 'filedeck' ); ?>"
@@ -398,7 +596,7 @@ class FileDeck_Render {
 					}
 				}
 				?>
-				<?php if ( ! empty( $args['show_page_length'] ) && 'folders' !== $layout ) : ?>
+				<?php if ( ! empty( $args['show_page_length'] ) && 'folders' !== $layout && ! $grouped ) : // Neither paginates. ?>
 					<select class="fdk-page-length" aria-label="<?php esc_attr_e( 'Documents per page', 'filedeck' ); ?>">
 						<?php foreach ( array( 10, 25, 50, 100 ) as $len ) : ?>
 							<option value="<?php echo esc_attr( (string) $len ); ?>" <?php selected( $per_page, $len ); ?>>
@@ -430,13 +628,17 @@ class FileDeck_Render {
 			<?php if ( $features['zip'] ) : ?>
 				<div class="fdk-bulkbar" hidden>
 					<span class="fdk-bulk-count"></span>
-					<button type="button" class="fdk-dl-button fdk-zip-btn"><?php esc_html_e( 'Download selected as zip', 'filedeck' ); ?></button>
+					<button type="button" class="fdk-dl-button fdk-zip-btn" data-error-label="<?php esc_attr_e( 'Download failed — try again', 'filedeck' ); ?>"><?php esc_html_e( 'Download selected as zip', 'filedeck' ); ?></button>
 				</div>
 			<?php endif; ?>
 
+			<?php self::sign_in_notice( $docs, $args ); ?>
+
 			<div class="fdk-scroll<?php echo esc_attr( '' !== $height ? ' fdk-scroll-fixed' : '' ); ?>">
 				<?php
-				if ( self::is_cards( $layout ) ) {
+				if ( $grouped ) {
+					self::render_grouped( $docs, $columns, $args, $features );
+				} elseif ( self::is_cards( $layout ) ) {
 					self::render_grid( $docs, $columns, $args, $features );
 				} elseif ( 'folders' === $layout ) {
 					self::render_folders( $docs, $columns, $args, $features );
@@ -516,7 +718,7 @@ class FileDeck_Render {
 			<?php endif; ?>
 
 			<?php if ( count( $docs ) <= self::INLINE_INDEX_LIMIT ) : ?>
-				<?php echo wp_get_inline_script_tag( (string) wp_json_encode( self::index_data( $docs ) ), array( 'type' => 'application/json', 'class' => 'fdk-index' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON data island built by wp_get_inline_script_tag(). ?>
+				<?php echo wp_get_inline_script_tag( (string) wp_json_encode( self::index_data( $docs ), JSON_HEX_TAG | JSON_HEX_AMP ), array( 'type' => 'application/json', 'class' => 'fdk-index' ) ); // phpcs:ignore WordPress.Security.EscapeOutput -- JSON data island built by wp_get_inline_script_tag(). ?>
 			<?php endif; ?>
 		</div>
 		<?php
@@ -536,13 +738,6 @@ class FileDeck_Render {
 	}
 
 	/**
-	 * Assemble the WP_Query args for a library (shared by the inline all-rows
-	 * render, the server-mode page render, and the filedeck/v1/library fragments).
-	 *
-	 * @param array $args Display args.
-	 * @return array WP_Query args.
-	 */
-	/**
 	 * Resolve the shortcode's `status` attribute to a safe post_status.
 	 *
 	 * `status` used to be passed through sanitize_key() with no whitelist and no
@@ -552,7 +747,17 @@ class FileDeck_Render {
 	 * published page rendered every document draft — including other authors' —
 	 * to anonymous visitors, with full content when the `content` column was on.
 	 *
-	 * Non-public statuses now require the capability that governs them.
+	 * Non-public statuses now require the capability that governs them — and
+	 * being allowed to ask for drafts is not being allowed to read everyone's.
+	 * Every Contributor holds edit_posts, and this used to hand them the status
+	 * outright: [filedeck status="draft" columns="content"] in a post they
+	 * previewed listed every author's unpublished documents with the excerpt,
+	 * the full body, the filename and a preview button carrying the file's
+	 * public URL. WordPress shows a contributor the titles of other people's
+	 * drafts in the admin list and never their content. The status is still
+	 * returned here; build_query_args() narrows WHOSE documents come back with
+	 * `perm`, and docs_from_query() drops any unpublished row this user could
+	 * not open in WordPress itself.
 	 *
 	 * @param array $args Display args.
 	 * @return string
@@ -560,25 +765,44 @@ class FileDeck_Render {
 	protected static function query_status( $args ) {
 		$status = ! empty( $args['status'] ) ? sanitize_key( $args['status'] ) : 'publish';
 
-		if ( 'publish' === $status ) {
+		// Embed context is anonymous whoever asks (see render()), so it never
+		// lists anything unpublished — not even inside an editor's browser.
+		if ( 'publish' === $status || ! empty( $args['embed'] ) ) {
 			return 'publish';
 		}
+
+		// The document type's own capabilities: the same names WP_Query's
+		// `perm` checks, so "may ask for this status" and "whose come back"
+		// are decided by one set of capabilities.
+		$type = get_post_type_object( FileDeck_Post_Type::POST_TYPE );
+		if ( ! $type ) {
+			return 'publish';
+		}
+
 		if ( 'private' === $status ) {
-			return current_user_can( 'read_private_posts' ) ? 'private' : 'publish';
+			return current_user_can( $type->cap->read_private_posts ) ? 'private' : 'publish';
 		}
 		// draft / pending / future and anything else: editing capability required.
-		if ( in_array( $status, array( 'draft', 'pending', 'future' ), true ) && current_user_can( 'edit_posts' ) ) {
+		if ( in_array( $status, array( 'draft', 'pending', 'future' ), true ) && current_user_can( $type->cap->edit_posts ) ) {
 			return $status;
 		}
 		return 'publish';
 	}
 
+	/**
+	 * Assemble the WP_Query args for a library (shared by the inline all-rows
+	 * render, the server-mode page render, and the filedeck/v1/library fragments).
+	 *
+	 * @param array $args Display args.
+	 * @return array WP_Query args.
+	 */
 	protected static function build_query_args( $args ) {
 		$fdk_period = isset( $args['period'] ) ? absint( $args['period'] ) : 0;
+		$fdk_status = self::query_status( $args );
 
 		$query_args = array(
 			'post_type'      => FileDeck_Post_Type::POST_TYPE,
-			'post_status'    => self::query_status( $args ),
+			'post_status'    => $fdk_status,
 			'posts_per_page' => ! empty( $args['limit'] ) ? (int) $args['limit'] : -1,
 			'orderby'        => in_array( $args['sort_by'], array( 'title', 'date', 'modified', 'menu_order' ), true ) ? $args['sort_by'] : 'title',
 			'order'          => ( 'desc' === strtolower( (string) $args['sort_order'] ) ) ? 'DESC' : 'ASC',
@@ -607,6 +831,20 @@ class FileDeck_Render {
 			FileDeck_Query::VAR => FileDeck_Access::assigned_clause(),
 		);
 
+		// WHOSE unpublished documents (see query_status()). 'editable' is
+		// WordPress's own rule for drafts, pending and scheduled posts: without
+		// edit_others_posts, WP_Query writes the status clause as "post_author
+		// = me AND post_status = …", so an author or contributor gets their own
+		// and an editor gets everyone's. 'readable' re-asserts
+		// read_private_posts for private in the same place. Only ever beside a
+		// single non-public status, and never beside 'publish': 'editable'
+		// narrows EVERY status in the clause to the current author, publish
+		// included, so on a list that held publish too it would quietly drop
+		// everyone else's published documents from the library.
+		if ( 'publish' !== $fdk_status ) {
+			$query_args['perm'] = ( 'private' === $fdk_status ) ? 'readable' : 'editable';
+		}
+
 		if ( $fdk_period > 0 ) {
 			// Published within the last N days. 'after' with a relative string is
 			// WP's own parser, so this stays correct across DST and timezones
@@ -617,6 +855,12 @@ class FileDeck_Render {
 					'inclusive' => true,
 				),
 			);
+		}
+
+		// [filedeck year="2025"]: a library pinned to one year's documents.
+		$fdk_year = isset( $args['year'] ) ? absint( $args['year'] ) : 0;
+		if ( $fdk_year >= 1970 && $fdk_year <= 2100 ) {
+			$query_args['date_query'][] = array( 'year' => $fdk_year );
 		}
 
 		$tax_query = array();
@@ -632,6 +876,19 @@ class FileDeck_Render {
 				'taxonomy' => FileDeck_Post_Type::TAX_TAG,
 				'field'    => 'slug',
 				'terms'    => array_map( 'sanitize_title', explode( ',', (string) $args['tag'] ) ),
+			);
+		}
+		// group_by="meeting": a page of meetings lists only what is filed
+		// under one. Narrowed here, not at render, so the count, the filters
+		// and the empty state all describe the documents actually shown.
+		// It is the one group_by that narrows the query, which is why it is a
+		// per-library choice and never the site-wide default: as a default it
+		// would empty every library that inherits the settings (a client's
+		// area, a portal, a page's attached documents).
+		if ( isset( $args['group_by'] ) && 'meeting' === $args['group_by'] && ( ! isset( $args['layout'] ) || 'folders' !== $args['layout'] ) ) {
+			$tax_query[] = array(
+				'taxonomy' => FileDeck_Meetings::TAX,
+				'operator' => 'EXISTS',
 			);
 		}
 		if ( $tax_query ) {
@@ -659,6 +916,17 @@ class FileDeck_Render {
 				'has_file'  => true,
 			)
 		);
+
+		// Sample documents are for whoever is building the library, never for
+		// its visitors. Three of the first forty customer sites had "Employee
+		// Handbook" live on a public downloads page — one of them for a month,
+		// in an insulator manufacturer's main navigation — because an admin
+		// banner is easy to walk past and the samples look like content.
+		// Editors still see them (badged) so the layouts have something to
+		// show; an anonymous visitor, a subscriber, an embed never do.
+		if ( ! FileDeck_Sample_Content::visible_to_current_user( $args ) ) {
+			$query_args = FileDeck_Query::add( $query_args, array( 'not_sample' => true ) );
+		}
 
 		// Client areas are private portals, not teaser content: for anyone not
 		// assigned, their documents are absent from libraries entirely —
@@ -711,6 +979,18 @@ class FileDeck_Render {
 		self::prime_attachments( $query->posts );
 
 		foreach ( $query->posts as $post ) {
+			// can_view() never looks at post status, so an unpublished row that
+			// reaches this loop renders its excerpt, body, tags, filename and a
+			// preview URL for its file. build_query_args() already asks for no
+			// more than this user may have; this is the backstop for any caller
+			// or filedeck_library_query_args filter that widens post_status. In
+			// server mode a dropped row leaves the page one short of
+			// found_posts, which is the right way round for a row nobody should
+			// have been sent.
+			if ( ! self::status_visible( $post, $embed ) ) {
+				continue;
+			}
+
 			// Embed context: visitor-independent — even a logged-in manager
 			// browsing the embed view sees exactly what the public sees. The
 			// core-password test is the raw field, NOT post_password_required():
@@ -726,6 +1006,33 @@ class FileDeck_Render {
 		}
 
 		return $docs;
+	}
+
+	/**
+	 * Whether a document's post status lets this visitor have it as a row.
+	 *
+	 * Published documents always (their access rules are can_view()'s
+	 * business, not this one). Anything else only for someone WordPress itself
+	 * would let read it — read_post maps to exactly that: their own document,
+	 * a private one with read_private_posts, and a draft, pending or scheduled
+	 * one only with edit_post, which for someone else's means
+	 * edit_others_posts. Embed context is anonymous whoever asks, so it has
+	 * none of them. A status WordPress does not know is refused rather than
+	 * guessed at.
+	 *
+	 * @param WP_Post $post      Document.
+	 * @param bool    $anonymous Embed context.
+	 * @return bool
+	 */
+	protected static function status_visible( $post, $anonymous = false ) {
+		$status = get_post_status_object( (string) $post->post_status );
+		if ( ! $status ) {
+			return false;
+		}
+		if ( ! empty( $status->public ) ) {
+			return true;
+		}
+		return ! $anonymous && current_user_can( 'read_post', $post->ID );
 	}
 
 	/**
@@ -773,6 +1080,16 @@ class FileDeck_Render {
 			// library render reads.
 			_prime_post_caches( $ids, false, true );
 		}
+	}
+
+	/**
+	 * Whether this library has any document to show the current user.
+	 *
+	 * @param array $args Display args.
+	 * @return bool
+	 */
+	public static function has_documents( $args ) {
+		return self::doc_count_exceeds( wp_parse_args( $args, FileDeck_Settings::get() ), 0 );
 	}
 
 	/**
@@ -831,7 +1148,7 @@ class FileDeck_Render {
 	 *
 	 * @param array $args    Display args (settings-merged).
 	 * @param array $columns Column keys.
-	 * @param array $params  Visitor request: page, per_page, orderby, order, q, cat, tag.
+	 * @param array $params  Visitor request: page, per_page, orderby, order, q, cat, tag, type, author, year, period.
 	 * @return array{docs:array,total:int,page:int,per_page:int}
 	 */
 	public static function fragment_query( $args, $columns, $params ) {
@@ -855,43 +1172,105 @@ class FileDeck_Render {
 
 		$query_args = self::build_query_args( $args );
 
+		// The visitor's year pick. Same shape the shortcode's own `year` takes
+		// in build_query_args(), AND'd with it if both are present (an
+		// impossible combination simply finds nothing).
+		$fdk_pick_year = isset( $params['year'] ) ? absint( $params['year'] ) : 0;
+		if ( $fdk_pick_year >= 1970 && $fdk_pick_year <= 2100 ) {
+			$query_args['date_query'][] = array( 'year' => $fdk_pick_year );
+		}
+
+		// The visitor's "Added in the last…" pick, the same clause the
+		// shortcode's own `period` builds. Server mode used to read it off the
+		// request and never apply it, so the filter did nothing past the
+		// inline-index threshold. Capped at a century of days.
+		$fdk_pick_period = isset( $params['period'] ) ? min( 36500, absint( $params['period'] ) ) : 0;
+		if ( $fdk_pick_period > 0 ) {
+			$query_args['date_query'][] = array(
+				'after'     => $fdk_pick_period . ' days ago',
+				'inclusive' => true,
+			);
+		}
+
 		if ( ! empty( $args['hide_protected'] ) ) {
 			$query_args = self::apply_visitor_exclusions( $query_args, ! empty( $args['embed'] ) );
 		}
+
+		// Sort: whitelisted built-in columns plus any defined cf:<key> (Pro).
+		// Multi-column since 2.68.0 — `sort` carries the whole stack, with
+		// orderby/order still honoured as the single-key form a page cached
+		// before the upgrade will send. Read here because a cf: key decides
+		// the scope just below.
+		$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
+		$stack    = self::sort_stack( $params, $sortable );
 
 		// Visitor filter dropdowns, AND'd with any category/tag baked into the
 		// shortcode/block (already in the tax_query from build_query_args).
 		//
 		// Multi-select semantics, and the one thing to get right here: values
-		// within ONE filter are OR'd ('IN'), while the two filters are separate
-		// tax_query clauses and so AND together. Two categories means either;
-		// a category and a tag means both.
-		$cat = self::slug_list( isset( $params['cat'] ) ? $params['cat'] : '' );
-		$tag = self::slug_list( isset( $params['tag'] ) ? $params['tag'] : '' );
-		// Snapshot the query BEFORE the visitor's own term selections. The
-		// counts beside each category have to be computed without that
-		// category filter applied, or picking one collapses the list to a
-		// single non-zero row and there is no way back.
-		$term_base  = $query_args;
-		$cat_clause = null;
-		$tag_clause = null;
+		// within ONE filter are OR'd ('IN'), while separate filters are separate
+		// clauses and so AND together. Two categories means either; a category
+		// and a tag means both; PDF and Word in a category means either kind of
+		// file, in that category.
+		$picks = array();
+		$cat   = self::slug_list( isset( $params['cat'] ) ? $params['cat'] : '' );
+		$tag   = self::slug_list( isset( $params['tag'] ) ? $params['tag'] : '' );
 		if ( $cat ) {
-			$cat_clause = array(
+			$picks['cat'] = array(
 				'taxonomy' => FileDeck_Post_Type::TAX_CAT,
 				'field'    => 'slug',
 				'terms'    => $cat,
 				'operator' => 'IN',
 			);
-			$query_args['tax_query'][] = $cat_clause; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 		}
 		if ( $tag ) {
-			$tag_clause = array(
+			$picks['tag'] = array(
 				'taxonomy' => FileDeck_Post_Type::TAX_TAG,
 				'field'    => 'slug',
 				'terms'    => $tag,
 				'operator' => 'IN',
 			);
-			$query_args['tax_query'][] = $tag_clause; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+		}
+		$families = self::family_list( isset( $params['type'] ) ? $params['type'] : '' );
+		if ( $families ) {
+			$picks['type'] = self::family_clause( $families );
+		}
+		$authors = self::id_list( isset( $params['author'] ) ? $params['author'] : '' );
+		if ( $authors ) {
+			$picks['author'] = $authors;
+		}
+
+		// A locked row is listed with its title, category, type and author,
+		// and never its tags or custom-field values (doc_data()). So it must
+		// not be matched, or ordered, by them either. With hide_protected off
+		// the set below still held locked rows, and a tag pick, a field
+		// filter or a cf: sort answered by values the row hides: pick a tag
+		// and see which padlocks stay, sort by a field and read off where
+		// each one lands. Once a selection like that is in play the set is
+		// the visitor's own, as hide_protected would make it: a row whose tag
+		// the visitor cannot see has, for them, no tag to match.
+		$locked_rows = empty( $args['hide_protected'] );
+		// A facet or range counts only when it filters: a key no field
+		// defines adds no clause, so it must not narrow the set either.
+		$by_hidden = isset( $picks['tag'] )
+			|| ( ( $facets || $ranges ) && apply_filters( 'filedeck_facet_query', $query_args, $facets, $ranges ) !== $query_args );
+		foreach ( (array) $stack as $fdk_sort ) {
+			if ( isset( $fdk_sort['key'] ) && 0 === strpos( (string) $fdk_sort['key'], 'cf:' ) ) {
+				$by_hidden = true;
+			}
+		}
+		if ( $locked_rows && $by_hidden ) {
+			$query_args  = self::apply_visitor_exclusions( $query_args, ! empty( $args['embed'] ) );
+			$locked_rows = false;
+		}
+		// Snapshot the query BEFORE the visitor's own selections. The counts
+		// beside each category have to be computed without that category
+		// filter applied, or picking one collapses the list to a single
+		// non-zero row and there is no way back. term_counts() puts back every
+		// selection but the one it is counting.
+		$term_base = $query_args;
+		foreach ( $picks as $fdk_bucket => $fdk_pick ) {
+			$query_args = self::add_pick( $query_args, $fdk_bucket, $fdk_pick );
 		}
 
 		// Search matches the same fields the inline index matches (title,
@@ -925,12 +1304,6 @@ class FileDeck_Render {
 		// Apply the visitor's facet selections to the document query (Pro).
 		$query_args = apply_filters( 'filedeck_facet_query', $query_args, $facets, $ranges );
 
-		// Sort: whitelisted built-in columns plus any defined cf:<key> (Pro).
-		// Multi-column since 2.68.0 — `sort` carries the whole stack, with
-		// orderby/order still honoured as the single-key form a page cached
-		// before the upgrade will send.
-		$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
-		$stack    = self::sort_stack( $params, $sortable );
 		if ( $stack ) {
 			$query_args = self::apply_server_order( $query_args, $stack );
 		}
@@ -954,6 +1327,18 @@ class FileDeck_Render {
 		// Server-mode facet descriptors + counts over the scoped set (Pro).
 		$facet_data = apply_filters( 'filedeck_server_facets', array(), $count_args, $facets, $ranges );
 
+		// Which filters get counts: category and tag always (they render
+		// whenever the library has terms), type and author only when the
+		// library shows them — counting a filter nobody can see is a query
+		// spent on nothing.
+		$buckets = array( 'cat', 'tag' );
+		if ( ! empty( $args['show_type_filter'] ) ) {
+			$buckets[] = 'type';
+		}
+		if ( ! empty( $args['show_author_filter'] ) ) {
+			$buckets[] = 'author';
+		}
+
 		return array(
 			'docs'      => $docs,
 			'total'     => $total,
@@ -961,10 +1346,115 @@ class FileDeck_Render {
 			'per_page'  => $per_page,
 			'truncated' => $truncated,
 			'facets'    => $facet_data,
-			// Category/tag counts (free). Null when the scoped set is too large
-			// to count — see term_counts().
-			'terms'     => self::term_counts( $term_base, $cat_clause, $tag_clause, $facets, $ranges ),
+			// Category/tag (and type/author) counts (free). Null when the
+			// scoped set is too large to count — see term_counts().
+			// Where locked rows are listed, tags are counted without them: a
+			// row shows no tags, so a tag's count must not include it.
+			'terms'     => self::term_counts( $term_base, $picks, $facets, $ranges, $buckets, $locked_rows ? self::apply_visitor_exclusions( $term_base, ! empty( $args['embed'] ) ) : null ),
 		);
+	}
+
+	/**
+	 * Add one of the visitor's filter selections to a query.
+	 *
+	 * @param array  $query_args WP_Query args.
+	 * @param string $bucket     'cat', 'tag', 'type' or 'author'.
+	 * @param mixed  $pick       A tax_query clause (cat/tag), a family_clause()
+	 *                           spec (type) or author IDs (author).
+	 * @return array
+	 */
+	protected static function add_pick( $query_args, $bucket, $pick ) {
+		if ( 'type' === $bucket ) {
+			return FileDeck_Query::add( $query_args, array( 'file_family' => $pick ) );
+		}
+		if ( 'author' === $bucket ) {
+			$query_args['author__in'] = array_map( 'intval', (array) $pick );
+			return $query_args;
+		}
+		$query_args['tax_query'][] = $pick; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- the visitor's category/tag filter.
+		return $query_args;
+	}
+
+	/**
+	 * A visitor's file-type pick as clean family keys. Unknown keys are dropped
+	 * (a hand-edited URL narrows to the families it names correctly, or to
+	 * nothing filtered at all), so the list can never name more families than
+	 * exist.
+	 *
+	 * @param mixed $value Raw param: comma-joined or an array.
+	 * @return string[]
+	 */
+	protected static function family_list( $value ) {
+		$known = FileDeck_Post_Type::type_family_keys();
+		$out   = array();
+		foreach ( ( is_array( $value ) ? $value : explode( ',', (string) $value ) ) as $part ) {
+			$key = sanitize_key( (string) $part );
+			if ( in_array( $key, $known, true ) && ! in_array( $key, $out, true ) ) {
+				$out[] = $key;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * A visitor's author pick as user IDs, capped like every other filter.
+	 *
+	 * @param mixed $value Raw param: comma-joined or an array.
+	 * @return int[]
+	 */
+	protected static function id_list( $value ) {
+		$ids = array_filter( array_map( 'absint', is_array( $value ) ? $value : explode( ',', (string) $value ) ) );
+		return array_slice( array_values( array_unique( $ids ) ), 0, self::MAX_FILTER_VALUES );
+	}
+
+	/**
+	 * The `file_family` FileDeck_Query clause for a set of families.
+	 *
+	 * The families are decided in PHP (FileDeck_Post_Type::type_family()) and
+	 * the SQL only ever compares stored values: every distinct type this site
+	 * has stored is sorted into its family here, and the clause lists the
+	 * stored spellings of the families picked. That way a MIME type an import
+	 * left behind, an upper-case extension or a family a site added through
+	 * `filedeck_type_families` all land where the inline filter puts them,
+	 * with no second copy of the mapping written in SQL.
+	 *
+	 * @param string[]      $families Family keys (see family_list()).
+	 * @param string[]|null $stored   stored_types(), when the caller already has it.
+	 * @return array { values: string[], link: bool, other_blank: bool }.
+	 */
+	protected static function family_clause( $families, $stored = null ) {
+		$values = array();
+		foreach ( ( null === $stored ? self::stored_types() : $stored ) as $value ) {
+			if ( in_array( FileDeck_Post_Type::type_family( $value ), $families, true ) ) {
+				$values[] = $value;
+			}
+		}
+		return array(
+			'values'      => $values,
+			'link'        => in_array( 'link', $families, true ),
+			'other_blank' => in_array( 'other', $families, true ),
+		);
+	}
+
+	/**
+	 * Every distinct non-blank file type stored on a document, site-wide.
+	 *
+	 * Not a disclosure: it only ever becomes the IN list of a query that is
+	 * scoped to the visitor like any other. Capped — a site has a few dozen
+	 * kinds of file, and a type past the cap is simply not selectable.
+	 *
+	 * @return string[]
+	 */
+	protected static function stored_types() {
+		global $wpdb;
+		$values = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one DISTINCT over an indexed meta_key; no core API returns distinct meta values, and a cache would go stale on the next upload.
+			$wpdb->prepare(
+				"SELECT DISTINCT pm.meta_value FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_type = %s AND TRIM( pm.meta_value ) <> '' LIMIT 1000", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_file_type',
+				FileDeck_Post_Type::POST_TYPE
+			)
+		);
+		return array_map( 'strval', (array) $values );
 	}
 
 	/**
@@ -988,33 +1478,42 @@ class FileDeck_Render {
 	}
 
 	/**
-	 * Document counts per category and tag slug, for the server-mode filter
-	 * controls.
+	 * Document counts per category, tag, file type and author, for the
+	 * server-mode filter controls.
 	 *
-	 * Two scopes, not one. A filter's own counts must ignore its own selection
-	 * but honour every other active filter — so the category counts are taken
-	 * with the tag filter and any facets applied but the category filter
-	 * removed, and vice versa. Sharing one scope would either collapse a list
-	 * the moment it was used, or stop it narrowing when a sibling filter moved.
+	 * One scope per filter, not one for all. A filter's own counts must ignore
+	 * its own selection but honour every other active filter — so the category
+	 * counts are taken with the tag, type and author picks and any facets
+	 * applied but the category pick removed, and so on round. Sharing one scope
+	 * would either collapse a list the moment it was used, or stop it narrowing
+	 * when a sibling filter moved.
 	 *
 	 * What is counted is what will be LISTED: $base carries hide_protected if
 	 * the library sets it, and does not otherwise exclude restricted documents,
 	 * because those still render as padlock rows and are still in the total. A
 	 * count that disagreed with the rows beneath it would be the more confusing
-	 * failure, and it would disclose nothing either way — the row is on screen.
+	 * failure, and it would disclose nothing either way — the row is on screen,
+	 * with its category, type badge and author. Client-area and assigned
+	 * documents never reach $base at all (build_query_args()). Tags are the
+	 * exception: a padlock row shows none, so where such rows are listed the
+	 * tag counts come from $tag_base, which leaves them out — counting them
+	 * read out the tags a locked row hides (FD-1130-M3).
 	 *
 	 * Returns null past the ceiling rather than running an unbounded query.
 	 * Null means "not counted" all the way to the client, which leaves the
 	 * existing numbers alone; a zero would say "this category is empty".
 	 *
-	 * @param array      $base       Scoped WP_Query args, before term selections.
-	 * @param array|null $cat_clause The visitor's category tax_query clause, if any.
-	 * @param array|null $tag_clause The visitor's tag tax_query clause, if any.
-	 * @param array      $facets     Active choice facets (Pro).
-	 * @param array      $ranges     Active range facets (Pro).
-	 * @return array|null { cat: {slug:count}, tag: {slug:count} } or null.
+	 * @param array    $base    Scoped WP_Query args, before the visitor's picks.
+	 * @param array    $picks   The visitor's picks: bucket => add_pick() value.
+	 * @param array    $facets  Active choice facets (Pro).
+	 * @param array    $ranges  Active range facets (Pro).
+	 * @param string[] $buckets Which filters to count ('cat', 'tag', 'type', 'author').
+	 * @param array    $tag_base Where locked rows are listed: $base without
+	 *                           them, for the tag counts (a locked row shows
+	 *                           no tags). Null to count tags over $base.
+	 * @return array|null { cat: {slug:count}, tag: {slug:count}, type: {family:count}, author: {id:count} } or null.
 	 */
-	protected static function term_counts( $base, $cat_clause, $tag_clause, $facets, $ranges ) {
+	protected static function term_counts( $base, $picks, $facets, $ranges, $buckets = array( 'cat', 'tag' ), $tag_base = null ) {
 		/**
 		 * Documents above which server-mode term counts are skipped.
 		 *
@@ -1025,42 +1524,40 @@ class FileDeck_Render {
 			return null;
 		}
 
-		$buckets = array(
-			// bucket => [ taxonomy, the OTHER filter's clause ].
-			'cat' => array( FileDeck_Post_Type::TAX_CAT, $tag_clause ),
-			'tag' => array( FileDeck_Post_Type::TAX_TAG, $cat_clause ),
-		);
-
-		// With neither term filter applied the two scopes ARE the same query,
-		// which is the common case and the only case the server-rendered first
-		// page ever hits. Materialising the id set once instead of twice halves
-		// the cost of the whole feature on exactly the page every visitor
-		// loads.
-		$shared = ( ! $cat_clause && ! $tag_clause );
-		$shared_ids = null;
+		// Filters whose "every pick but mine" is the same set of picks share one
+		// scope, keyed by the picks applied. With nothing picked — the common
+		// case, and the only one the server-rendered first page ever hits —
+		// every filter shares ONE id set, so adding filters adds no query there.
+		$scoped = array();
 
 		$out = array();
-		foreach ( $buckets as $bucket => $spec ) {
-			list( $taxonomy, $other ) = $spec;
-
-			if ( $shared && null !== $shared_ids ) {
-				$ids = $shared_ids;
-			} else {
-				$scope = $base;
-				if ( $other ) {
-					$scope['tax_query'][] = $other; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+		foreach ( $buckets as $bucket ) {
+			$others  = array_diff_key( $picks, array( $bucket => true ) );
+			$visible = 'tag' === $bucket && is_array( $tag_base );
+			$key     = ( $visible ? 'visible:' : '' ) . implode( ',', array_keys( $others ) );
+			if ( ! array_key_exists( $key, $scoped ) ) {
+				$scope = $visible ? $tag_base : $base;
+				foreach ( $others as $other => $pick ) {
+					$scope = self::add_pick( $scope, $other, $pick );
 				}
 				$scope = apply_filters( 'filedeck_facet_query', $scope, $facets, $ranges );
 
-				$ids = self::scoped_ids( $scope, $limit );
-				if ( null === $ids ) {
+				$scoped[ $key ] = self::scoped_ids( $scope, $limit );
+				if ( null === $scoped[ $key ] ) {
 					return null; // Over the ceiling: report nothing rather than half of it.
 				}
-				if ( $shared ) {
-					$shared_ids = $ids;
-				}
 			}
-			$out[ $bucket ] = $ids ? self::count_by_term( $taxonomy, $ids ) : array();
+			$ids = $scoped[ $key ];
+
+			if ( ! $ids ) {
+				$out[ $bucket ] = array();
+			} elseif ( 'type' === $bucket ) {
+				$out[ $bucket ] = self::count_by_family( $ids );
+			} elseif ( 'author' === $bucket ) {
+				$out[ $bucket ] = self::count_by_author( $ids );
+			} else {
+				$out[ $bucket ] = self::count_by_term( 'tag' === $bucket ? FileDeck_Post_Type::TAX_TAG : FileDeck_Post_Type::TAX_CAT, $ids );
+			}
 		}
 
 		return $out;
@@ -1123,6 +1620,89 @@ class FileDeck_Render {
 	}
 
 	/**
+	 * Count how many of the given documents fall in each file-type family.
+	 *
+	 * Reads the three meta values type_family() decides on, in one query, and
+	 * sorts each document in PHP — the same function the inline filter and
+	 * the row data use, so the two modes cannot disagree about a file. Rows
+	 * come back oldest first, so a document carrying a value twice is judged
+	 * by the one get_post_meta() would return.
+	 *
+	 * @param int[] $ids Document IDs (already scoped and bounded).
+	 * @return array<string,int> family => count.
+	 */
+	protected static function count_by_family( $ids ) {
+		global $wpdb;
+
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// $placeholders is a generated list of %d, one per id; every value goes
+		// through prepare().
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
+				 WHERE post_id IN ($placeholders) AND meta_key IN ( %s, %s, %s )
+				 ORDER BY meta_id ASC",
+				array_merge( $ids, array( '_filedeck_file_type', '_filedeck_file_id', '_filedeck_external_url' ) )
+			)
+		);
+		// phpcs:enable
+
+		$meta = array();
+		foreach ( (array) $rows as $row ) {
+			$pid = (int) $row->post_id;
+			if ( ! isset( $meta[ $pid ][ $row->meta_key ] ) ) {
+				$meta[ $pid ][ $row->meta_key ] = (string) $row->meta_value;
+			}
+		}
+
+		$counts = array();
+		foreach ( $ids as $id ) {
+			$m      = isset( $meta[ $id ] ) ? $meta[ $id ] : array();
+			$family = FileDeck_Post_Type::type_family(
+				isset( $m['_filedeck_file_type'] ) ? $m['_filedeck_file_type'] : '',
+				isset( $m['_filedeck_file_id'] ) && (int) $m['_filedeck_file_id'] > 0,
+				isset( $m['_filedeck_external_url'] ) && '' !== $m['_filedeck_external_url']
+			);
+			$counts[ $family ] = isset( $counts[ $family ] ) ? $counts[ $family ] + 1 : 1;
+		}
+		return $counts;
+	}
+
+	/**
+	 * Count how many of the given documents each author wrote.
+	 *
+	 * Documents with no author (post_author 0, left by some imports) are not
+	 * counted: there is no name to list them under.
+	 *
+	 * @param int[] $ids Document IDs (already scoped and bounded).
+	 * @return array<int,int> user ID => count.
+	 */
+	protected static function count_by_author( $ids ) {
+		global $wpdb;
+
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// $placeholders is a generated list of %d, one per id; every value goes
+		// through prepare().
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_author AS author, COUNT(*) AS n FROM {$wpdb->posts} WHERE ID IN ($placeholders) GROUP BY post_author",
+				$ids
+			)
+		);
+		// phpcs:enable
+
+		$counts = array();
+		foreach ( (array) $rows as $row ) {
+			if ( (int) $row->author > 0 ) {
+				$counts[ (int) $row->author ] = (int) $row->n;
+			}
+		}
+		return $counts;
+	}
+
+	/**
 	 * IDs matching a visitor search, for server mode: the _filedeck_search blob
 	 * (metadata parity with the inline index) unioned with Pro full-text
 	 * content matches (already access-filtered by FileDeck_Search::search).
@@ -1136,25 +1716,30 @@ class FileDeck_Render {
 		$limit = (int) apply_filters( 'filedeck_server_search_limit', self::SERVER_SEARCH_LIMIT, $q );
 		$limit = max( 1, $limit );
 
-		$needle = strtolower( remove_accents( $q ) );
-		$like   = '%' . $wpdb->esc_like( $needle ) . '%';
-
-		// One row past the ceiling, so a capped result set is detectable rather
-		// than silently short. meta_key is indexed, so this narrows to one row
-		// per document before the LIKE — the scan is over documents, not all
-		// postmeta.
-		$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-			$wpdb->prepare(
-				"SELECT pm.post_id FROM {$wpdb->postmeta} pm
-				 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-				 WHERE pm.meta_key = %s AND pm.meta_value LIKE %s AND p.post_type = %s
-				 LIMIT %d",
-				FileDeck_Post_Type::SEARCH_BLOB_META,
-				$like,
-				FileDeck_Post_Type::POST_TYPE,
-				$limit + 1
-			)
+		// The shared grammar: every word required in any order, "quoted words"
+		// together, OR between alternatives. Each alternative is folded the
+		// way the blob was, so "Møde" meets the blob's "mode"/"moede".
+		$groups = FileDeck_Search_Syntax::parse( $q );
+		list( $match, $match_params ) = FileDeck_Search_Syntax::like_sql(
+			$groups,
+			array( 'pm.meta_value' ),
+			static function ( $text ) {
+				return array( strtolower( remove_accents( $text ) ) );
+			}
 		);
+
+		$ids = array();
+		if ( '' !== $match ) {
+			// One row past the ceiling, so a capped result set is detectable
+			// rather than silently short. meta_key is indexed, so this narrows
+			// to one row per document before the LIKEs — the scan is over
+			// documents, not all postmeta.
+			// $match holds code-defined columns and %s placeholders only.
+			$sql = "SELECT pm.post_id FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_type = %s AND " . $match . ' LIMIT %d';
+			$ids = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$wpdb->prepare( $sql, array_merge( array( FileDeck_Post_Type::SEARCH_BLOB_META, FileDeck_Post_Type::POST_TYPE ), $match_params, array( $limit + 1 ) ) ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- placeholders are in $sql.
+			);
+		}
 		$ids = array_map( 'intval', (array) $ids );
 		if ( count( $ids ) > $limit ) {
 			$truncated = true;
@@ -1246,7 +1831,7 @@ class FileDeck_Render {
 	 * @return bool
 	 */
 	protected static function is_meta_sort( $key ) {
-		return 0 === strpos( $key, 'cf:' ) || in_array( $key, array( 'size', 'downloads', 'views', 'type' ), true );
+		return 0 === strpos( $key, 'cf:' ) || in_array( $key, array( 'size', 'downloads', 'views', 'type', 'reference' ), true );
 	}
 
 	/**
@@ -1269,6 +1854,7 @@ class FileDeck_Render {
 			'downloads' => array( '_filedeck_downloads', 'NUMERIC' ),
 			'views'     => array( '_filedeck_views', 'NUMERIC' ),
 			'type'      => array( '_filedeck_file_type', 'CHAR' ),
+			'reference' => array( FileDeck_Post_Type::REFERENCE_META, 'CHAR' ),
 		);
 
 		$orderby = array();
@@ -1358,7 +1944,7 @@ class FileDeck_Render {
 	 * Render one page of rows for the filedeck/v1/library endpoint.
 	 *
 	 * @param array $ctx    Verified context (whitelisted display args).
-	 * @param array $params Visitor request: page, per_page, orderby, order, q, cat, tag.
+	 * @param array $params Visitor request: page, per_page, orderby, order, q, cat, tag, type, author, year, period.
 	 * @return array{html:string,total:int,page:int,per_page:int,index:array}
 	 */
 	public static function render_fragment( $ctx, $params ) {
@@ -1370,10 +1956,7 @@ class FileDeck_Render {
 			$args['hide_protected'] = '1';
 		}
 
-		$columns = array_filter( array_map( 'trim', explode( ',', (string) $args['columns'] ) ) );
-		if ( ! $columns ) {
-			$columns = array( 'title', 'link' );
-		}
+		$columns = self::parse_columns( $args['columns'] );
 		$layout = self::is_cards( $args['layout'] ) ? $args['layout'] : 'table';
 		// render_cards() reads the layout back off $args to pick the gallery
 		// variant, so normalise it here too — an unknown value must not leak
@@ -1401,6 +1984,7 @@ class FileDeck_Render {
 
 		$features = array(
 			'preview'  => ! empty( $args['enable_preview'] ),
+			'share'    => apply_filters( 'filedeck_supports_share', false ) && class_exists( 'FileDeck_Share' ) && FileDeck_Share::active( $args ),
 			'zip'      => apply_filters( 'filedeck_supports_zip', false ) && ! empty( $args['enable_multi_download'] ) && class_exists( 'ZipArchive' ),
 			'leads'    => apply_filters( 'filedeck_supports_leads', false ) && ! empty( $args['lead_capture'] ),
 			'loadmore' => false,
@@ -1488,15 +2072,18 @@ class FileDeck_Render {
 			'id'          => $post->ID,
 			'post'        => $post,
 			'title'       => get_the_title( $post ),
+			// A part number, document code or form number. Public like the
+			// title (it identifies the document, it is not its content).
+			'reference'   => (string) get_post_meta( $post->ID, FileDeck_Post_Type::REFERENCE_META, true ),
 			// Body-bearing fields are only computed/exposed for viewers — a
 			// restricted row shows a padlock, never its excerpt/body/filename/tags.
 			'excerpt'     => $can_view ? get_the_excerpt( $post ) : '',
 			'content'     => ( $need_content && $can_view ) ? apply_filters( 'the_content', $post->post_content ) : '', // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress core content filter; the name is required for correct rendering.
 			'permalink'   => get_permalink( $post ),
-			'date'        => get_the_date( '', $post ),
-			'date_iso'    => get_the_date( 'Y-m-d', $post ),
-			'modified'    => get_the_modified_date( '', $post ),
-			'modified_iso' => get_the_modified_date( 'Y-m-d', $post ),
+			'date'        => FileDeck_Post_Type::date( $post, '' ),
+			'date_iso'    => FileDeck_Post_Type::date( $post, 'Y-m-d' ),
+			'modified'    => FileDeck_Post_Type::date( $post, '', 'modified' ),
+			'modified_iso' => FileDeck_Post_Type::date( $post, 'Y-m-d', 'modified' ),
 			'author'      => get_the_author_meta( 'display_name', (int) $post->post_author ),
 			'image'       => $can_view ? self::tile_image( $post, $file_id, $type ) : '',
 			'image_zoom'  => ( $can_view && $thumb_id ) ? (string) wp_get_attachment_image_url( $thumb_id, 'full' ) : '',
@@ -1508,6 +2095,15 @@ class FileDeck_Render {
 			'size'        => (int) get_post_meta( $post->ID, '_filedeck_file_size', true ),
 			'views'       => (int) get_post_meta( $post->ID, '_filedeck_views', true ),
 			'type'        => $type,
+			// The kind of file, as the type filter groups it (pdf, word, …,
+			// link, other). As public as the type badge it is read from.
+			'family'      => FileDeck_Post_Type::type_family( $type, (bool) $file_id, '' !== $external_url ),
+			// For the author filter, which needs a value that two people with
+			// the same display name cannot share. Carried for every row because
+			// the row's Author column already names the person; the id adds the
+			// user slug a public author archive carries, nothing about the
+			// document.
+			'author_id'   => (int) $post->post_author,
 			// Blanked for non-viewers so the filename never leaks — not through a
 			// column, not through the inline client-side search index.
 			'filename'    => ( $can_view && $file_id ) ? self::display_filename( $file_id ) : '',
@@ -1516,6 +2112,10 @@ class FileDeck_Render {
 			'file_url'    => $file_id ? (string) wp_get_attachment_url( $file_id ) : '',
 			'external'    => $external_url,
 			'can_view'    => $can_view,
+			// Editors see the sample library badged as such; visitors never
+			// see it at all (build_query_args). Read here so the badge, the row
+			// class and any template override work from one flag.
+			'sample'      => (bool) get_post_meta( $post->ID, FileDeck_Sample_Content::MARKER, true ),
 			'previewable' => $can_view && self::previewable( $type, $file_id, $external_url ),
 			'dl_url'      => self::download_url( $post->ID, $can_view, $file_id, $external_url ),
 			'delivery'    => FileDeck_REST::delivery( $post->ID ),
@@ -1616,9 +2216,13 @@ class FileDeck_Render {
 	/**
 	 * Build the download URL for a document.
 	 *
-	 * Protected (vaulted) files get a signed, 15-minute-expiring link so it is
-	 * shareable yet time-limited; everything else uses the plain endpoint.
-	 * Empty string when the viewer can't access it or there's no file.
+	 * Restricted documents get a signed, 15-minute-expiring page link, whether
+	 * the file is vaulted, external, or a local file the vault could not take:
+	 * the plain endpoint cannot recognise a signed-in viewer on a click (see
+	 * FileDeck_Files::needs_signed_link()). A page link vouches for the viewer
+	 * and nothing more, so the download gates still apply to it. Everything
+	 * else uses the plain endpoint. Empty string when the viewer can't access
+	 * it or there's no file.
 	 *
 	 * @param int    $post_id      Document ID.
 	 * @param bool   $can_view     Whether the current viewer can access it.
@@ -1630,10 +2234,31 @@ class FileDeck_Render {
 		if ( ! $can_view || ! ( $file_id || $external_url ) ) {
 			return '';
 		}
-		if ( $file_id && class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( $post_id ) ) {
-			return FileDeck_Files::signed_url( $post_id );
+		if ( class_exists( 'FileDeck_Files' ) && FileDeck_Files::needs_signed_link( $post_id ) ) {
+			return FileDeck_Files::page_url( $post_id );
 		}
 		return rest_url( 'filedeck/v1/download/' . $post_id );
+	}
+
+	/**
+	 * The download URL for the current visitor, as a library row would give
+	 * it to them ('' when they cannot open the document, have not entered its
+	 * post password, or it has no file). can_view() knows nothing of the post
+	 * password, and a restricted document's link is a page link that the
+	 * route accepts in its place, so the password is asked here, as a library
+	 * row asks it (docs_from_query()).
+	 *
+	 * @param int $post_id Document ID.
+	 * @return string
+	 */
+	public static function visitor_download_url( $post_id ) {
+		$post_id = (int) $post_id;
+		return self::download_url(
+			$post_id,
+			FileDeck_Access::can_view( $post_id ) && ! post_password_required( $post_id ),
+			(int) get_post_meta( $post_id, '_filedeck_file_id', true ),
+			(string) get_post_meta( $post_id, '_filedeck_external_url', true )
+		);
 	}
 
 	/**
@@ -1698,11 +2323,24 @@ class FileDeck_Render {
 			// encoded leftovers made "amp" a false-positive query on a real
 			// customer library. Decode after the tag strip so a literal
 			// "&lt;b&gt;" in a title can't become a strippable tag.
+			//
+			// Not case- or accent-folded here: the script folds this text and
+			// the visitor's query with the same function (fold() in
+			// filedeck.js). Folding here with remove_accents(), which follows
+			// the site language, while the script folded the query its own way
+			// meant a Danish "møde" could never match "Bestyrelsesmøde".
 			$index[] = array(
 				'id'    => $d['id'],
-				'text'  => strtolower( remove_accents( wp_specialchars_decode( wp_strip_all_tags( $d['title'] . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ), ENT_QUOTES ) ) ),
+				'text'  => wp_specialchars_decode( wp_strip_all_tags( $d['title'] . ' ' . $d['reference'] . ' ' . $d['excerpt'] . ' ' . implode( ' ', $d['cats'] ) . ' ' . implode( ' ', $d['tags'] ) . ' ' . $d['filename'] . ' ' . $d['type'] . ' ' . $extra ), ENT_QUOTES ),
+				// Machine date for the period and year filters. `date` below
+				// is the localised display string for the hover card, and the
+				// period filter had been comparing THAT against an ISO cutoff.
+				'iso'   => $d['date_iso'],
 				'cats'  => $d['cat_slugs'],
 				'tags'  => $d['tag_slugs'],
+				// What the type and author filters match on (see doc_data()).
+				'family' => isset( $d['family'] ) ? (string) $d['family'] : '',
+				'author' => isset( $d['author_id'] ) ? (int) $d['author_id'] : 0,
 				// Per-doc custom-field facet values for client-side faceting; an
 				// empty object for non-viewers / free build (access-safe).
 				'facets' => apply_filters( 'filedeck_index_facets', new stdClass(), $d ),
@@ -1742,7 +2380,7 @@ class FileDeck_Render {
 		if ( $server ) {
 			// Page 1 doesn't contain every term, so server mode builds the
 			// options from the taxonomy itself.
-			self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['cat'] ) ? $server_terms['cat'] : null );
+			self::render_term_filter_server( FileDeck_Post_Type::TAX_CAT, isset( $args['category'] ) ? (string) $args['category'] : '', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['cat'] ) ? $server_terms['cat'] : null, ! empty( $args['hide_protected'] ) );
 		} else {
 			self::render_term_filter( $docs, 'cat_slugs', 'cats', 'fdk-filter-cat', __( 'Filter by category', 'filedeck' ), __( 'All categories', 'filedeck' ) );
 		}
@@ -1750,11 +2388,39 @@ class FileDeck_Render {
 
 		ob_start();
 		if ( $server ) {
-			self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['tag'] ) ? $server_terms['tag'] : null );
+			self::render_term_filter_server( FileDeck_Post_Type::TAX_TAG, isset( $args['tag'] ) ? (string) $args['tag'] : '', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ), ! empty( $args['embed'] ), isset( $server_terms['tag'] ) ? $server_terms['tag'] : null, ! empty( $args['hide_protected'] ) );
 		} else {
 			self::render_term_filter( $docs, 'tag_slugs', 'tags', 'fdk-filter-tag', __( 'Filter by tag', 'filedeck' ), __( 'All tags', 'filedeck' ) );
 		}
 		$out['tags'] = (string) ob_get_clean();
+
+		// Category and tag: on unless the library says otherwise. Moved to keys
+		// no column has when off, so filter_position="headings" leaves them in
+		// the bar instead of giving them a heading cell. See render()'s note on
+		// the search box for why they stay in the page.
+		foreach ( array(
+			'categories' => 'show_category_filter',
+			'tags'       => 'show_tag_filter',
+		) as $fdk_col => $fdk_flag ) {
+			if ( '' !== $out[ $fdk_col ] && ! self::shows( $args, $fdk_flag ) ) {
+				$out[ 'off:' . $fdk_col ] = '<div hidden>' . $out[ $fdk_col ] . '</div>';
+				unset( $out[ $fdk_col ] );
+			}
+		}
+
+		// File type and author: off unless the library asks for them. Keyed by
+		// the column each describes, so filter_position="headings" puts them
+		// under the Type and Author columns when those are shown.
+		if ( ! empty( $args['show_type_filter'] ) ) {
+			ob_start();
+			self::render_value_filter( 'type', $server ? self::server_filter_options( 'type', $args, $server_terms ) : self::inline_filter_options( 'type', $docs ) );
+			$out['type'] = (string) ob_get_clean();
+		}
+		if ( ! empty( $args['show_author_filter'] ) ) {
+			ob_start();
+			self::render_value_filter( 'author', $server ? self::server_filter_options( 'author', $args, $server_terms ) : self::inline_filter_options( 'author', $docs ) );
+			$out['author'] = (string) ob_get_clean();
+		}
 
 		// Custom-field facets (Pro). Server mode gets descriptors + counts from
 		// fragment_query (a scoped GROUP BY over the viewable set); inline mode
@@ -1793,7 +2459,100 @@ class FileDeck_Render {
 			$out['period'] = (string) ob_get_clean();
 		}
 
+		// Year facet: the axis five of the first forty customer sites built
+		// by hand as "2024", "2025" categories or tags. Inline mode lists the
+		// years the rendered documents span; server mode asks the table.
+		if ( ! empty( $args['show_year_filter'] ) && empty( $args['year'] ) ) {
+			$fdk_years = $server ? self::library_years( $args ) : self::years_of( $docs );
+			if ( count( $fdk_years ) > 1 ) {
+				ob_start();
+				self::render_year_filter( $fdk_years );
+				$out['date'] = (string) ob_get_clean();
+			}
+		}
+
 		return array_filter( $out, 'strlen' );
+	}
+
+	/**
+	 * Whether a library shows a control that is on unless it says otherwise.
+	 *
+	 * @param array  $args Display args.
+	 * @param string $key  Flag name.
+	 * @return bool
+	 */
+	protected static function shows( $args, $key ) {
+		return ! ( isset( $args[ $key ] ) && ! wp_validate_boolean( $args[ $key ] ) );
+	}
+
+	/**
+	 * Distinct publication years among rendered rows, newest first.
+	 *
+	 * @param array $docs Doc rows.
+	 * @return int[]
+	 */
+	protected static function years_of( $docs ) {
+		$years = array();
+		foreach ( $docs as $d ) {
+			$y = (int) substr( (string) $d['date_iso'], 0, 4 );
+			if ( $y ) {
+				$years[ $y ] = true;
+			}
+		}
+		$years = array_keys( $years );
+		rsort( $years, SORT_NUMERIC );
+		return $years;
+	}
+
+	/**
+	 * Distinct publication years across the whole library (server mode, where
+	 * page 1 does not contain every year), newest first.
+	 *
+	 * Scoped exactly like the rows: the library's own category/include/exclude
+	 * pins AND everything this visitor may not see (client areas, assigned
+	 * documents, samples, restricted categories). A year that only hidden
+	 * documents have must not appear in the dropdown — the option would say
+	 * "there is something here from 2019" about files the visitor cannot see.
+	 * Past the term-count ceiling the list is empty rather than unscoped.
+	 *
+	 * @param array $args Display args.
+	 * @return int[]
+	 */
+	protected static function library_years( $args ) {
+		global $wpdb;
+		$query_args = self::apply_visitor_exclusions( self::build_query_args( $args ), ! empty( $args['embed'] ) );
+		$ids        = self::scoped_ids( $query_args, (int) apply_filters( 'filedeck_term_count_limit', self::TERM_COUNT_LIMIT ) );
+		if ( ! $ids ) {
+			return array();
+		}
+		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		$years        = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- prepared (one placeholder per id), one DISTINCT over the scoped, bounded id set; no core API returns distinct years.
+			$wpdb->prepare(
+				"SELECT DISTINCT YEAR( post_date ) FROM {$wpdb->posts} WHERE ID IN ( {$placeholders} ) ORDER BY 1 DESC", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $wpdb table name plus a %d placeholder list built from the id array itself, one per id.
+				$ids
+			)
+		);
+		return array_values( array_filter( array_map( 'intval', (array) $years ) ) );
+	}
+
+	/**
+	 * The year filter: a plain <select>, like the period filter, so it needs
+	 * no panel wiring and submits usefully without JavaScript.
+	 *
+	 * @param int[] $years Years to offer, newest first.
+	 */
+	protected static function render_year_filter( $years ) {
+		?>
+		<label class="fdk-filter-year-wrap">
+			<span class="screen-reader-text"><?php esc_html_e( 'Filter by year', 'filedeck' ); ?></span>
+			<select class="fdk-filter-year" name="filedeck_year" aria-label="<?php esc_attr_e( 'Filter by year', 'filedeck' ); ?>">
+				<option value=""><?php esc_html_e( 'All years', 'filedeck' ); ?></option>
+				<?php foreach ( $years as $fdk_y ) : ?>
+					<option value="<?php echo esc_attr( (string) $fdk_y ); ?>"><?php echo esc_html( (string) $fdk_y ); ?></option>
+				<?php endforeach; ?>
+			</select>
+		</label>
+		<?php
 	}
 
 	/**
@@ -2048,8 +2807,27 @@ class FileDeck_Render {
 	 * @param string $class     Select element class.
 	 * @param string $label     Accessible label.
 	 * @param string $all_label "All …" option label.
+	 * @param bool   $anonymous      Embed context.
+	 * @param array  $counts         term_counts() for this taxonomy, or null.
+	 * @param bool   $hide_protected Whether the library leaves out what this
+	 *                               visitor cannot open.
 	 */
-	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label, $anonymous = false, $counts = null ) {
+	protected static function render_term_filter_server( $taxonomy, $pinned, $class, $label, $all_label, $anonymous = false, $counts = null, $hide_protected = false ) {
+		// Which categories may not even be named. Embed context: every
+		// restricted one. A library that hides what the visitor cannot open:
+		// every category they fail (role, password, client area), as its rows
+		// do. Otherwise those rows are listed as padlocks with their category
+		// on show, so only client areas, whose rows never are, stay unnamed.
+		$exclude = array();
+		if ( class_exists( 'FileDeck_Access' ) ) {
+			if ( $anonymous ) {
+				$exclude = FileDeck_Access::anonymous_excluded_term_ids();
+			} elseif ( $hide_protected ) {
+				$exclude = FileDeck_Access::failing_term_ids();
+			} else {
+				$exclude = FileDeck_Access::failing_client_area_ids();
+			}
+		}
 		$term_args = array(
 			'taxonomy'   => $taxonomy,
 			'hide_empty' => true,
@@ -2063,7 +2841,7 @@ class FileDeck_Render {
 			// Embed context ($anonymous) is stricter AND visitor-independent:
 			// every restricted category's name is excluded — the response is
 			// publicly cacheable, so nothing in it may depend on who asked.
-			'exclude'    => class_exists( 'FileDeck_Access' ) ? ( $anonymous ? FileDeck_Access::anonymous_excluded_term_ids() : FileDeck_Access::failing_client_area_ids() ) : array(),
+			'exclude'    => $exclude,
 		);
 
 		if ( '' !== trim( $pinned ) ) {
@@ -2097,9 +2875,20 @@ class FileDeck_Render {
 			return;
 		}
 
+		// With counts, only what this library lists for this visitor. A
+		// taxonomy-wide list named every tag on the site, those only locked
+		// rows carry included (a padlock row shows none), and the markup
+		// carries the tag filter even where it is switched off. Past the
+		// counting ceiling there are no counts, and the taxonomy list stands.
 		$terms = array();
 		foreach ( $term_objects as $t ) {
+			if ( is_array( $counts ) && empty( $counts[ $t->slug ] ) ) {
+				continue;
+			}
 			$terms[ $t->slug ] = $t->name;
+		}
+		if ( ! $terms ) {
+			return;
 		}
 		asort( $terms );
 
@@ -2132,6 +2921,227 @@ class FileDeck_Render {
 	}
 
 	/**
+	 * The file-type or author filter: the same multi-select as categories and
+	 * tags, listing only what the library actually holds.
+	 *
+	 * Not drawn with fewer than two options, like the year filter: one box to
+	 * tick is not a choice, and a library of nothing but PDFs is better off
+	 * without a "PDF" filter above it.
+	 *
+	 * @param string $bucket  'type' or 'author'.
+	 * @param array  $options [ { value, label, count|null } ].
+	 */
+	protected static function render_value_filter( $bucket, $options ) {
+		if ( count( $options ) < 2 ) {
+			return;
+		}
+		$type = ( 'type' === $bucket );
+		self::render_multi(
+			array(
+				'key'       => $bucket,
+				'kind'      => $bucket,
+				'class'     => $type ? 'fdk-filter-type' : 'fdk-filter-author',
+				'label'     => $type ? __( 'Filter by file type', 'filedeck' ) : __( 'Filter by author', 'filedeck' ),
+				'all_label' => $type ? __( 'All file types', 'filedeck' ) : __( 'All authors', 'filedeck' ),
+				'options'   => $options,
+				'selected'  => array(),
+			)
+		);
+	}
+
+	/**
+	 * Type or author options for a library rendered whole (inline mode),
+	 * counted over the rows it lists — which already honour hide_protected,
+	 * so a document the visitor will not see is not counted, and one shown
+	 * as a padlock row is, exactly as the category counts do. Its type badge
+	 * and author are on screen either way.
+	 *
+	 * @param string $bucket 'type' or 'author'.
+	 * @param array  $docs   Doc rows.
+	 * @return array
+	 */
+	protected static function inline_filter_options( $bucket, $docs ) {
+		$counts = array();
+		foreach ( $docs as $d ) {
+			if ( 'type' === $bucket ) {
+				$value = isset( $d['family'] ) ? (string) $d['family'] : '';
+			} else {
+				$value = isset( $d['author_id'] ) ? (int) $d['author_id'] : 0;
+			}
+			if ( '' === $value || 0 === $value ) {
+				continue;
+			}
+			$counts[ $value ] = isset( $counts[ $value ] ) ? $counts[ $value ] + 1 : 1;
+		}
+		return self::filter_options( $bucket, $counts );
+	}
+
+	/**
+	 * Type or author options in server mode, where page 1 does not hold every
+	 * document: from the counts term_counts() took over the visitor-scoped
+	 * library, or — past the counting ceiling, where there are none — from a
+	 * one-row probe per candidate value over the same scope, shown without
+	 * numbers. Either way a value only hidden documents have is not offered:
+	 * the option itself would say "there is a video in here".
+	 *
+	 * @param string     $bucket       'type' or 'author'.
+	 * @param array      $args         Display args.
+	 * @param array|null $server_terms term_counts() output, or null.
+	 * @return array
+	 */
+	protected static function server_filter_options( $bucket, $args, $server_terms ) {
+		if ( is_array( $server_terms ) && isset( $server_terms[ $bucket ] ) && is_array( $server_terms[ $bucket ] ) ) {
+			return self::filter_options( $bucket, $server_terms[ $bucket ] );
+		}
+
+		$base = self::build_query_args( $args );
+		if ( ! empty( $args['hide_protected'] ) ) {
+			$base = self::apply_visitor_exclusions( $base, ! empty( $args['embed'] ) );
+		}
+
+		$stored = array();
+		if ( 'type' === $bucket ) {
+			$stored     = self::stored_types();
+			$candidates = array( 'link', 'other' );
+			foreach ( $stored as $value ) {
+				$candidates[] = FileDeck_Post_Type::type_family( $value );
+			}
+			$candidates = array_unique( $candidates );
+		} else {
+			global $wpdb;
+			$candidates = array_map(
+				'intval',
+				(array) $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- distinct authors of documents; no core API returns them without loading every post.
+					$wpdb->prepare(
+						"SELECT DISTINCT post_author FROM {$wpdb->posts} WHERE post_type = %s AND post_author > 0 LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table name only.
+						FileDeck_Post_Type::POST_TYPE,
+						self::MAX_FILTER_VALUES + 1
+					)
+				)
+			);
+			// More authors than one filter may carry: probing each would be a
+			// query per author on every page view of the largest libraries.
+			if ( count( $candidates ) > self::MAX_FILTER_VALUES ) {
+				return array();
+			}
+		}
+
+		$present = array();
+		foreach ( $candidates as $candidate ) {
+			$probe = self::add_pick( $base, $bucket, 'type' === $bucket ? self::family_clause( array( $candidate ), $stored ) : array( $candidate ) );
+
+			$probe['fields']                 = 'ids';
+			$probe['posts_per_page']         = 1;
+			$probe['no_found_rows']          = true;
+			$probe['orderby']                = 'none'; // "Is there one?", so no ranking of the whole library first.
+			$probe['update_post_meta_cache'] = false;
+			$probe['update_post_term_cache'] = false;
+			if ( ( new WP_Query( $probe ) )->posts ) {
+				$present[ $candidate ] = 1;
+			}
+		}
+		return self::filter_options( $bucket, $present, false );
+	}
+
+	/**
+	 * Options for the type or author filter from value => count: families in
+	 * their own order (PDF, Word, … Link, Other), authors by display name.
+	 * An author with no display name (a deleted account) has nothing to be
+	 * listed as and is left out; the documents stay in the library.
+	 *
+	 * Display names only, never a login or an email: the option label is the
+	 * same name the Author column prints.
+	 *
+	 * @param string $bucket  'type' or 'author'.
+	 * @param array  $counts  Value => count.
+	 * @param bool   $counted False to show no numbers (probed, not counted).
+	 * @return array [ { value, label, count|null } ].
+	 */
+	protected static function filter_options( $bucket, $counts, $counted = true ) {
+		$options = array();
+		if ( 'type' === $bucket ) {
+			foreach ( FileDeck_Post_Type::type_family_keys() as $family ) {
+				if ( ! empty( $counts[ $family ] ) ) {
+					$options[] = array(
+						'value' => $family,
+						'label' => FileDeck_Post_Type::type_family_label( $family ),
+						'count' => $counted ? (int) $counts[ $family ] : null,
+					);
+				}
+			}
+			return $options;
+		}
+
+		$names = array();
+		foreach ( $counts as $id => $n ) {
+			$id   = (int) $id;
+			$name = $id > 0 && $n > 0 ? trim( (string) get_the_author_meta( 'display_name', $id ) ) : '';
+			if ( '' !== $name ) {
+				$names[ $id ] = $name;
+			}
+		}
+		uasort( $names, 'strnatcasecmp' );
+		foreach ( $names as $id => $name ) {
+			$options[] = array(
+				'value' => (string) $id,
+				'label' => $name,
+				'count' => $counted ? (int) $counts[ $id ] : null,
+			);
+		}
+		return $options;
+	}
+
+	/**
+	 * The columns without the descriptive ones (summary, categories, tags) that
+	 * are empty for every document listed. Only for a library rendered whole: a
+	 * server-mode page cannot see the rows it has not fetched, and its later
+	 * pages must keep the columns the first one printed.
+	 *
+	 * @param string[] $columns Column keys.
+	 * @param array[]  $docs    Every document the library lists.
+	 * @return string[]
+	 */
+	public static function drop_empty_columns( $columns, $docs ) {
+		$sources = array(
+			'excerpt'    => 'excerpt',
+			'categories' => 'cats',
+			'tags'       => 'tags',
+		);
+		foreach ( $sources as $col => $key ) {
+			if ( ! in_array( $col, $columns, true ) ) {
+				continue;
+			}
+			foreach ( $docs as $d ) {
+				if ( ! empty( $d[ $key ] ) ) {
+					continue 2;
+				}
+			}
+			$columns = array_values( array_diff( $columns, array( $col ) ) );
+		}
+		return $columns ? $columns : array( 'title', 'link' );
+	}
+
+	/**
+	 * The column list a library asked for. A cf: column prints raw post meta to
+	 * every viewer, so protected (underscore) keys — file paths, external URLs,
+	 * gate state — are never a column, whoever wrote the shortcode.
+	 *
+	 * @param string $raw Comma-separated column tokens.
+	 * @return string[]
+	 */
+	public static function parse_columns( $raw ) {
+		$columns = array();
+		foreach ( explode( ',', (string) $raw ) as $col ) {
+			$col = trim( $col );
+			if ( '' === $col || ( 0 === strpos( $col, 'cf:' ) && is_protected_meta( substr( $col, 3 ), 'post' ) ) ) {
+				continue;
+			}
+			$columns[] = $col;
+		}
+		return $columns ? $columns : array( 'title', 'link' );
+	}
+
+	/**
 	 * The built-in, user-selectable columns in display order, keyed by token with
 	 * a human label. Single source of truth for the settings column builder and
 	 * the header labels. Excludes the internal 'select' checkbox column.
@@ -2143,6 +3153,7 @@ class FileDeck_Render {
 			'id'         => __( 'ID', 'filedeck' ),
 			'image'      => __( 'Image', 'filedeck' ),
 			'title'      => __( 'Title', 'filedeck' ),
+			'reference'  => __( 'Reference', 'filedeck' ),
 			'excerpt'    => __( 'Summary', 'filedeck' ),
 			'content'    => __( 'Description', 'filedeck' ),
 			'categories' => __( 'Categories', 'filedeck' ),
@@ -2166,7 +3177,7 @@ class FileDeck_Render {
 	 * @param string $col Column key.
 	 * @return string
 	 */
-	protected static function label( $col ) {
+	protected static function column_label( $col ) {
 		$labels           = self::standard_columns();
 		$labels['select'] = '';
 
@@ -2207,7 +3218,7 @@ class FileDeck_Render {
 		if ( ! empty( $features['server'] ) ) {
 			$sortable = apply_filters( 'filedeck_server_sortable', self::SERVER_SORTABLE, $columns );
 		} else {
-			$sortable = array( 'title', 'date', 'modified', 'size', 'type', 'downloads', 'views', 'filename', 'author', 'id' );
+			$sortable = array( 'title', 'reference', 'date', 'modified', 'size', 'type', 'downloads', 'views', 'filename', 'author', 'id' );
 			foreach ( $columns as $col ) {
 				if ( 0 === strpos( $col, 'cf:' ) ) {
 					$sortable[] = $col;
@@ -2221,13 +3232,17 @@ class FileDeck_Render {
 			<thead>
 				<tr>
 					<?php foreach ( $cols as $col ) : ?>
+						<?php $fdk_sortable = in_array( $col, $sortable, true ); ?>
+						<?php // A sortable header stays a column header (aria-sort belongs there) and holds a real button: role="button" on the <th> itself hid the header from the table's semantics and made its aria-sort invalid. ?>
 						<th scope="col" data-col="<?php echo esc_attr( $col ); ?>"
-							<?php if ( in_array( $col, $sortable, true ) ) : ?>
-								class="fdk-sortable" tabindex="0" role="button" aria-sort="none"
+							<?php if ( $fdk_sortable ) : ?>
+								class="fdk-sortable" aria-sort="none"
 							<?php endif; ?>>
 							<?php if ( 'select' === $col ) : ?>
 								<?php // Ticks every selectable row in THIS table. Inside the folders layout each folder renders its own table, so the box selects that folder — which is what a header control in that position should mean. ?>
 								<input type="checkbox" class="fdk-select-all" aria-label="<?php esc_attr_e( 'Select all documents', 'filedeck' ); ?>" />
+							<?php elseif ( $fdk_sortable ) : ?>
+								<button type="button" class="fdk-sort-btn"><?php echo esc_html( self::label( $col ) ); ?></button>
 							<?php else : ?>
 								<?php echo esc_html( self::label( $col ) ); ?>
 							<?php endif; ?>
@@ -2266,19 +3281,19 @@ class FileDeck_Render {
 	 *
 	 * @param array $args Display args.
 	 */
-	protected static function empty_state( $args ) {
-		$msg = ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' );
-		?>
-		<p class="fdk-empty" hidden><span class="fdk-empty-msg"><?php echo esc_html( $msg ); ?></span><?php
-		if ( ! empty( $args['empty_link_text'] ) && ! empty( $args['empty_link_url'] ) ) {
-			printf(
-				' <a class="fdk-empty-link" href="%s">%s</a>',
-				esc_url( $args['empty_link_url'] ),
-				esc_html( $args['empty_link_text'] )
-			);
-		}
-		?></p>
-		<?php
+	protected static function empty_state( $args, $visible = false ) {
+		FileDeck_Templates::render(
+			'empty-state',
+			array(
+				'args'    => $args,
+				'msg'     => ! empty( $args['empty_message'] ) ? $args['empty_message'] : __( 'No documents found.', 'filedeck' ),
+				// Shown from the first paint when the library has nothing at
+				// all — a folders page with no documents used to render as a
+				// bare heading and a search box, with no JS-less way to learn
+				// it was empty rather than broken.
+				'visible' => (bool) $visible,
+			)
+		);
 	}
 
 	/**
@@ -2338,22 +3353,57 @@ class FileDeck_Render {
 	}
 
 	protected static function render_rows( $rows, $cols, $args, $features ) {
-		foreach ( $rows as $d ) :
-			?>
-			<tr data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
-				data-date="<?php echo esc_attr( (string) $d['date_iso'] ); ?>"
-				<?php $fdk_row_class = self::row_class( $d ); ?>
-				<?php if ( '' !== $fdk_row_class ) : ?>class="<?php echo esc_attr( $fdk_row_class ); ?>" <?php endif; ?>
-				data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
-				data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
-				<?php foreach ( $cols as $col ) : ?>
-					<td data-col="<?php echo esc_attr( $col ); ?>" data-label="<?php echo esc_attr( self::label( $col ) ); ?>" data-sort="<?php echo esc_attr( self::sort_value( $d, $col ) ); ?>">
-						<?php self::render_cell( $d, $col, $args, $features ); ?>
-					</td>
-				<?php endforeach; ?>
-			</tr>
-			<?php
-		endforeach;
+		foreach ( $rows as $d ) {
+			FileDeck_Templates::render(
+				'document-row',
+				array(
+					'd'         => $d,
+					'cols'      => $cols,
+					'args'      => $args,
+					'features'  => $features,
+					'row_class' => self::row_class( $d ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * The three internals a `document-row` template is allowed to call.
+	 *
+	 * Thin public wrappers rather than making the render internals public
+	 * wholesale: what an override may rely on is then an explicit, short list
+	 * we can keep working, instead of every protected method becoming API by
+	 * accident.
+	 *
+	 * @param string $col Column key.
+	 * @return string Column heading.
+	 */
+	public static function label( $col ) {
+		return self::column_label( $col );
+	}
+
+	/**
+	 * The sort key for one cell.
+	 *
+	 * @param array  $d   Row data.
+	 * @param string $col Column key.
+	 * @return string
+	 */
+	public static function sort_value( $d, $col ) {
+		return self::cell_sort_value( $d, $col );
+	}
+
+	/**
+	 * Render one built-in cell, so an override can replace some columns and
+	 * keep the rest.
+	 *
+	 * @param array  $d        Row data.
+	 * @param string $col      Column key.
+	 * @param array  $args     Display args.
+	 * @param array  $features Feature flags.
+	 */
+	public static function cell( $d, $col, $args, $features = array() ) {
+		self::render_cell( $d, $col, $args, $features );
 	}
 
 	/**
@@ -2373,7 +3423,7 @@ class FileDeck_Render {
 		<div class="fdk-cards <?php echo esc_attr( $gallery ? 'fdk-gallery' : 'fdk-grid' ); ?>">
 			<?php self::render_cards( $docs, $columns, $args, $features ); ?>
 		</div>
-		<?php self::empty_state( $args ); ?>
+		<?php self::empty_state( $args, empty( $docs ) ); ?>
 		<?php
 	}
 
@@ -2390,8 +3440,11 @@ class FileDeck_Render {
 		?>
 			<?php foreach ( $docs as $d ) : ?>
 				<div class="fdk-card<?php echo esc_attr( $gallery ? ' fdk-card--gallery' : '' ); ?>" data-id="<?php echo esc_attr( (string) $d['id'] ); ?>"
+					data-date="<?php echo esc_attr( (string) $d['date_iso'] ); ?>"
 					data-cats="<?php echo esc_attr( implode( ' ', $d['cat_slugs'] ) ); ?>"
-					data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>">
+					data-tags="<?php echo esc_attr( implode( ' ', $d['tag_slugs'] ) ); ?>"
+					data-family="<?php echo esc_attr( isset( $d['family'] ) ? (string) $d['family'] : '' ); ?>"
+					data-author="<?php echo esc_attr( isset( $d['author_id'] ) ? (string) (int) $d['author_id'] : '' ); ?>">
 					<?php if ( $d['image'] ) : ?>
 						<div class="fdk-card-image"><?php echo wp_kses_post( $d['image'] ); ?></div>
 					<?php elseif ( $gallery ) : ?>
@@ -2419,6 +3472,15 @@ class FileDeck_Render {
 							<span class="fdk-lock" title="<?php esc_attr_e( 'Restricted', 'filedeck' ); ?>">&#128274;</span>
 						<?php endif; ?>
 						<?php echo esc_html( $d['title'] ); ?>
+						<?php
+						// Same seam the table title cell uses, so a "New" marker
+						// or a favourites star appears in the card layouts too
+						// rather than only in the table.
+						$fdk_card_suffix = (string) apply_filters( 'filedeck_title_suffix', '', $d );
+						if ( '' !== $fdk_card_suffix ) {
+							echo wp_kses_post( $fdk_card_suffix );
+						}
+						?>
 					</h3>
 					<?php if ( in_array( 'excerpt', $columns, true ) && $d['excerpt'] ) : ?>
 						<p class="fdk-card-excerpt"><?php echo esc_html( wp_strip_all_tags( $d['excerpt'] ) ); ?></p>
@@ -2437,10 +3499,197 @@ class FileDeck_Render {
 							self::render_preview_btn( $d );
 						}
 						self::render_link( $d, $args );
+						echo self::extra_files_html( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by the filter's provider.
+						if ( ! empty( $features['share'] ) && class_exists( 'FileDeck_Share' ) ) {
+							echo FileDeck_Share::button( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- button() escapes every attribute and returns '' for restricted rows.
+						}
 						?>
 					</div>
 				</div>
 			<?php endforeach; ?>
+		<?php
+	}
+
+	/**
+	 * A sign-in link for a signed-out visitor, above a library they would see
+	 * more of once signed in.
+	 *
+	 * sign_in="auto" (the default) shows it when a row is locked and signing in
+	 * could open it, or when the library is scoped to a category kept for
+	 * signed-in people (a members' page, whose documents are hidden rather
+	 * than listed with a lock). "always" shows it to every signed-out visitor;
+	 * "never", or the site setting of that name, turns it off. Never in embed
+	 * context, where a sign-in would land in someone else's site.
+	 *
+	 * @param array $docs Rendered rows.
+	 * @param array $args Display args.
+	 */
+	protected static function sign_in_notice( $docs, $args ) {
+		if ( is_user_logged_in() || ! empty( $args['embed'] ) || 'never' === FileDeck_Access::sign_in_mode() ) {
+			return;
+		}
+		$mode = isset( $args['sign_in'] ) && in_array( $args['sign_in'], array( 'auto', 'always', 'never' ), true ) ? $args['sign_in'] : 'auto';
+		if ( 'never' === $mode ) {
+			return;
+		}
+
+		$locked = false;
+		foreach ( (array) $docs as $d ) {
+			if ( empty( $d['can_view'] ) && FileDeck_Access::sign_in_could_help( (int) $d['id'] ) ) {
+				$locked = true;
+				break;
+			}
+		}
+		$scoped = false;
+		if ( ! $locked && 'auto' === $mode && ! empty( $args['category'] ) ) {
+			foreach ( explode( ',', (string) $args['category'] ) as $slug ) {
+				$term = get_term_by( 'slug', sanitize_title( $slug ), FileDeck_Post_Type::TAX_CAT );
+				if ( $term && ! is_wp_error( $term ) && FileDeck_Access::category_wants_sign_in( (int) $term->term_id ) ) {
+					$scoped = true;
+					break;
+				}
+			}
+		}
+		if ( 'always' !== $mode && ! $locked && ! $scoped ) {
+			return;
+		}
+
+		/**
+		 * Extra markup after the sign-in link (Pro: a single sign-on button).
+		 *
+		 * @param string $html   Extra HTML, '' by default.
+		 * @param string $return Where signing in should come back to.
+		 */
+		$extra = (string) apply_filters( 'filedeck_sign_in_extra', '', FileDeck_Access::current_url() );
+		printf(
+			'<p class="fdk-signin">%1$s <a class="fdk-signin-link" href="%2$s">%3$s</a>%4$s</p>',
+			esc_html( $locked ? __( 'Members: sign in to open the locked documents.', 'filedeck' ) : __( 'Members: sign in to see your documents.', 'filedeck' ) ),
+			esc_url( FileDeck_Access::login_url() ),
+			esc_html( FileDeck_Access::login_label() ),
+			wp_kses_post( $extra )
+		);
+	}
+
+	/**
+	 * group_by="category": the library as one page of titled sections, one per
+	 * category (in Folder order, then alphabetical; uncategorised last as
+	 * "Other"), each holding a table or a card grid. One search box and one
+	 * set of filters across all of them; the script hides a section whose
+	 * rows are all filtered out. A document filed in two categories appears
+	 * in both sections, as it does in the folders layout.
+	 *
+	 * @param array $docs     Doc rows.
+	 * @param array $columns  Column keys.
+	 * @param array $args     Display args.
+	 * @param array $features Feature flags.
+	 */
+	protected static function render_grouped( $docs, $columns, $args, $features ) {
+		$groups  = array();
+		$terms   = array();
+		$other   = array();
+		$gallery = isset( $args['layout'] ) && 'gallery' === $args['layout'];
+		$cards   = self::is_cards( isset( $args['layout'] ) ? $args['layout'] : 'table' );
+
+		// group_by="year": a section per year, newest first, by the document's
+		// own date. date_iso comes from FileDeck_Post_Type::date(), so a theme
+		// that blanks get_the_date() cannot empty the sections. Within a year
+		// the library's own sort order stands.
+		if ( isset( $args['group_by'] ) && 'year' === $args['group_by'] ) {
+			foreach ( $docs as $d ) {
+				$year = (int) substr( (string) $d['date_iso'], 0, 4 );
+				if ( $year > 0 ) {
+					$groups[ $year ][] = $d;
+				} else {
+					$other[] = $d;
+				}
+			}
+			krsort( $groups, SORT_NUMERIC );
+			foreach ( $groups as $year => $rows ) {
+				self::render_group( 'year-' . $year, (string) $year, $rows, $columns, $args, $features, $cards, $gallery );
+			}
+			if ( $other ) {
+				self::render_group( 'undated', __( 'Undated', 'filedeck' ), $other, $columns, $args, $features, $cards, $gallery );
+			}
+			self::empty_state( $args, empty( $docs ) );
+			return;
+		}
+
+		// group_by="meeting": a section per meeting, newest first; inside it
+		// the agenda, the minutes, then the papers. A row carries its meeting
+		// only for a viewer who may open the document (FileDeck_Meetings::row),
+		// so a meeting they can open nothing of has no section and its name is
+		// not printed; a library that lists locked documents shows those last,
+		// under "Other".
+		if ( isset( $args['group_by'] ) && 'meeting' === $args['group_by'] ) {
+			foreach ( FileDeck_Meetings::sections( $docs ) as $section ) {
+				self::render_group( $section['slug'], $section['heading'], $section['rows'], $columns, $args, $features, $cards, $gallery );
+			}
+			foreach ( $docs as $d ) {
+				if ( empty( $d['meeting_id'] ) ) {
+					$other[] = $d;
+				}
+			}
+			if ( $other ) {
+				self::render_group( 'other', __( 'Other', 'filedeck' ), $other, $columns, $args, $features, $cards, $gallery );
+			}
+			self::empty_state( $args, empty( $docs ) );
+			return;
+		}
+
+		foreach ( $docs as $d ) {
+			if ( ! $d['cats'] ) {
+				$other[] = $d;
+				continue;
+			}
+			foreach ( $d['cats'] as $i => $name ) {
+				$tid = isset( $d['cat_ids'][ $i ] ) ? (int) $d['cat_ids'][ $i ] : 0;
+				if ( ! $tid ) {
+					continue;
+				}
+				$groups[ $name ][] = $d;
+				$terms[ $name ]    = $tid;
+			}
+		}
+		$groups = self::order_folder_groups( $groups, $terms );
+
+		foreach ( $groups as $name => $rows ) {
+			$tid  = isset( $terms[ $name ] ) ? (int) $terms[ $name ] : 0;
+			$term = $tid ? get_term( $tid, FileDeck_Post_Type::TAX_CAT ) : null;
+			self::render_group( ( $term && ! is_wp_error( $term ) ) ? $term->slug : sanitize_title( $name ), $name, $rows, $columns, $args, $features, $cards, $gallery );
+		}
+		if ( $other ) {
+			self::render_group( 'other', __( 'Other', 'filedeck' ), $other, $columns, $args, $features, $cards, $gallery );
+		}
+		self::empty_state( $args, empty( $docs ) );
+	}
+
+	/**
+	 * One titled section of a grouped library.
+	 *
+	 * @param string $slug     Category slug (data-group).
+	 * @param string $name     Heading.
+	 * @param array  $rows     Doc rows in this group.
+	 * @param array  $columns  Column keys.
+	 * @param array  $args     Display args.
+	 * @param array  $features Feature flags.
+	 * @param bool   $cards    Card layout rather than a table.
+	 * @param bool   $gallery  Gallery variant of the cards.
+	 */
+	protected static function render_group( $slug, $name, $rows, $columns, $args, $features, $cards, $gallery ) {
+		?>
+		<section class="fdk-group" data-group="<?php echo esc_attr( $slug ); ?>">
+			<h3 class="fdk-group-title">
+				<?php echo esc_html( $name ); ?>
+				<span class="fdk-group-count"><?php echo esc_html( (string) count( $rows ) ); ?></span>
+			</h3>
+			<?php if ( $cards ) : ?>
+				<div class="fdk-cards <?php echo esc_attr( $gallery ? 'fdk-gallery' : 'fdk-grid' ); ?>">
+					<?php self::render_cards( $rows, $columns, $args, $features ); ?>
+				</div>
+			<?php else : ?>
+				<?php self::render_table( $rows, $columns, $args, $features ); ?>
+			<?php endif; ?>
+		</section>
 		<?php
 	}
 
@@ -2497,7 +3746,20 @@ class FileDeck_Render {
 			}
 		}
 
-		echo '<div class="fdk-folders">';
+		// folder_nav="browse": the same tree, which is also what a visitor
+		// without JavaScript gets, but filedeck.js shows one folder at a time
+		// under a breadcrumb path. The path is drawn by the script, since it
+		// changes on every step; it starts hidden so a no-JS page shows none.
+		$browse = isset( $args['folder_nav'] ) && 'browse' === $args['folder_nav'];
+		if ( $browse ) {
+			printf(
+				'<nav class="fdk-folder-crumbs" aria-label="%1$s" data-root-label="%2$s" hidden></nav><div class="fdk-folders" data-folder-nav="browse">',
+				esc_attr__( 'Folder path', 'filedeck' ),
+				esc_attr__( 'All folders', 'filedeck' )
+			);
+		} else {
+			echo '<div class="fdk-folders">';
+		}
 		if ( isset( $children[0] ) ) {
 			self::render_folder_level( $children[0], $terms, $children, $by_term, $columns, $args, $features, 0 );
 		}
@@ -2505,6 +3767,10 @@ class FileDeck_Render {
 			self::render_folder( 0, __( 'Other', 'filedeck' ), $uncategorized, array(), $terms, $children, $by_term, $columns, $args, $features, 0 );
 		}
 		echo '</div>';
+		// The per-folder tables each carry an empty element for a filter that
+		// leaves a folder bare; this one is for the library as a whole, and is
+		// the only one an empty library renders at all.
+		self::empty_state( $args, empty( $docs ) );
 	}
 
 	/**
@@ -2583,15 +3849,16 @@ class FileDeck_Render {
 		 */
 		$folder_icon = (string) apply_filters( 'filedeck_folder_icon', $default_folder, $term_id );
 		?>
-		<details class="fdk-folder fdk-folder-depth-<?php echo esc_attr( (string) min( $depth, 5 ) ); ?>" <?php echo $open ? 'open' : ''; ?>>
+		<?php // data-folder is the key a browse-mode link carries (?filedeck_folder=slug): the slug, because it is readable and survives a re-render, where the term id would not mean anything to a visitor. ?>
+		<details class="fdk-folder fdk-folder-depth-<?php echo esc_attr( (string) min( $depth, 5 ) ); ?>" data-folder="<?php echo esc_attr( $term_id && isset( $terms[ $term_id ] ) ? $terms[ $term_id ]->slug : '_other' ); ?>" data-folder-name="<?php echo esc_attr( $name ); ?>" <?php echo $open ? 'open' : ''; ?>>
 			<summary>
 				<?php echo $folder_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- icon markup from a trusted filter (default glyph or a built-in SVG). ?>
 				<?php echo esc_html( $name ); ?>
 				<?php // The count includes sub-folders: a parent showing only its direct files reads as nearly empty when everything lives one level down. ?>
 				<span class="fdk-folder-count"><?php echo esc_html( (string) $total ); ?></span>
 				<?php if ( ! empty( $features['zip'] ) && $total > 0 ) : ?>
-					<?php // Ticks this folder's rows and presses the real zip button, so it inherits every gate that button already passes — lead capture, terms, bot check. A second download path would be a second place for those to be forgotten. Nested folders come along, because they are inside this <details>. ?>
-					<button type="button" class="fdk-folder-zip"><?php esc_html_e( 'Download all', 'filedeck' ); ?></button>
+					<?php // Ticks this folder's rows and presses the real zip button, so it inherits every gate that button already passes — lead capture, terms, bot check. A second download path would be a second place for those to be forgotten. Nested folders come along, because they are inside this <details>. fdk-dl-button gives it the plugin's own theme-proofed button look; as the browser's bare button it was 21px tall, under WCAG 2.2's 24px target size. ?>
+					<button type="button" class="fdk-folder-zip fdk-dl-button"><?php esc_html_e( 'Download all', 'filedeck' ); ?></button>
 				<?php endif; ?>
 			</summary>
 			<div class="fdk-folder-body">
@@ -2698,7 +3965,7 @@ class FileDeck_Render {
 	 * @param string $col Column key.
 	 * @return string
 	 */
-	protected static function sort_value( $d, $col ) {
+	protected static function cell_sort_value( $d, $col ) {
 		// The sort key is published in the row's data-sort attribute, so it is
 		// as public as the cell body. Most columns are safe because build_row()
 		// already blanks them for a non-viewer, but the cf: branch below reads
@@ -2713,6 +3980,8 @@ class FileDeck_Render {
 			case 'views':
 			case 'id':
 				return (string) $d[ $col ];
+			case 'reference':
+				return strtolower( (string) $d['reference'] );
 			case 'date':
 				return $d['date_iso'];
 			case 'modified':
@@ -2805,8 +4074,27 @@ class FileDeck_Render {
 					break;
 				}
 				$title_link = isset( $args['title_link'] ) ? $args['title_link'] : 'single';
+				// Hidden document pages: a library never sends anyone to one.
+				// The title downloads the file, or is plain text with no file.
+				if ( 'none' !== $title_link && FileDeck_Single::pages_hidden() ) {
+					$title_link = $d['dl_url'] ? 'download' : 'none';
+				}
 				if ( 'download' === $title_link && $d['dl_url'] ) {
-					printf( '<a href="%s">%s</a>', esc_url( $d['dl_url'] ), esc_html( $d['title'] ) );
+					// fdk-title-dl + data-doc: the download gates (bot check,
+					// form, terms, lead capture) take this click the way they
+					// take the Download button's, instead of the visitor
+					// landing on the endpoint's refusal. Not fdk-dl, which
+					// would style the title as a download link. Opens where
+					// the Download button would.
+					$fdk_title_tab = ( ! empty( $args['new_tab'] ) || ( isset( $d['delivery'] ) && 'inline' === $d['delivery'] ) ) ? ' target="_blank" rel="noopener"' : '';
+					printf(
+						'<a class="fdk-title-dl" href="%s" data-doc="%s" data-title="%s"%s>%s</a>',
+						esc_url( $d['dl_url'] ),
+						esc_attr( (string) $d['id'] ),
+						esc_attr( $d['title'] ),
+						$fdk_title_tab, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- one of two fixed strings above.
+						esc_html( $d['title'] )
+					);
 				} elseif ( 'none' === $title_link ) {
 					echo esc_html( $d['title'] );
 				} else {
@@ -2884,6 +4172,9 @@ class FileDeck_Render {
 					echo esc_html( $d['filename'] );
 				}
 				break;
+			case 'reference':
+				echo '' !== $d['reference'] ? '<span class="fdk-ref">' . esc_html( $d['reference'] ) . '</span>' : '—';
+				break;
 			case 'downloads':
 				echo esc_html( (string) $d['downloads'] );
 				break;
@@ -2906,6 +4197,12 @@ class FileDeck_Render {
 				break;
 			case 'link':
 				self::render_link( $d, $args );
+				echo self::extra_files_html( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by the filter's provider.
+				if ( ! empty( $features['share'] ) && class_exists( 'FileDeck_Share' ) ) {
+					// button() returns '' for a restricted row, and escapes
+					// every attribute itself.
+					echo FileDeck_Share::button( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				}
 				break;
 		}
 	}
@@ -2975,17 +4272,57 @@ class FileDeck_Render {
 		}
 
 		// A vaulted file's public uploads URL is dead (the vault denies it) —
-		// preview through the same signed, expiring URL a download uses. A
+		// preview through a signed, expiring URL to the download route. A
 		// view-only row already carries its inline /view route as file_url
 		// (the watermark-stamped, metered stream), so it keeps that — but it
 		// IS vaulted, so it still counts as protected for the external-viewer
 		// rule below.
+		//
+		// A share link rather than a page link, deliberately: the gates are for
+		// downloading, and a public document's preview loads its file straight
+		// from uploads without meeting any of them. A page link would leave a
+		// restricted document's preview refused on any site with terms or lead
+		// capture switched on, while every public document's still opened.
+		//
+		// But a share link is a download in all but name: whoever holds it
+		// gets the whole file for its lifetime, past the terms, lead capture,
+		// the form and bot checks and the download quota. So one is made only
+		// for a visitor those gates would let through
+		// (FileDeck_REST::plain_file_allowed(), the rule the document page's
+		// own preview and every other route-less surface share). Anyone else
+		// gets no preview, and the row's download link, which meets the gates,
+		// stays. A writer's [filedeck enable_preview="1"] or [filedeck_embed]
+		// handed one to every member who opened the page.
 		$protected = false;
+		$gated     = false;
+		$rendering = '';
 		if ( $file_id && ! empty( $d['id'] )
 			&& class_exists( 'FileDeck_Files' ) && FileDeck_Files::is_protected_doc( (int) $d['id'] ) ) {
 			$protected = true;
 			if ( empty( $d['view_only'] ) ) {
+				if ( FileDeck_REST::plain_file_allowed( (int) $d['id'] ) ) {
+					FileDeck_Files::keep_out_of_shared_caches();
+					$src = FileDeck_Files::signed_url( (int) $d['id'] );
+				} else {
+					$gated = true;
+				}
+			}
+		}
+
+		// A public document whose file sits in a folder the web server refuses
+		// to serve directly (another plugin's private folder): its uploads URL
+		// answers 403, so preview it through the download route, which streams
+		// it. With Pro, through a share link for the reason given above: a
+		// public document's preview meets none of the download gates.
+		if ( ! $protected && $file_id && ! empty( $d['id'] ) && empty( $d['view_only'] )
+			&& '' !== FileDeck_REST::refused_file_path( $file_id, $src ) ) {
+			if ( class_exists( 'FileDeck_Files' ) && FileDeck_REST::plain_file_allowed( (int) $d['id'] ) ) {
+				FileDeck_Files::keep_out_of_shared_caches();
 				$src = FileDeck_Files::signed_url( (int) $d['id'] );
+			} elseif ( class_exists( 'FileDeck_Files' ) ) {
+				$gated = true;
+			} else {
+				$src = rest_url( 'filedeck/v1/download/' . (int) $d['id'] );
 			}
 		}
 
@@ -2996,6 +4333,25 @@ class FileDeck_Render {
 		} elseif ( in_array( $type, array( 'mp4', 'webm', 'mov' ), true ) ) {
 			$kind = 'video';
 		} elseif ( in_array( $type, array( 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'pdf' ), true ) ) {
+			/**
+			 * A PDF of an Office file, served from this site. The premium build
+			 * keeps one for each Office document when its owner asks for that;
+			 * free core has none, so the external viewers below stand.
+			 *
+			 * The rendering previews as the PDF it is, and counts as protected
+			 * whatever its document: it exists so that no third party need fetch
+			 * the file, so it never goes to an external viewer either.
+			 *
+			 * @param string $rendering The rendering's address, or ''.
+			 * @param array  $d         Doc row.
+			 */
+			$rendering = 'pdf' === $type ? '' : (string) apply_filters( 'filedeck_office_rendering', '', $d );
+			if ( '' !== $rendering ) {
+				$src       = $rendering;
+				$type      = 'pdf';
+				$protected = true;
+			}
+
 			$engine = self::resolve_engine( $engine, $type, $context );
 
 			// External viewer services (Microsoft/Google) fetch the document
@@ -3035,6 +4391,12 @@ class FileDeck_Render {
 				// Microsoft Office Web Viewer renders public Office file URLs.
 				$src = 'https://view.officeapps.live.com/op/embed.aspx?src=' . rawurlencode( $src );
 			}
+		}
+
+		// A gate stands between this visitor and the file, and no rendering
+		// of its own took its place: nothing to preview.
+		if ( $gated && '' === $rendering ) {
+			$src = '';
 		}
 
 		return array(
@@ -3200,7 +4562,9 @@ class FileDeck_Render {
 	 * inherit every gate and every rewrite automatically.
 	 *
 	 * @param int   $post_id Document ID.
-	 * @param array $args    Link args: link_style, dl_text, new_tab.
+	 * @param array $args    Link args: link_style, dl_text, new_tab; card (bool)
+	 *                       draws the link inside a card with the document's
+	 *                       title, file type and size.
 	 * @return string Link markup, the padlock, or '' when there is nothing to link.
 	 */
 	public static function download_link( $post_id, $args = array() ) {
@@ -3226,15 +4590,176 @@ class FileDeck_Render {
 
 		ob_start();
 		self::render_link( $d, is_array( $args ) ? $args : array() );
-		return (string) ob_get_clean();
+		$html = (string) ob_get_clean();
+
+		// The card is for a document this visitor can open. Anyone else gets
+		// exactly what the button gives them, the bare padlock: a card would
+		// print the title, and a document kept for named people must not tell
+		// everyone else what it is called (the listings drop those rows from
+		// the query for the same reason — see FileDeck_Query).
+		if ( ! empty( $args['card'] ) && ! empty( $d['dl_url'] ) ) {
+			$html = self::download_card( $d, $html );
+		} elseif ( ! empty( $d['dl_url'] ) ) {
+			// A bare link has no root to carry the look, and gets one only when
+			// there is a look to carry.
+			$look = self::surface_attrs();
+			$html = '' === $look ? $html : '<span class="fdk-download-link"' . $look . '>' . $html . '</span>';
+		}
+
+		// A link, not the padlock: take it through the download gates. A card
+		// goes through whole, so the gate's dialog stands in front of its button.
+		return empty( $d['dl_url'] ) ? $html : self::gate_root( $html );
+	}
+
+	/**
+	 * A download link inside a small card: the title, the file type and size,
+	 * and the link. Only ever called for a document the visitor can open.
+	 *
+	 * @param array  $d    Doc row (doc_data()).
+	 * @param string $link Escaped link markup (render_link()).
+	 * @return string
+	 */
+	protected static function download_card( $d, $link ) {
+		$meta = '';
+		if ( '' !== (string) $d['type'] ) {
+			$meta .= '<span class="fdk-badge">' . esc_html( FileDeck_Post_Type::type_label( (string) $d['type'] ) ) . '</span>';
+		}
+		if ( $d['size'] ) {
+			$meta .= ' <span class="fdk-download-card-size">' . esc_html( FileDeck_Post_Type::format_size( (int) $d['size'] ) ) . '</span>';
+		}
+
+		return '<div class="fdk-download-card"' . self::surface_attrs() . '>'
+			. '<div class="fdk-download-card-body">'
+			. '<p class="fdk-download-card-title">' . esc_html( $d['title'] ) . '</p>'
+			. ( '' !== $meta ? '<p class="fdk-download-card-meta">' . $meta . '</p>' : '' )
+			. '</div>'
+			. '<div class="fdk-download-card-action">' . $link . '</div>' // Escaped by render_link().
+			. '</div>';
+	}
+
+	/**
+	 * Whether a download gate (lead form, terms, form, bot check) stands
+	 * between this visitor and a download right now — the test gate_root()
+	 * draws its dialogs on. Per visitor: a gate already passed adds nothing.
+	 *
+	 * @param bool|null  $lead_gated Lead capture on (null = read it).
+	 * @param array|null $gate_data  Gate data from filedeck_library_data (null = read it).
+	 * @return bool
+	 */
+	public static function download_gated( $lead_gated = null, $gate_data = null ) {
+		if ( null === $lead_gated ) {
+			$lead_gated = class_exists( 'FileDeck_Leads' ) && FileDeck_Leads::enabled();
+		}
+		if ( null === $gate_data ) {
+			$gate_data = (array) apply_filters( 'filedeck_library_data', array(), array() );
+		}
+		return $lead_gated || array() !== $gate_data;
+	}
+
+	/**
+	 * Wrap a download link that stands outside a library in what the download
+	 * gates need, when any gate is on.
+	 *
+	 * With lead capture, the terms, the form gate or the bot check switched
+	 * on, the download route refuses a link that has not been through them
+	 * ("provide your details first", "accept the terms first", …). A library
+	 * routes each click through the gate's dialog first. A link standing on
+	 * its own had nothing to do that: first the single document page, whose
+	 * button was a permanent dead end until it got this wrapper, then
+	 * [filedeck_download] and an embed's download link. That includes a
+	 * restricted document's page link, which meets the gates like any other
+	 * (FileDeck_Files::page_url()).
+	 *
+	 * The wrapper is a minimal .filedeck root carrying the same data
+	 * attributes and dialogs a library renders, so filedeck.js intercepts the
+	 * click, runs the gate, and then proceeds to the download. The links inside
+	 * must be a.fdk-dl carrying data-doc, as render_link() draws them.
+	 *
+	 * @param string $inner Escaped markup holding the link(s).
+	 * @param string $class Wrapper class. With '', markup no gate needs is
+	 *                      returned as it came, unwrapped.
+	 * @return string
+	 */
+	public static function gate_root( $inner, $class = '' ) {
+		$lead_gated = class_exists( 'FileDeck_Leads' ) && FileDeck_Leads::enabled();
+		$gate_data  = (array) apply_filters( 'filedeck_library_data', array(), array() );
+
+		if ( ! self::download_gated( $lead_gated, $gate_data ) ) {
+			return '' === $class ? $inner : '<div class="' . esc_attr( $class ) . '"' . self::surface_attrs() . '>' . $inner . '</div>';
+		}
+
+		self::$needs_assets = true;
+
+		$attrs = '';
+		foreach ( $gate_data as $gate_key => $gate_value ) {
+			$attrs .= sprintf(
+				' data-%s="%s"',
+				esc_attr( sanitize_key( $gate_key ) ),
+				esc_attr( (string) $gate_value )
+			);
+		}
+		if ( $lead_gated ) {
+			$attrs .= ' data-leads="1" data-lead-url="' . esc_url( rest_url( 'filedeck/v1/lead' ) ) . '"';
+		}
+		// The gates' own requests (leaving details, accepting the terms) must
+		// reach their routes as this signed-in visitor, not as user 0 — see the
+		// same attribute on the library root.
+		if ( is_user_logged_in() ) {
+			$attrs .= ' data-rest-nonce="' . esc_attr( self::rest_nonce() ) . '"';
+		}
+
+		$html = '<div class="' . esc_attr( '' === $class ? 'fdk-gate filedeck' : $class . ' filedeck' ) . '" data-layout="table" data-per-page="1"' . $attrs . self::surface_attrs() . '>' . $inner;
+		if ( $lead_gated ) {
+			// Namespaced per render, the same way the library shell does it: a
+			// page can hold several of these, and duplicate ids would break both
+			// aria-labelledby and the input labels.
+			//
+			// No aria-modal="true" here either — see the note on the library's
+			// dialogs: the JS sets initial focus and closes on Escape but does
+			// not trap Tab or restore focus on close, so asserting an inert
+			// background would be a promise the code does not keep.
+			// role="dialog" plus the name is the honest subset.
+			$uid = 'fdk-' . wp_generate_uuid4();
+
+			$html .= '<div class="fdk-modal fdk-lead-modal" role="dialog" aria-labelledby="' . esc_attr( $uid . '-lead-title' ) . '" hidden>'
+				. '<div class="fdk-modal-box">'
+				. '<button type="button" class="fdk-modal-close" aria-label="' . esc_attr__( 'Close', 'filedeck' ) . '">&times;</button>'
+				. '<h3 id="' . esc_attr( $uid . '-lead-title' ) . '">' . esc_html__( 'Enter your details to download', 'filedeck' ) . '</h3>'
+				. '<form class="fdk-lead-form">'
+				. '<input type="text" name="name" id="' . esc_attr( $uid . '-lead-name' ) . '" aria-label="' . esc_attr__( 'Name', 'filedeck' ) . '" autocomplete="name" placeholder="' . esc_attr__( 'Name', 'filedeck' ) . '" required />'
+				. '<input type="email" name="email" id="' . esc_attr( $uid . '-lead-email' ) . '" aria-label="' . esc_attr__( 'Email', 'filedeck' ) . '" autocomplete="email" placeholder="' . esc_attr__( 'Email', 'filedeck' ) . '" required />'
+				. '<button type="submit" class="fdk-dl-button">' . esc_html__( 'Download', 'filedeck' ) . '</button>'
+				. '<div class="fdk-lead-msg" aria-live="polite" hidden></div>'
+				. '</form></div></div>';
+		}
+		// The terms / form / bot gate dialogs, from the same hook the library
+		// fires, so each gate ships its acceptance UI here automatically.
+		ob_start();
+		/** This action is documented in includes/class-filedeck-render.php */
+		do_action( 'filedeck_library_modals', array() );
+		$html .= (string) ob_get_clean();
+
+		return $html . '</div>';
+	}
+
+	/**
+	 * An embed's download bar, taken through the download gates.
+	 *
+	 * @param array $d Doc row.
+	 * @return string
+	 */
+	protected static function embed_bar( $d ) {
+		ob_start();
+		self::render_link( $d, array( 'link_style' => 'icon_text' ) );
+		return self::gate_root( (string) ob_get_clean(), 'fdk-embed-bar' );
 	}
 
 	/**
 	 * Render a single document embedded inline in the page (persistent viewer,
-	 * as opposed to the click-to-open lightbox). Used by the Pro [filedeck_embed]
-	 * shortcode / filedeck/embed block / Elementor widget — this method lives in
-	 * free core only so the embed shares doc_data()'s access + signed-URL path;
-	 * nothing in the free build calls it (the callers ship in includes/pro/).
+	 * as opposed to the click-to-open lightbox). Used by the [filedeck_embed]
+	 * shortcode / filedeck/embed block / Elementor widget (FileDeck_Embed) and
+	 * by the preview on a document's own page (FileDeck_Single::preview_html()),
+	 * so every inline viewer shares doc_data()'s access + signed-URL path.
 	 *
 	 * Access is enforced exactly as elsewhere: a document the visitor cannot view
 	 * shows the padlock; a viewable-but-not-previewable type (e.g. a zip) falls
@@ -3247,7 +4772,12 @@ class FileDeck_Render {
 	 *                       default; 'native'|'office'|'google'), download
 	 *                       (bool, show a download link under the viewer),
 	 *                       fullscreen (bool, default true), title (bool, show
-	 *                       caption), link_style (fallback download style).
+	 *                       caption), link_style (fallback download style),
+	 *                       page (int, the PDF page to open at; 0/1 = first),
+	 *                       fallback (bool, default true; false renders the
+	 *                       viewer or nothing at all — no padlock, no
+	 *                       download link — for a caller that draws both
+	 *                       itself, like the document page).
 	 * @return string
 	 */
 	public static function render_embed( $post_id, $atts = array() ) {
@@ -3274,6 +4804,10 @@ class FileDeck_Render {
 		$download   = ! empty( $atts['download'] );
 		$fullscreen = ! isset( $atts['fullscreen'] ) || ! empty( $atts['fullscreen'] );
 		$show_title = ! empty( $atts['title'] );
+		// (int), not absint(): page="-2" is no page, not page 2.
+		$page       = isset( $atts['page'] ) && is_scalar( $atts['page'] ) ? (int) $atts['page'] : 0;
+		$page       = ( $page > 1 && $page <= 99999 ) ? $page : 0;
+		$fallback   = ! isset( $atts['fallback'] ) || ! empty( $atts['fallback'] );
 
 		// Load the frontend CSS/JS (the footer fallback picks this up — the
 		// full-screen button rides the shared script).
@@ -3281,8 +4815,12 @@ class FileDeck_Render {
 
 		// Not viewable → padlock, same treatment as every other surface.
 		if ( ! $can_view ) {
+			if ( ! $fallback ) {
+				return '';
+			}
 			return sprintf(
-				'<div class="fdk fdk-embed fdk-embed-locked"><span class="fdk-lock" title="%s">&#128274; %s</span></div>',
+				'<div class="fdk fdk-embed fdk-embed-locked"%s><span class="fdk-lock" title="%s">&#128274; %s</span></div>',
+				self::surface_attrs(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in surface_attrs().
 				esc_attr__( 'Restricted', 'filedeck' ),
 				esc_html__( 'You do not have permission to view this document.', 'filedeck' )
 			);
@@ -3300,17 +4838,27 @@ class FileDeck_Render {
 		// file whose external viewers are blocked) → offer the download instead
 		// of a broken viewer.
 		if ( '' === $source['src'] ) {
+			if ( ! $fallback ) {
+				return '';
+			}
 			ob_start();
-			echo '<div class="fdk fdk-embed fdk-embed-fallback">';
 			self::render_link( $d, array( 'link_style' => isset( $atts['link_style'] ) ? $atts['link_style'] : 'button' ) );
-			echo '</div>';
-			return (string) ob_get_clean();
+			return self::gate_root( (string) ob_get_clean(), 'fdk fdk-embed fdk-embed-fallback' );
 		}
 
 		$src   = $source['src'];
 		$kind  = $source['kind'];
 		$title = $d['title'];
 		$style = 'height:' . $height . 'px;';
+
+		// A starting page means something to the pdf.js viewer and to the
+		// browsers' own PDF viewers (#page=N); not to the Google viewer, an
+		// image or a video.
+		if ( 'iframe' === $kind && ( 'pdf' !== strtolower( isset( $d['type'] ) ? (string) $d['type'] : '' ) || 'google' === self::external_embed_provider( $src ) ) ) {
+			$page = 0;
+		} elseif ( 'pdfjs' !== $kind && 'iframe' !== $kind ) {
+			$page = 0;
+		}
 
 		// Popup mode: a trigger button + a <dialog> holding the same frame,
 		// media lazy-loaded on first open. Free core carries the plumbing; the
@@ -3319,10 +4867,12 @@ class FileDeck_Render {
 		$popup = isset( $atts['mode'] ) && 'popup' === strtolower( (string) $atts['mode'] )
 			&& apply_filters( 'filedeck_supports_embed_popup', false );
 
+		$root = self::surface_attrs( null, '' !== $width ? 'width:' . $width . ';' : '' );
+
 		ob_start();
 
 		if ( $popup ) {
-			echo '<figure class="fdk fdk-embed fdk-embed-popup fdk-embed-' . esc_attr( $kind ) . '"' . ( '' !== $width ? ' style="width:' . esc_attr( $width ) . ';"' : '' ) . '>';
+			echo '<figure class="fdk fdk-embed fdk-embed-popup fdk-embed-' . esc_attr( $kind ) . '"' . $root . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in surface_attrs().
 			printf(
 				'<button type="button" class="fdk-embed-open fdk-dl-button">%s</button>',
 				esc_html( sprintf( /* translators: %s document title */ __( 'View %s', 'filedeck' ), $title ) )
@@ -3333,24 +4883,22 @@ class FileDeck_Render {
 				esc_attr__( 'Close', 'filedeck' )
 			);
 			echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
-			self::render_embed_media( $kind, $src, $title, true );
+			self::render_embed_media( $kind, $src, $title, true, $page );
 			if ( $fullscreen && 'audio' !== $kind ) {
 				self::render_embed_fs_button();
 			}
 			echo '</div>';
 			if ( $download && ! empty( $d['dl_url'] ) ) {
-				echo '<div class="fdk-embed-bar">';
-				self::render_link( $d, array( 'link_style' => 'icon_text' ) );
-				echo '</div>';
+				echo self::embed_bar( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by render_link() and gate_root().
 			}
 			echo '</dialog></figure>';
 			return (string) ob_get_clean();
 		}
 
-		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '"' . ( '' !== $width ? ' style="width:' . esc_attr( $width ) . ';"' : '' ) . '>';
+		echo '<figure class="fdk fdk-embed fdk-embed-' . esc_attr( $kind ) . '"' . $root . '>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built + escaped in surface_attrs().
 		echo '<div class="fdk-embed-frame" style="' . esc_attr( $style ) . '">';
 
-		self::render_embed_media( $kind, $src, $title, false );
+		self::render_embed_media( $kind, $src, $title, false, $page );
 
 		// Audio strips have no room for an overlay button, and going full screen
 		// on one is meaningless anyway.
@@ -3361,9 +4909,7 @@ class FileDeck_Render {
 		echo '</div>';
 
 		if ( $download && ! empty( $d['dl_url'] ) ) {
-			echo '<div class="fdk-embed-bar">';
-			self::render_link( $d, array( 'link_style' => 'icon_text' ) );
-			echo '</div>';
+			echo self::embed_bar( $d ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by render_link() and gate_root().
 		}
 
 		if ( $show_title ) {
@@ -3383,8 +4929,14 @@ class FileDeck_Render {
 	 * @param bool   $lazy  True inside a closed popup dialog: iframe/img carry
 	 *                      data-fdk-src instead of src and load on first open
 	 *                      (a closed <dialog> still fetches an ordinary src).
+	 * @param int    $page  PDF page to open at (0 = the first). The pdf.js
+	 *                      viewer reads data-fdk-page; a PDF in the browser's
+	 *                      own viewer gets the #page=N fragment those viewers
+	 *                      read (render_embed passes 0 for anything else).
 	 */
-	protected static function render_embed_media( $kind, $src, $title, $lazy = false ) {
+	protected static function render_embed_media( $kind, $src, $title, $lazy = false, $page = 0 ) {
+		$page     = (int) $page;
+		$fragment = ( $page > 1 && false === strpos( $src, '#' ) ) ? '#page=' . $page : '';
 		switch ( $kind ) {
 			case 'image':
 				printf(
@@ -3414,13 +4966,17 @@ class FileDeck_Render {
 				// closed dialog it waits for the open event). Without JS the
 				// noscript iframe keeps the document visible via the browser's
 				// own viewer — the same fallback the script uses on a load
-				// failure.
-				do_action( 'filedeck_embed_pdfjs' );
+				// failure. The container's src goes with it, so the viewer boots
+				// only the documents the server rendered (see flag() in the pdf.js
+				// module).
+				// data-fdk-src stays the bare URL: it is what flag() listed.
+				do_action( 'filedeck_embed_pdfjs', $src );
 				printf(
-					'<div class="fdk-embed-media fdk-pdfjs" data-fdk-src="%s" aria-label="%s"><noscript><iframe class="fdk-embed-media" src="%s" title="%s"></iframe></noscript></div>',
+					'<div class="fdk-embed-media fdk-pdfjs" data-fdk-src="%s"%s aria-label="%s"><noscript><iframe class="fdk-embed-media" src="%s" title="%s"></iframe></noscript></div>',
 					esc_url( $src ),
+					$page > 1 ? ' data-fdk-page="' . (int) $page . '"' : '',
 					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) ),
-					esc_url( $src ),
+					esc_url( $src . $fragment ),
 					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
 				);
 				break;
@@ -3428,7 +4984,7 @@ class FileDeck_Render {
 				printf(
 					'<iframe class="fdk-embed-media" %s="%s" title="%s" loading="lazy" referrerpolicy="no-referrer"></iframe>',
 					$lazy ? 'data-fdk-src' : 'src',
-					esc_url( $src ),
+					esc_url( $src . $fragment ),
 					esc_attr( sprintf( /* translators: %s document title */ __( 'Preview of %s', 'filedeck' ), $title ) )
 				);
 				break;
@@ -3463,6 +5019,28 @@ class FileDeck_Render {
 			return 100 === $n ? '' : $n . '%';
 		}
 		return max( 120, min( 4000, $n ) ) . 'px';
+	}
+
+	/**
+	 * A row's supporting-file links, under its download link: the library's
+	 * download column and its cards only, not every surface that reuses
+	 * render_link(). Free core draws nothing; Pro fills the filter, and only
+	 * for a row this visitor may open (the links share the row's gates).
+	 *
+	 * @param array $d Doc row.
+	 * @return string HTML, escaped by the provider.
+	 */
+	public static function extra_files_html( $d ) {
+		if ( empty( $d['can_view'] ) || empty( $d['dl_url'] ) ) {
+			return '';
+		}
+		/**
+		 * HTML for a document row's supporting files.
+		 *
+		 * @param string $html Default ''.
+		 * @param array  $d    Doc row (id, dl_url, title…).
+		 */
+		return (string) apply_filters( 'filedeck_extra_files_html', '', $d );
 	}
 
 	/**

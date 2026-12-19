@@ -6,14 +6,120 @@
 ( function () {
 	'use strict';
 
+	// A history entry's state, keeping whatever another script already put
+	// there. WordPress 7.2's Interactivity API (loaded by core blocks such as
+	// Navigation and Search) stamps its id into history.state and reloads the
+	// page on Back to any entry that lacks it, so an entry written with only
+	// our own keys would turn every in-place step into a full reload.
+	function historyState( own ) {
+		var out = {};
+		var key;
+		var current = window.history.state;
+		if ( current && 'object' === typeof current ) {
+			for ( key in current ) {
+				if ( Object.prototype.hasOwnProperty.call( current, key ) ) {
+					out[ key ] = current[ key ];
+				}
+			}
+		}
+		for ( key in own || {} ) {
+			if ( Object.prototype.hasOwnProperty.call( own, key ) ) {
+				out[ key ] = own[ key ];
+			}
+		}
+		return out;
+	}
+
 	function param( name ) {
 		var m = new RegExp( '[?&]' + name + '=([^&]*)' ).exec( window.location.search );
 		return m ? decodeURIComponent( m[ 1 ].replace( /\+/g, ' ' ) ) : '';
 	}
 
-	// Accent-insensitive matching: strip combining marks (é → e).
-	function deaccent( s ) {
-		return s.normalize ? s.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ) : s;
+	// Case- and accent-insensitive matching (É → e). Both sides of a search
+	// go through this one function, the query AND the index text (the server
+	// sends the index unfolded), so they cannot fold differently. They used
+	// to: the index was folded by WordPress's remove_accents(), which follows
+	// the site language, and the query only lost its combining marks — so on
+	// a Danish site "Bestyrelsesmøde" was indexed as "bestyrelsesmoede" and a
+	// search for "møde" never matched it.
+	//
+	// The letters NFD leaves whole (ø, æ, ß) and the ones a language spells
+	// out (Danish ø → oe, German ü → ue) come from the server as
+	// filedeckL10n.fold: remove_accents() in this site's language, which is
+	// how server-mode search folds too. A page printed without the map still
+	// folds both sides alike, just without those letters.
+	function fold( s ) {
+		var map = ( window.filedeckL10n && window.filedeckL10n.fold ) || {};
+		var nf = !! String.prototype.normalize;
+		s = String( s );
+		// NFC first, so a decomposed ü (u + ¨, as file names from a Mac often
+		// arrive) meets the map as the one letter it is.
+		s = ( nf ? s.normalize( 'NFC' ) : s ).toLowerCase().replace( /[\u0080-\uffff]/g, function ( ch ) {
+			return 'string' === typeof map[ ch ] ? map[ ch ] : ch;
+		} );
+		return nf ? s.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' ) : s;
+	}
+
+	// The search grammar, the twin of FileDeck_Search_Syntax::parse() — the
+	// two must parse alike, or the inline library and server mode would
+	// disagree about one query. Every word is required, in any order; "quoted
+	// words" must appear together; OR (in capitals) between two terms accepts
+	// either; AND changes nothing. Returns AND-groups of folded alternatives.
+	var MAX_GROUPS = 12;
+	var MAX_ALTERNATIVES = 8;
+	function parseQuery( raw ) {
+		var groups = [];
+		var orNext = false;
+		var re = /"([^"]*)"?|([^\s"]+)/g;
+		var m;
+		raw = String( raw || '' ).replace( /[\u201c\u201d\u201e\u00ab\u00bb]/g, '"' );
+		while ( ( m = re.exec( raw ) ) ) {
+			var text;
+			if ( m[ 2 ] ) {
+				if ( m[ 2 ] === 'OR' ) {
+					orNext = groups.length > 0;
+					continue;
+				}
+				if ( m[ 2 ] === 'AND' ) {
+					continue;
+				}
+				text = m[ 2 ];
+			} else {
+				text = String( m[ 1 ] || '' ).replace( /\s+/g, ' ' ).trim();
+			}
+			text = fold( text );
+			if ( ! text ) {
+				orNext = false;
+				continue;
+			}
+			if ( orNext && groups.length ) {
+				if ( groups[ groups.length - 1 ].length < MAX_ALTERNATIVES ) {
+					groups[ groups.length - 1 ].push( text );
+				}
+			} else if ( groups.length < MAX_GROUPS ) {
+				groups.push( [ text ] );
+			}
+			orNext = false;
+		}
+		return groups;
+	}
+
+	// Whether folded text satisfies parsed groups: each group needs one of its
+	// alternatives somewhere in the text.
+	function queryMatches( text, groups ) {
+		for ( var g = 0; g < groups.length; g++ ) {
+			var hit = false;
+			for ( var a = 0; a < groups[ g ].length; a++ ) {
+				if ( text.indexOf( groups[ g ][ a ] ) !== -1 ) {
+					hit = true;
+					break;
+				}
+			}
+			if ( ! hit ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// A localized string with an English fallback. filedeckL10n is printed by
@@ -22,6 +128,285 @@
 	function l10nText( key, fallback ) {
 		var strings = window.filedeckL10n || {};
 		return strings[ key ] || fallback;
+	}
+
+	// ---- URLs from markup -------------------------------------------------
+	//
+	// Nothing in the page's markup is a trusted source of a URL. kses keeps
+	// every data-* attribute an Author or Contributor writes and never checks
+	// the scheme of one, so a post can carry an element that looks exactly
+	// like a library root, a preview button or an embed, with "javascript:…"
+	// where a document's address should be — and a document's own content
+	// renders INSIDE a real library's rows. This script initialises every
+	// .filedeck on the page, so it cannot tell those apart from ours. Three
+	// rules follow, and every sink below goes through one of them:
+	//
+	//  - A URL about to be loaded (a src) or visited (an href, a navigation)
+	//    passes safeUrl() first, whether it came off an element or out of a
+	//    response.
+	//  - A URL about to be framed passes frameUrl(), which also keeps it off
+	//    the parts of this site that are not documents, and a frame this
+	//    script makes is shown only once guardFrame() has seen where it
+	//    actually landed.
+	//  - A request goes to an address PHP printed beside this script
+	//    (routeFor()), never to one read off an element.
+
+	// http(s) only, resolved the way the browser itself would resolve it, or
+	// '' when the value may not be used. Any origin is fine — offloaded
+	// uploads are served from a CDN, previews from Microsoft's and Google's
+	// viewers — what is refused is a scheme that runs code or carries its own
+	// document (javascript:, data:, vbscript:). The RESOLVED href is what
+	// comes back, so a sink receives exactly the URL that was checked, never
+	// a string the browser might read differently.
+	function safeUrl( value ) {
+		if ( 'string' !== typeof value || '' === value || 'function' !== typeof URL ) {
+			return '';
+		}
+		var parsed;
+		try {
+			parsed = new URL( value, document.baseURI );
+		} catch ( e ) {
+			return '';
+		}
+		return ( 'https:' === parsed.protocol || 'http:' === parsed.protocol ) ? parsed.href : '';
+	}
+
+	// Whether `parsed` (with `tail` = its path + query) lies under one base
+	// URL on the same host. On Plain permalinks a base is the site root with
+	// ?rest_route=/filedeck/v1/, and the URLs PHP builds with add_query_arg()
+	// carry that route re-encoded (%2Ffiledeck%2Fv1%2F…), so a raw string
+	// prefix never matches: the route is compared decoded instead, every
+	// rest_route value the URL carries (PHP keeps the last, this reads the
+	// first), with no "..", no backslash.
+	//
+	// PHP reads query keys differently from URLSearchParams: it drops leading
+	// spaces, turns ' ', '.' and '[' in a key into '_' and cuts a key at a
+	// NUL byte, so
+	// rest.route=, rest%20route= or rest_route%00x= each reach WordPress as
+	// rest_route while this reads another key. An empty one there sends the
+	// request to the theme instead of the REST API (a search page, a
+	// preview). So a URL carrying any key PHP would read as rest_route, other
+	// than rest_route itself, is refused outright, and a path-prefix base
+	// refuses one carrying rest_route at all ($_GET outranks the rewrite).
+	function onBase( parsed, tail, base ) {
+		if ( base.host !== parsed.host ) {
+			return false;
+		}
+		var keys = [];
+		parsed.searchParams.forEach( function ( value, key ) {
+			keys.push( key );
+		} );
+		var aliasesRoute = false;
+		var namesRoute = false;
+		for ( var k = 0; k < keys.length; k++ ) {
+			var phpKey = keys[ k ].split( String.fromCharCode( 0 ) )[ 0 ].replace( /^ +/, '' );
+			if ( /^rest[ ._\[]route/.test( phpKey ) ) {
+				namesRoute = true;
+				if ( 'rest_route' !== keys[ k ] ) {
+					aliasesRoute = true;
+				}
+			}
+		}
+		if ( aliasesRoute ) {
+			return false;
+		}
+		var baseRoute = base.searchParams.get( 'rest_route' );
+		if ( baseRoute ) {
+			var routes = parsed.searchParams.getAll( 'rest_route' );
+			if ( parsed.pathname !== base.pathname || ! routes.length || '/' === baseRoute ) {
+				return false;
+			}
+			for ( var r = 0; r < routes.length; r++ ) {
+				if ( 0 !== routes[ r ].indexOf( baseRoute ) || /\.\.|\\/.test( routes[ r ] ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if ( namesRoute ) {
+			return false;
+		}
+		var prefix = base.pathname + base.search;
+		// A base of the site's root would admit all of it.
+		return '/' !== prefix && 0 === tail.indexOf( prefix );
+	}
+
+	// Whether `parsed`, a URL on this page's own origin, is somewhere this
+	// site serves the files a library shows.
+	//
+	// WordPress lets the site's own pages frame wp-admin and the login screen
+	// (X-Frame-Options: SAMEORIGIN), so a frame whose address markup can
+	// choose, landing anywhere on this origin, could be laid unseen over the
+	// next click of whoever is signed in. On this origin a frame therefore
+	// goes only where the files are — the uploads directory and FileDeck's
+	// own routes (filedeckL10n.frameBases, from
+	// FileDeck_Assets::frame_bases()) — and the host, not the scheme, is what
+	// is compared, since the two can disagree about https. A path with an
+	// encoded slash or backslash is refused outright: some servers decode one
+	// before resolving "..", which would walk out of either place while the
+	// URL still read as inside it.
+	function filesOnSite( parsed ) {
+		if ( /%(2f|5c)/i.test( parsed.pathname ) ) {
+			return false;
+		}
+		var bases = window.filedeckL10n && window.filedeckL10n.frameBases;
+		var tail = parsed.pathname + parsed.search;
+		if ( Array.isArray( bases ) ) {
+			for ( var i = 0; i < bases.length; i++ ) {
+				var base = safeUrl( bases[ i ] );
+				if ( ! base ) {
+					continue;
+				}
+				base = new URL( base );
+				if ( onBase( parsed, tail, base ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// A URL this page may put in an iframe, or '': safeUrl()'s rule, and on
+	// this origin filesOnSite()'s. A URL on another origin is let through
+	// here, but that only covers where a frame STARTS — see guardFrame().
+	function frameUrl( value ) {
+		var url = safeUrl( value );
+		if ( ! url ) {
+			return '';
+		}
+		var parsed = new URL( url );
+		return ( parsed.origin !== window.location.origin || filesOnSite( parsed ) ) ? url : '';
+	}
+
+	// Keep `frame` (just appended, its src through frameUrl()) hidden until
+	// the document it actually landed on has been looked at, and take it
+	// away if that is somewhere on this origin filesOnSite() refuses; then
+	// `refused` runs.
+	//
+	// frameUrl() only sees where a frame starts. A redirect decides where it
+	// ends — another site's, or FileDeck's own download route for a
+	// document whose "file" is a link, which an Author can point anywhere —
+	// and a page in the frame can navigate itself later. A document on
+	// another origin cannot be read from here (contentDocument is null),
+	// and that is the answer: it cannot be this site's admin. One on this
+	// origin can, so its address is checked like the URL was. Until a
+	// document lands the frame holds the blank one it was created with, and
+	// a hidden frame takes no clicks. The check repeats while the frame is
+	// on the page, so a later navigation is caught as it lands.
+	function guardFrame( frame, refused ) {
+		var shown = false;
+		var timer = 0;
+		function check() {
+			if ( ! frame.isConnected ) {
+				window.clearInterval( timer );
+				return;
+			}
+			var doc = null;
+			try {
+				doc = frame.contentDocument;
+			} catch ( e ) {
+				doc = null;
+			}
+			var landed = null;
+			if ( doc ) {
+				if ( 'about:blank' === doc.URL ) {
+					return; // Nothing has landed yet.
+				}
+				try {
+					landed = new URL( doc.URL );
+				} catch ( e ) {
+					landed = null;
+				}
+			}
+			if ( ! doc || ( landed && landed.origin === window.location.origin && filesOnSite( landed ) ) ) {
+				if ( ! shown ) {
+					shown = true;
+					frame.style.visibility = '';
+				}
+				return;
+			}
+			window.clearInterval( timer );
+			frame.parentNode.removeChild( frame );
+			if ( refused ) {
+				refused();
+			}
+		}
+		frame.style.visibility = 'hidden';
+		frame.addEventListener( 'load', check );
+		timer = window.setInterval( check, 100 );
+	}
+
+	// The route behind each name routeFor() is asked for, as
+	// FileDeck_Assets::endpoints() maps them — used only for a page cached
+	// before that map was printed (see restRoot()).
+	var ROUTE_SLUGS = {
+		library: 'library',
+		search: 'search',
+		semantic: 'semantic',
+		zip: 'zip',
+		lead: 'lead',
+		terms: 'terms',
+		botgate: 'botcheck',
+		formgate: 'formgate',
+		listgate: 'listgate'
+	};
+
+	// This site's REST root, from the discovery link WordPress prints in
+	// <head> (rest_output_link_wp_head), or ''. A page cached before PHP
+	// printed filedeckL10n.endpoints can still be served this script, and
+	// its library would otherwise lose paging, search and every gate until
+	// the cache is purged. <head> is out of reach of anything a post's
+	// author writes (kses allows no <link>), so this is still an address the
+	// site gave, never one a root chose. A theme that removes the link
+	// leaves such a page failing closed, as before.
+	function restRoot() {
+		var link;
+		try {
+			link = document.querySelector( 'head > link[rel="https://api.w.org/"]' );
+		} catch ( e ) {
+			return '';
+		}
+		var href = link ? safeUrl( link.getAttribute( 'href' ) ) : '';
+		return '/' === href.slice( -1 ) ? href : '';
+	}
+
+	// Where a library root's requests for `name` go (library, search, lead, …).
+	//
+	// The root's data-*-url attribute says whether it uses that route at all:
+	// absent, and this is '' and the feature stays off. What it never decides
+	// is the address: that is this site's route, from the map
+	// FileDeck_Assets::endpoints() prints. The one exception is a multisite
+	// shared library, whose search, pages and gates answer on the site it
+	// belongs to: its root may name that site's route, but only one PHP
+	// recorded as it rendered (filedeckL10n.sharedEndpoints). Anything else
+	// an element names is ignored in favour of this site's own route.
+	//
+	// A page with no map at all (cached before it existed) gets the same
+	// route from restRoot(); '' when that is missing too, and each caller's
+	// own failure path covers it.
+	function routeFor( root, attr, name ) {
+		var named = root.getAttribute( attr );
+		if ( ! named ) {
+			return '';
+		}
+		var l10n = window.filedeckL10n;
+		var shared = l10n && l10n.sharedEndpoints;
+		var wanted = safeUrl( named );
+		if ( wanted && Array.isArray( shared ) ) {
+			for ( var i = 0; i < shared.length; i++ ) {
+				if ( shared[ i ] && wanted === safeUrl( shared[ i ][ name ] ) ) {
+					return wanted;
+				}
+			}
+		}
+		var own = l10n && l10n.endpoints;
+		if ( own && 'object' === typeof own ) {
+			own = own[ name ];
+			return 'string' === typeof own ? own : '';
+		}
+		var rest = restRoot();
+		var slug = Object.prototype.hasOwnProperty.call( ROUTE_SLUGS, name ) ? ROUTE_SLUGS[ name ] : '';
+		return rest && slug ? rest + 'filedeck/v1/' + slug : '';
 	}
 
 	// Pages either side of the current one that stay visible. Everything
@@ -163,9 +548,61 @@
 		// filters, sorting and pagination fetch rows from filedeck/v1/library
 		// instead of showing/hiding pre-rendered DOM rows.
 		var serverMode = root.getAttribute( 'data-server' ) === '1';
-		var libraryUrl = root.getAttribute( 'data-library-url' ) || '';
+		// What this route answers goes straight into innerHTML, so the
+		// address is never the root's to choose — see routeFor().
+		var libraryUrl = routeFor( root, 'data-library-url', 'library' );
 		var ctxToken = root.getAttribute( 'data-ctx' ) || '';
 		var restNonce = root.getAttribute( 'data-rest-nonce' ) || '';
+
+		// fetch() to one of the library's own REST routes, as the signed-in
+		// visitor. Core runs a cookie request that carries no X-WP-Nonce as user
+		// 0, so without it lead capture, the terms, the zip and search all
+		// treated a member as anonymous and refused, or quietly left out, the
+		// restricted documents they may have. The page only carries a nonce for a
+		// signed-in visitor. A nonce the server rejects (the page was left open,
+		// or cached, past its life; the visitor signed out) is dropped and the
+		// request made again without it, which is exactly what it used to be.
+		function restFetch( url, opts ) {
+			opts = opts || {};
+			if ( ! restNonce ) {
+				return fetch( url, opts );
+			}
+			var sent = restNonce;
+			var withNonce = {};
+			var headers = { 'X-WP-Nonce': sent };
+			Object.keys( opts ).forEach( function ( k ) {
+				withNonce[ k ] = opts[ k ];
+			} );
+			Object.keys( opts.headers || {} ).forEach( function ( k ) {
+				headers[ k ] = opts.headers[ k ];
+			} );
+			withNonce.headers = headers;
+			return fetch( url, withNonce ).then( function ( r ) {
+				if ( r.status !== 403 ) {
+					return r;
+				}
+				return r.clone().json().catch( function () {
+					return null;
+				} ).then( function ( d ) {
+					if ( ! d || d.code !== 'rest_cookie_invalid_nonce' ) {
+						return r;
+					}
+					if ( restNonce === sent ) {
+						restNonce = '';
+					}
+					return fetch( url, opts );
+				} );
+			} );
+		}
+
+		// restFetch() to one of the library's routes by name (see routeFor()).
+		// With no route to ask this rejects, so each caller's own failure path
+		// — the error line in the dialog, the zip button's "try again" —
+		// covers it, rather than a fetch() of '' quietly requesting this page.
+		function routeFetch( attr, name, opts ) {
+			var url = routeFor( root, attr, name );
+			return url ? restFetch( url, opts ) : Promise.reject( new Error( name ) );
+		}
 		var libraryTotal = parseInt( root.getAttribute( 'data-total' ), 10 ) || 0;
 		var leadsOn = root.getAttribute( 'data-leads' ) === '1';
 		var searchInput = root.querySelector( '.fdk-search' );
@@ -187,11 +624,16 @@
 		// they filter a taxonomy (free) or a custom field (Pro).
 		var catSelect = root.querySelector( '.fdk-filter-cat' );
 		var tagSelect = root.querySelector( '.fdk-filter-tag' );
+		// File type (pdf, word, …) and author (user IDs). Opt-in per library,
+		// so either may be absent.
+		var typeSelect = root.querySelector( '.fdk-filter-type' );
+		var authorSelect = root.querySelector( '.fdk-filter-author' );
 		// Custom-field facet controls (Pro, inline mode). Each carries its field
 		// key in data-facet-key; matching + live counts run off the inline index.
 		var facetSelects = Array.prototype.slice.call( root.querySelectorAll( '.fdk-facet' ) );
 		// Relative-period filter. A plain <select>, so it needs no panel wiring.
 		var periodSelect = root.querySelector( '.fdk-filter-period' );
+		var yearSelect = root.querySelector( '.fdk-filter-year' );
 
 		// ---- Filter panels open as an overlay, not in flow --------------------
 		// Leaving the panel in flow pushed the whole table down the page every
@@ -242,8 +684,12 @@
 			var h = Math.min( natural, Math.max( 120, room ) );
 
 			panel.style.top = ( goAbove ? Math.max( edge, r.top - h - gap ) : r.bottom + gap ) + 'px';
-			panel.style.left = Math.max( edge, Math.min( r.left, window.innerWidth - panel.offsetWidth - edge ) ) + 'px';
 			panel.style.minWidth = r.width + 'px';
+			// Line the panel up with the toggle's START edge: its left in a
+			// left-to-right page, its right in Arabic or Hebrew. The top layer
+			// has no inline direction of its own to do this for us.
+			var start = 'rtl' === window.getComputedStyle( details ).direction ? r.right - panel.offsetWidth : r.left;
+			panel.style.left = Math.max( edge, Math.min( start, window.innerWidth - panel.offsetWidth - edge ) ) + 'px';
 		}
 
 		function bindPanel( details ) {
@@ -295,6 +741,19 @@
 		}
 
 		root.querySelectorAll( '.fdk-multi' ).forEach( bindPanel );
+
+		// The values in `values` that one multi-select control has a box for.
+		function offered( el, values ) {
+			if ( ! el ) {
+				return [];
+			}
+			var have = Array.prototype.slice.call( el.querySelectorAll( 'input[type="checkbox"]' ) ).map( function ( cb ) {
+				return cb.value;
+			} );
+			return values.filter( function ( v ) {
+				return have.indexOf( v ) !== -1;
+			} );
+		}
 
 		// Checked values of one multi-select control, in DOM order.
 		function multiValues( el ) {
@@ -368,7 +827,160 @@
 		}
 		var pagEl = root.querySelector( '.fdk-pagination' );
 		var isFolders = layout === 'folders';
+		// group_by="category", "year" or "meeting": sectioned like folders, so no
+		// paging and a section whose rows are all filtered out hides with them.
+		var isGrouped = [ 'category', 'year', 'meeting' ].indexOf( root.getAttribute( 'data-group-by' ) || '' ) !== -1;
 		var emptyFilteredMsg = root.getAttribute( 'data-empty-filtered' ) || '';
+
+		// folder_nav="browse": one folder at a time under a breadcrumb path,
+		// rather than one tree that opens in place. The server renders the
+		// whole tree (what a visitor without JS keeps); this only decides which
+		// part of it shows. A search or filter drops back to the tree, because
+		// matches can sit in any folder and hiding them behind a path would
+		// read as "no results". The open folder rides in the URL, so a link
+		// lands on it and Back steps up a level.
+		var folderBox = isFolders ? root.querySelector( '.fdk-folders[data-folder-nav="browse"]' ) : null;
+		var crumbs = folderBox ? root.querySelector( '.fdk-folder-crumbs' ) : null;
+		var browseAt = null;
+		var browseFiltering = false;
+
+		function folderBySlug( slug ) {
+			if ( ! slug || ! folderBox ) {
+				return null;
+			}
+			var found = null;
+			folderBox.querySelectorAll( 'details.fdk-folder' ).forEach( function ( f ) {
+				if ( ! found && f.getAttribute( 'data-folder' ) === slug ) {
+					found = f;
+				}
+			} );
+			return found;
+		}
+
+		// The folder's ancestors, outermost first, then the folder itself.
+		function folderPath( folder ) {
+			var path = [];
+			var el = folder;
+			while ( el && el !== folderBox ) {
+				if ( el.matches && el.matches( 'details.fdk-folder' ) ) {
+					path.unshift( el );
+				}
+				el = el.parentElement;
+			}
+			return path;
+		}
+
+		function drawCrumbs( path ) {
+			crumbs.textContent = '';
+			if ( browseFiltering ) {
+				crumbs.hidden = true;
+				return;
+			}
+			var ol = document.createElement( 'ol' );
+			var steps = [ null ].concat( path );
+			steps.forEach( function ( folder, i ) {
+				var li = document.createElement( 'li' );
+				var label = folder ? ( folder.getAttribute( 'data-folder-name' ) || '' ) : ( crumbs.getAttribute( 'data-root-label' ) || 'All folders' );
+				if ( i === steps.length - 1 ) {
+					var here = document.createElement( 'span' );
+					here.className = 'fdk-crumb-current';
+					here.setAttribute( 'aria-current', 'location' );
+					here.tabIndex = -1;
+					here.textContent = label;
+					li.appendChild( here );
+				} else {
+					var btn = document.createElement( 'button' );
+					btn.type = 'button';
+					btn.className = 'fdk-crumb';
+					btn.textContent = label;
+					btn.addEventListener( 'click', function () {
+						openFolder( folder, true, true );
+					} );
+					li.appendChild( btn );
+				}
+				ol.appendChild( li );
+			} );
+			crumbs.appendChild( ol );
+			// At the top there is nothing to step back to, so a lone
+			// "All folders" would be noise.
+			crumbs.hidden = steps.length < 2;
+		}
+
+		function paintBrowse() {
+			if ( ! folderBox ) {
+				return;
+			}
+			var all = folderBox.querySelectorAll( 'details.fdk-folder' );
+			if ( browseFiltering ) {
+				folderBox.classList.remove( 'fdk-folders-browse', 'fdk-folders-inside' );
+				all.forEach( function ( f ) {
+					f.classList.remove( 'fdk-folder-path', 'fdk-folder-current' );
+				} );
+				drawCrumbs( [] );
+				return;
+			}
+			var path = browseAt ? folderPath( browseAt ) : [];
+			folderBox.classList.add( 'fdk-folders-browse' );
+			folderBox.classList.toggle( 'fdk-folders-inside', path.length > 0 );
+			all.forEach( function ( f ) {
+				var onPath = path.indexOf( f ) !== -1;
+				f.classList.toggle( 'fdk-folder-path', onPath );
+				f.classList.toggle( 'fdk-folder-current', f === browseAt );
+				// The path is open so its contents show; everything else is a
+				// closed tile until it is stepped into.
+				f.open = onPath;
+			} );
+			drawCrumbs( path );
+		}
+
+		function openFolder( folder, push, focus ) {
+			browseAt = folder || null;
+			paintBrowse();
+			if ( push && window.history && window.history.pushState && typeof URL !== 'undefined' ) {
+				var url = new URL( window.location.href );
+				var slug = browseAt ? browseAt.getAttribute( 'data-folder' ) : '';
+				slug ? url.searchParams.set( pkey( 'filedeck_folder' ), slug ) : url.searchParams.delete( pkey( 'filedeck_folder' ) );
+				var qs = url.searchParams.toString();
+				window.history.pushState( historyState( { fdkFolder: slug } ), '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
+			}
+			if ( focus ) {
+				var target = crumbs.querySelector( '.fdk-crumb-current' );
+				if ( target && ! crumbs.hidden ) {
+					target.focus();
+				} else if ( ! browseAt ) {
+					var first = folderBox.querySelector( 'details.fdk-folder > summary' );
+					if ( first ) {
+						first.focus();
+					}
+				}
+			}
+		}
+
+		if ( folderBox ) {
+			browseAt = folderBySlug( param( pkey( 'filedeck_folder' ) ) );
+			// A closed tile's summary steps into the folder instead of
+			// unfolding it in place. Buttons inside the summary (Download
+			// all) keep their own behaviour.
+			folderBox.addEventListener( 'click', function ( e ) {
+				if ( browseFiltering ) {
+					return;
+				}
+				var summary = e.target.closest ? e.target.closest( 'summary' ) : null;
+				if ( ! summary || ! folderBox.contains( summary ) || ( e.target.closest( 'button, a' ) && e.target.closest( 'button, a' ) !== summary ) ) {
+					return;
+				}
+				var folder = summary.parentElement;
+				if ( ! folder || ! folder.matches( 'details.fdk-folder' ) ) {
+					return;
+				}
+				e.preventDefault();
+				openFolder( folder, true, true );
+			} );
+			window.addEventListener( 'popstate', function () {
+				openFolder( folderBySlug( param( pkey( 'filedeck_folder' ) ) ), false, false );
+			} );
+			paintBrowse();
+		}
 
 		// Grid and gallery both render cards into .fdk-cards; only their CSS
 		// differs, so every card-aware branch below tests isCards, not 'grid'.
@@ -383,7 +995,11 @@
 		var tableEl = layout === 'table' ? root.querySelector( '.fdk-table' ) : null;
 		if ( tableEl ) {
 			var fitCheck = function () {
-				root.classList.toggle( 'fdk-fits', tableEl.scrollWidth <= root.clientWidth + 1 );
+				var fits = tableEl.scrollWidth <= root.clientWidth + 1;
+				root.classList.toggle( 'fdk-fits', fits );
+				// Measured, never assumed: what pins the Download column, so a
+				// table that fits never shows it before this runs (or without JS).
+				root.classList.toggle( 'fdk-overflows', ! fits );
 			};
 			fitCheck();
 			if ( window.ResizeObserver ) {
@@ -395,12 +1011,225 @@
 			}
 		}
 
-		// Build search index: prefer inline JSON, fall back to DOM text.
+		// ---- Stable layout: a search or filter doesn't reshape the table ----
+		//
+		// With automatic table layout every search re-flowed the columns to fit
+		// whatever rows matched, and a search with few (or no) matches shrank
+		// the whole library, so the page jumped under the reader. Once the
+		// first UNFILTERED render has painted, pin each column to the width it
+		// had (as a percentage, so resizing still fits) under table-layout:
+		// fixed. Opt out with stable_columns="0" (data-stable-cols="0").
+		// stable_height="1" (data-stable-height="1") also holds the library at
+		// that first height. Heights use offsetHeight — layout pixels, so a
+		// CSS zoom on an ancestor is not applied twice.
+		//
+		// A table that fits its container is pinned in percentages, so it
+		// still fits after a resize. A wider one keeps the horizontal scroll
+		// fitCheck() gives it, pinned in pixels at its natural width. The phone
+		// layout (header row clipped to 1px, rows restacked as cards) has no
+		// columns to pin, so nothing locks until the table is back in table form.
+		var shapeScroll = tableEl && ! isFolders && ! isGrouped ? root.querySelector( '.fdk-scroll' ) : null;
+		var shapeHead = shapeScroll && tableEl.tHead ? tableEl.tHead.querySelector( 'tr:not(.fdk-filter-row)' ) : null;
+		var stableCols = root.getAttribute( 'data-stable-cols' ) !== '0';
+		var stableHeight = root.getAttribute( 'data-stable-height' ) === '1';
+		var shapeLocked = false;
+		var shapeStale = false; // the width changed or a font landed while filtered: re-measure once unfiltered
+		var shapeWidth = 0; // root width the lock was taken at
+		var shapePct = false; // columns pinned in percentages (the table fitted)
+		var shapeFiltering = false;
+
+		function unlockShape() {
+			if ( ! shapeHead ) {
+				return;
+			}
+			tableEl.style.tableLayout = '';
+			tableEl.style.width = '';
+			tableEl.classList.remove( 'fdk-stable' );
+			Array.prototype.forEach.call( shapeHead.cells, function ( th ) {
+				th.style.width = '';
+				th.style.boxSizing = '';
+			} );
+			shapeScroll.style.minHeight = '';
+			root.style.minHeight = '';
+			shapePct = false;
+			shapeLocked = false;
+		}
+
+		function lockShape() {
+			if ( shapeLocked || shapeFiltering || ! shapeHead || ( ! stableCols && ! stableHeight ) ) {
+				return;
+			}
+			// Only a table laid out as a table. The phone layout restacks rows
+			// as cards (display: block); its clipped header row still measures
+			// ~27px because the card padding applies to it, so its height is
+			// no test. A library hidden in a tab or accordion has no size yet.
+			if ( ! isTableForm() || shapeHead.offsetHeight < 2 ) {
+				return;
+			}
+			// Nothing locks while a web font is loading: the widths would be
+			// the fallback font's. Asked only now, after the layout above,
+			// because that layout can be what starts the table's font (status
+			// still read "loaded" a moment before). The fonts listener below
+			// locks once it is in.
+			if ( document.fonts && document.fonts.status === 'loading' ) {
+				return;
+			}
+			if ( stableCols ) {
+				var fits = tableEl.scrollWidth <= root.clientWidth + 1;
+				var cells = Array.prototype.slice.call( shapeHead.cells );
+				// Fractional widths, rounded up. A column automatic layout left
+				// at exactly its content's width (a one-word Download button, a
+				// type badge, every column of a table too wide to fit) broke its
+				// longest word when offsetWidth rounded it down by a fraction of
+				// a pixel ("Downloa / d"). The rects include any transform or
+				// CSS zoom on an ancestor, so they are scaled back to the
+				// table's own pixels when the two disagree by more than rounding.
+				var box = tableEl.getBoundingClientRect().width;
+				var scale = Math.abs( tableEl.offsetWidth - box ) < 1 ? 1 : tableEl.offsetWidth / box;
+				var widths = cells.map( function ( th ) {
+					return Math.ceil( th.getBoundingClientRect().width * scale * 100 ) / 100;
+				} );
+				var total = widths.reduce( function ( sum, px ) {
+					return sum + px;
+				}, 0 );
+				if ( total > 0 ) {
+					cells.forEach( function ( th, i ) {
+						// The width includes the cell's padding; a content-box
+						// width would add that padding again and widen every
+						// column (a 910px table measured 1,111px once pinned).
+						th.style.boxSizing = 'border-box';
+						th.style.width = fits ? ( widths[ i ] / total * 100 ).toFixed( 4 ) + '%' : widths[ i ] + 'px';
+					} );
+					if ( ! fits ) {
+						tableEl.style.width = Math.max( total, Math.ceil( box * scale * 100 ) / 100 ) + 'px';
+					}
+					shapePct = fits;
+					tableEl.style.tableLayout = 'fixed';
+					tableEl.classList.add( 'fdk-stable' );
+				}
+			}
+			if ( stableHeight ) {
+				// Never lower a held height: a re-lock after a resize can land
+				// on a short last page, and shrinking then is the very jump
+				// this exists to stop.
+				var prevScroll = parseFloat( shapeScroll.style.minHeight ) || 0;
+				var prevRoot = parseFloat( root.style.minHeight ) || 0;
+				shapeScroll.style.minHeight = '';
+				root.style.minHeight = '';
+				shapeScroll.style.minHeight = Math.max( prevScroll, shapeScroll.offsetHeight ) + 'px';
+				root.style.minHeight = Math.max( prevRoot, root.offsetHeight ) + 'px';
+			}
+			shapeWidth = root.clientWidth;
+			shapeLocked = true;
+		}
+
+		function isTableForm() {
+			return window.getComputedStyle( tableEl ).display === 'table';
+		}
+
+		// One check for every way the library's size can change: a window
+		// resize, a sidebar or panel changing the container, a hidden tab being
+		// shown. Height-only changes (a phone toolbar collapsing, a search
+		// shrinking the list) leave the width alone and do nothing.
+		function checkShapeWidth() {
+			if ( ! isTableForm() ) {
+				// Now card form (a phone, or a rotation mid-search): drop the
+				// pins at once, filtered or not — a px table width would make
+				// the page scroll sideways, and phones hold no height.
+				if ( shapeLocked ) {
+					unlockShape();
+				}
+				return;
+			}
+			if ( ! shapeLocked ) {
+				if ( ! shapeFiltering ) {
+					lockShape();
+				}
+				return;
+			}
+			if ( root.clientWidth === shapeWidth ) {
+				return;
+			}
+			// Percentages already scale with the width: while the table still
+			// fits there is nothing to re-measure. (A classic scrollbar coming
+			// and going as pages change height moves the width ~15px, and a
+			// re-measure then would take widths from whatever page is showing.)
+			if ( shapePct && tableEl.scrollWidth <= root.clientWidth + 1 ) {
+				shapeWidth = root.clientWidth;
+				return;
+			}
+			// Never measure a filtered view; re-measure once it is cleared.
+			if ( shapeFiltering ) {
+				shapeStale = true;
+				return;
+			}
+			relockShape();
+		}
+
+		// Called at the end of every render with whether a search or filter is
+		// active: lock on the first unfiltered one, and remember the state so a
+		// late font load or a resize re-measures only when it is safe to.
+		function holdShape( filtering ) {
+			shapeFiltering = filtering;
+			if ( ! filtering && shapeStale ) {
+				shapeStale = false;
+				relockShape();
+			}
+			lockShape();
+		}
+
+		// Re-measure at a new width, keeping any held height (lockShape never
+		// lowers it).
+		function relockShape() {
+			var keepScroll = shapeScroll.style.minHeight;
+			var keepRoot = root.style.minHeight;
+			unlockShape();
+			shapeScroll.style.minHeight = keepScroll;
+			root.style.minHeight = keepRoot;
+			lockShape();
+		}
+
+		if ( shapeHead ) {
+			if ( document.fonts && document.fonts.addEventListener ) {
+				// Each time web fonts finish loading: lock if lockShape() was
+				// waiting for them, and re-measure a lock that is already
+				// taken. A font can land after the lock, one a font loader or
+				// an async stylesheet brought in late, and every width the
+				// lock holds is then the fallback font's: the real one splits
+				// words ("XLS / X"). A filtered view is never re-measured;
+				// it is once the search is cleared.
+				document.fonts.addEventListener( 'loadingdone', function () {
+					if ( ! shapeLocked ) {
+						lockShape();
+					} else if ( shapeFiltering ) {
+						shapeStale = true;
+					} else {
+						relockShape();
+					}
+				} );
+			}
+			if ( window.ResizeObserver ) {
+				new ResizeObserver( checkShapeWidth ).observe( root );
+			} else {
+				var shapeResizeTimer = null;
+				window.addEventListener( 'resize', function () {
+					window.clearTimeout( shapeResizeTimer );
+					shapeResizeTimer = window.setTimeout( checkShapeWidth, 150 );
+				} );
+			}
+		}
+
+		// Build search index: prefer inline JSON, fall back to DOM text. The
+		// island is a <script> and must be: the index sits at the END of the
+		// root, so a bare .fdk-index in a document's own content (the content
+		// column renders it inside a row) would be found first, and nobody
+		// without unfiltered_html can write a <script>.
 		var index = {};
-		var indexEl = root.querySelector( '.fdk-index' );
+		var indexEl = root.querySelector( 'script.fdk-index' );
 		if ( indexEl ) {
 			try {
 				JSON.parse( indexEl.textContent ).forEach( function ( item ) {
+					item.text = fold( item.text || '' );
 					index[ String( item.id ) ] = item;
 				} );
 			} catch ( e ) {
@@ -412,25 +1241,47 @@
 			if ( ! index[ id ] ) {
 				index[ id ] = {
 					id: id,
-					text: deaccent( row.textContent.toLowerCase() ),
+					text: fold( row.textContent ),
 					cats: ( row.getAttribute( 'data-cats' ) || '' ).split( ' ' ).filter( Boolean ),
 					tags: ( row.getAttribute( 'data-tags' ) || '' ).split( ' ' ).filter( Boolean ),
+					family: row.getAttribute( 'data-family' ) || '',
+					author: row.getAttribute( 'data-author' ) || '',
 					// ISO yyyy-mm-dd, so a lexicographic compare against the
 					// cutoff is a date compare — no Date parsing per row.
 					date: row.getAttribute( 'data-date' ) || ''
 				};
 			}
+			// The machine date the period and year filters compare on. The
+			// inline index carries the localised display date for the hover
+			// card; older markup carries only data-date. Either way it is
+			// ISO here.
+			if ( ! index[ id ].iso ) {
+				index[ id ].iso = row.getAttribute( 'data-date' ) || index[ id ].date || '';
+			}
 		} );
 
 		var state = {
-			query: deaccent( param( pkey( 'filedeck_s' ) ).toLowerCase() ),
+			query: fold( param( pkey( 'filedeck_s' ) ) ),
+			// The query parsed by the shared grammar. Parsed from the text as
+			// typed, not from `query`: folding lowercases, and OR is an
+			// operator only in capitals.
+			groups: parseQuery( param( pkey( 'filedeck_s' ) ) ),
 			// Arrays since 2.68.0. The URL stays a single comma-joined param per
 			// filter, so every link already in the wild parses to a one-element
 			// list and keeps working.
 			cats: listParam( pkey( 'filedeck_cat' ) ),
 			tags: listParam( pkey( 'filedeck_tag' ) ),
+			// Only values the control offers. A type or author pick in a URL
+			// for a library without that filter, or for a kind of file it does
+			// not hold, would otherwise narrow the list with nothing on screen
+			// saying so and no chip to take it off — and only in inline mode,
+			// since the server drops a family it does not know.
+			types: offered( typeSelect, listParam( pkey( 'filedeck_type' ) ) ),
+			authors: offered( authorSelect, listParam( pkey( 'filedeck_author' ) ) ),
 			// Day count. '' or 0 means any time.
 			period: parseInt( param( pkey( 'filedeck_period' ) ), 10 ) || 0,
+			// A four-digit year, or 0 for all years.
+			year: parseInt( param( pkey( 'filedeck_year' ) ), 10 ) || 0,
 			page: Math.max( 1, parseInt( param( pkey( 'filedeck_page' ) ), 10 ) || 1 ),
 			shown: perPage,
 			visible: rows.slice(),
@@ -454,6 +1305,8 @@
 		}
 		setMultiValues( catSelect, state.cats );
 		setMultiValues( tagSelect, state.tags );
+		setMultiValues( typeSelect, state.types );
+		setMultiValues( authorSelect, state.authors );
 		facetSelects.forEach( function ( sel ) {
 			var key = sel.getAttribute( 'data-facet-key' );
 			var v = listParam( pkey( 'filedeck_cf_' + key ) );
@@ -490,6 +1343,14 @@
 			return false;
 		}
 
+		// Any filter other than the search box narrowing the list. One list of
+		// them, so a filter added later cannot be left out of the empty-state
+		// message, the share link or the first fetch, as it could when each of
+		// those spelled the list out.
+		function anyFilterActive() {
+			return !! ( state.cats.length || state.tags.length || state.types.length || state.authors.length || state.period || state.year || anyFacetActive() );
+		}
+
 		// The button itself is created further down (it needs .fdk-controls);
 		// declared here so the helpers below can reach it before then.
 		var copyBtn = null;
@@ -499,7 +1360,7 @@
 		// input is what the URL is built from.
 		function hasShareState() {
 			var q = searchInput ? searchInput.value.trim() : '';
-			return !! ( q || state.cats.length || state.tags.length || anyFacetActive() || state.sorts.length || state.page > 1 );
+			return !! ( q || anyFilterActive() || state.sorts.length || state.page > 1 );
 		}
 
 		// Offering "Copy link" is only worth it once there IS a filtered view to
@@ -530,7 +1391,10 @@
 			q ? p.set( pkey( 'filedeck_s' ), q ) : p.delete( pkey( 'filedeck_s' ) );
 			state.cats.length ? p.set( pkey( 'filedeck_cat' ), state.cats.join( ',' ) ) : p.delete( pkey( 'filedeck_cat' ) );
 			state.tags.length ? p.set( pkey( 'filedeck_tag' ), state.tags.join( ',' ) ) : p.delete( pkey( 'filedeck_tag' ) );
+			state.types.length ? p.set( pkey( 'filedeck_type' ), state.types.join( ',' ) ) : p.delete( pkey( 'filedeck_type' ) );
+			state.authors.length ? p.set( pkey( 'filedeck_author' ), state.authors.join( ',' ) ) : p.delete( pkey( 'filedeck_author' ) );
 			state.period ? p.set( pkey( 'filedeck_period' ), String( state.period ) ) : p.delete( pkey( 'filedeck_period' ) );
+			state.year ? p.set( pkey( 'filedeck_year' ), String( state.year ) ) : p.delete( pkey( 'filedeck_year' ) );
 			facetSelects.forEach( function ( sel ) {
 				var key = sel.getAttribute( 'data-facet-key' );
 				var vals = state.facets[ key ] || [];
@@ -547,7 +1411,7 @@
 			state.sorts.length ? p.set( pkey( 'filedeck_sort' ), sortString() ) : p.delete( pkey( 'filedeck_sort' ) );
 			state.page > 1 ? p.set( pkey( 'filedeck_page' ), String( state.page ) ) : p.delete( pkey( 'filedeck_page' ) );
 			var qs = p.toString();
-			window.history.replaceState( null, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
+			window.history.replaceState( window.history.state, '', url.pathname + ( qs ? '?' + qs : '' ) + url.hash );
 			syncCopyBtn();
 		}
 
@@ -594,6 +1458,7 @@
 				activeChips.appendChild( chip( '\u201c' + q + '\u201d', function () {
 					searchInput.value = '';
 					state.query = '';
+					state.groups = [];
 					state.page = 1;
 					state.shown = perPage;
 					apply();
@@ -650,11 +1515,18 @@
 					searchInput.value = '';
 				}
 				state.query = '';
+				state.groups = [];
 				state.cats = [];
 				state.tags = [];
+				state.types = [];
+				state.authors = [];
 				state.period = 0;
 				if ( periodSelect ) {
 					periodSelect.value = '';
+				}
+				state.year = 0;
+				if ( yearSelect ) {
+					yearSelect.value = '';
 				}
 				state.facets = {};
 				state.ranges = {};
@@ -662,8 +1534,13 @@
 				state.shown = perPage;
 				apply();
 				fetchContent();
-				if ( searchInput ) {
+				// With the search box turned off there is nothing to land on,
+				// and this button is about to hide: stay in the library.
+				if ( searchField && ! searchField.hidden ) {
 					searchInput.focus();
+				} else {
+					root.setAttribute( 'tabindex', '-1' );
+					root.focus( { preventScroll: true } );
 				}
 			} );
 		}
@@ -671,9 +1548,9 @@
 		// Pro: search inside document contents via the server. contentIds is
 		// a map of ids whose file contents match the current query (or null
 		// when content search is inactive), merged with the metadata match.
-		var searchUrl = root.getAttribute( 'data-search-url' );
+		var searchUrl = routeFor( root, 'data-search-url', 'search' );
 		// Pro AI: semantic (meaning-based) search, OR'd with keyword/content.
-		var semanticUrl = root.getAttribute( 'data-semantic-url' );
+		var semanticUrl = routeFor( root, 'data-semantic-url', 'semantic' );
 		var contentIds = null;
 		// Page + snippet per matching document, when the server could locate the
 		// hit inside a PDF. Keyed by doc id; empty for metadata-only matches.
@@ -704,15 +1581,26 @@
 			}
 			var seq = ++contentSeq;
 			setSearching( true );
-			var body = JSON.stringify( { q: q, ids: allIds } );
+			// How many rows the metadata index already matches. The content
+			// route logs a query that its own index cannot match as a "content
+			// gap" — without this, every title-only hit read as a gap.
+			var metaHits = 0;
+			var qGroups = parseQuery( q );
+			rows.forEach( function ( row ) {
+				var it = index[ row.getAttribute( 'data-id' ) ];
+				if ( it && it.text && queryMatches( it.text, qGroups ) ) {
+					metaHits++;
+				}
+			} );
+			var body = JSON.stringify( { q: q, ids: allIds, meta_hits: metaHits } );
 			var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body };
 
 			// Query keyword-content and (when enabled) semantic in parallel,
 			// then union their ids so meaning-matches surface alongside
 			// literal ones.
-			var calls = [ fetch( searchUrl, opts ).then( okJson ) ];
+			var calls = [ restFetch( searchUrl, opts ).then( okJson ) ];
 			if ( semanticUrl ) {
-				calls.push( fetch( semanticUrl, opts ).then( okJson ) );
+				calls.push( restFetch( semanticUrl, opts ).then( okJson ) );
 			}
 			Promise.all( calls )
 				.then( function ( results ) {
@@ -827,7 +1715,7 @@
 			// No inline preview — send them to the file at that page. Browser
 			// PDF viewers honour #page=N; anything else just ignores the hash.
 			var link = row && row.querySelector( '.fdk-dl' );
-			var href = link && link.getAttribute( 'href' );
+			var href = link ? safeUrl( link.getAttribute( 'href' ) ) : '';
 			if ( href ) {
 				window.open( href.split( '#' )[ 0 ] + '#page=' + page, '_blank', 'noopener' );
 			}
@@ -862,13 +1750,28 @@
 			}
 		}
 
+		if ( yearSelect ) {
+			yearSelect.addEventListener( 'change', function () {
+				state.year = parseInt( yearSelect.value, 10 ) || 0;
+				state.page = 1;
+				state.shown = perPage;
+				apply();
+				fetchContent();
+			} );
+			if ( state.year ) {
+				yearSelect.value = String( state.year );
+			}
+		}
+
 		function matches( row, skipFacet ) {
 			var item = index[ row.getAttribute( 'data-id' ) ];
 			if ( ! item ) {
 				return true;
 			}
-			if ( state.query ) {
-				var metaHit = item.text.indexOf( state.query ) !== -1;
+			// A query of only operators or empty quotes parses to no groups and
+			// filters nothing, as an empty box does.
+			if ( state.query && state.groups.length ) {
+				var metaHit = queryMatches( item.text, state.groups );
 				var contentHit = contentIds && contentIds[ row.getAttribute( 'data-id' ) ];
 				if ( ! metaHit && ! contentHit ) {
 					return false;
@@ -884,10 +1787,23 @@
 			if ( 'tag' !== skipFacet && state.tags.length && ! anyOf( item.tags, state.tags ) ) {
 				return false;
 			}
+			// One family and one author per document, so these are a plain
+			// "is it one of the ticked ones". Author IDs compare as strings:
+			// the index carries numbers, the checkboxes strings.
+			if ( 'type' !== skipFacet && state.types.length && state.types.indexOf( String( item.family || '' ) ) === -1 ) {
+				return false;
+			}
+			if ( 'author' !== skipFacet && state.authors.length && state.authors.indexOf( String( item.author || '' ) ) === -1 ) {
+				return false;
+			}
+			var iso = item.iso || item.date || '';
 			if ( state.period > 0 ) {
-				if ( ! item.date || item.date < cutoffISO( state.period ) ) {
+				if ( ! iso || iso < cutoffISO( state.period ) ) {
 					return false;
 				}
+			}
+			if ( state.year > 0 && iso.slice( 0, 4 ) !== String( state.year ) ) {
+				return false;
 			}
 			for ( var fk in state.facets ) {
 				if ( ! state.facets.hasOwnProperty( fk ) || ! state.facets[ fk ] || ! state.facets[ fk ].length || fk === skipFacet ) {
@@ -942,6 +1858,16 @@
 			paintCounts( tagSelect, countOver( 'tag', function ( item ) {
 				return item.tags;
 			} ) );
+			if ( typeSelect ) {
+				paintCounts( typeSelect, countOver( 'type', function ( item ) {
+					return item.family ? [ String( item.family ) ] : null;
+				} ) );
+			}
+			if ( authorSelect ) {
+				paintCounts( authorSelect, countOver( 'author', function ( item ) {
+					return item.author ? [ String( item.author ) ] : null;
+				} ) );
+			}
 		}
 
 		// Count documents per value for one filter, ignoring that filter's own
@@ -1007,6 +1933,9 @@
 		var loadingMore = false; // A "Load more" append is in flight.
 
 		function applyServer( append ) {
+			if ( ! libraryUrl ) {
+				return; // No route to ask (see routeFor()): page 1 stays as it was rendered.
+			}
 			var seq = ++serverSeq;
 			if ( append ) {
 				loadingMore = true; // Block a second "Load more" until this settles.
@@ -1022,8 +1951,17 @@
 			if ( state.tags.length ) {
 				params.push( 'tag=' + encodeURIComponent( state.tags.join( ',' ) ) );
 			}
+			if ( state.types.length ) {
+				params.push( 'type=' + encodeURIComponent( state.types.join( ',' ) ) );
+			}
+			if ( state.authors.length ) {
+				params.push( 'author=' + encodeURIComponent( state.authors.join( ',' ) ) );
+			}
 			if ( state.period > 0 ) {
 				params.push( 'period=' + encodeURIComponent( String( state.period ) ) );
+			}
+			if ( state.year > 0 ) {
+				params.push( 'year=' + encodeURIComponent( String( state.year ) ) );
 			}
 			if ( state.sorts.length ) {
 				params.push( 'sort=' + encodeURIComponent( sortString() ) );
@@ -1050,18 +1988,10 @@
 				}
 			}
 			var url = libraryUrl + ( libraryUrl.indexOf( '?' ) === -1 ? '?' : '&' ) + params.join( '&' );
-			var opts = restNonce ? { headers: { 'X-WP-Nonce': restNonce } } : {};
 
 			setSearching( true );
-			fetch( url, opts )
+			restFetch( url )
 				.then( function ( r ) {
-					if ( r.status === 403 && restNonce ) {
-						// Stale nonce (long-cached page): retry once, anonymously.
-						restNonce = '';
-						return fetch( url ).then( function ( r2 ) {
-							return r2.ok ? r2.json() : null;
-						} );
-					}
 					return r.ok ? r.json() : null;
 				} )
 				.then( function ( data ) {
@@ -1097,8 +2027,10 @@
 				container.appendChild( tmp.firstChild );
 			}
 
-			// Merge hover-card/GA index entries for the fetched rows.
+			// Merge hover-card/GA index entries for the fetched rows, folded
+			// like the page's own so every entry's text is the same kind.
 			( data.index || [] ).forEach( function ( item ) {
+				item.text = fold( item.text || '' );
 				index[ String( item.id ) ] = item;
 			} );
 
@@ -1123,12 +2055,14 @@
 			applyServerTermCounts( data.terms );
 
 			var q = searchInput ? searchInput.value.trim() : '';
-			updateEmpty( state.total === 0, !! ( q || state.cats.length || state.tags.length || anyFacetActive() ) );
+			var srvFiltering = !! ( q || anyFilterActive() );
+			updateEmpty( state.total === 0, srvFiltering );
 			setCount( state.total, libraryTotal );
 			renderPagination();
 			updateBulkBar();
 			paintHits();
 			syncUrl();
+			holdShape( srvFiltering );
 		}
 
 		// Server mode: refresh facet-dropdown counts from the fragment response
@@ -1164,6 +2098,12 @@
 			if ( terms.tag ) {
 				paintCounts( tagSelect, terms.tag );
 			}
+			if ( terms.type ) {
+				paintCounts( typeSelect, terms.type );
+			}
+			if ( terms.author ) {
+				paintCounts( authorSelect, terms.author );
+			}
 		}
 
 		function apply() {
@@ -1176,7 +2116,7 @@
 			} );
 			recountFacets();
 
-			var filtering = !! ( state.query || state.cats.length || state.tags.length || anyFacetActive() );
+			var filtering = !! ( state.query || anyFilterActive() );
 
 			var start;
 			var end;
@@ -1192,8 +2132,9 @@
 				end = start + perPage;
 			}
 
-			// In folders layout we never paginate; show all matches.
-			if ( isFolders ) {
+			// In folders layout we never paginate; show all matches. Grouped
+			// libraries are sectioned the same way.
+			if ( isFolders || isGrouped ) {
 				start = 0;
 				end = Infinity;
 			}
@@ -1204,6 +2145,13 @@
 			state.visible.slice( start, end ).forEach( function ( row ) {
 				row.hidden = false;
 			} );
+
+			// Browse mode steps aside while a search or filter is on (see
+			// folderBox above), so the tree below can open every match.
+			if ( folderBox && browseFiltering !== filtering ) {
+				browseFiltering = filtering;
+				paintBrowse();
+			}
 
 			// Folder sections: hide empty folders; auto-open on active search.
 			if ( isFolders ) {
@@ -1221,15 +2169,46 @@
 				} );
 			}
 
+			if ( isGrouped ) {
+				root.querySelectorAll( '.fdk-group' ).forEach( function ( group ) {
+					group.hidden = ! Array.prototype.some.call(
+						group.querySelectorAll( rowSelector ),
+						function ( r ) {
+							return ! r.hidden;
+						}
+					);
+				} );
+			}
+
 			updateEmpty( state.visible.length === 0, filtering );
-			setCount( state.visible.length, rows.length );
+			// Folders and grouped sections repeat a document filed in two
+			// categories, so count documents, not rows.
+			if ( isFolders || isGrouped ) {
+				setCount( uniqueIds( state.visible ), uniqueIds( rows ) );
+			} else {
+				setCount( state.visible.length, rows.length );
+			}
 			renderPagination();
 			updateBulkBar();
 			syncUrl();
+			holdShape( filtering );
+		}
+
+		function uniqueIds( list ) {
+			var seen = {};
+			var n = 0;
+			list.forEach( function ( row ) {
+				var id = row.getAttribute( 'data-id' );
+				if ( ! seen[ id ] ) {
+					seen[ id ] = true;
+					n++;
+				}
+			} );
+			return n;
 		}
 
 		function renderPagination() {
-			if ( ! pagEl || isFolders ) {
+			if ( ! pagEl || isFolders || isGrouped ) {
 				return;
 			}
 			// Rebuilding the row drops focus to <body>, stranding a keyboard
@@ -1249,7 +2228,7 @@
 					var more = document.createElement( 'button' );
 					more.type = 'button';
 					more.className = 'fdk-page fdk-loadmore';
-					more.textContent = 'Load more (' + ( matchTotal - shown ) + ')';
+					more.textContent = l10nText( 'loadMore', 'Load more (%d)' ).replace( '%d', String( matchTotal - shown ) );
 					more.addEventListener( 'click', function ( e ) {
 						// A real click refills the auto-load budget; the
 						// observer's synthetic click (isTrusted false) must not,
@@ -1379,7 +2358,8 @@
 				// Server mode debounces longer: every settled keystroke is a
 				// network request, not a local filter.
 				debounceTimer = window.setTimeout( function () {
-					state.query = deaccent( searchInput.value.trim().toLowerCase() );
+					state.query = fold( searchInput.value.trim() );
+					state.groups = parseQuery( searchInput.value );
 					state.page = 1;
 					state.shown = perPage;
 					apply();
@@ -1409,6 +2389,12 @@
 		} );
 		onMultiChange( tagSelect, function ( v ) {
 			state.tags = v;
+		} );
+		onMultiChange( typeSelect, function ( v ) {
+			state.types = v;
+		} );
+		onMultiChange( authorSelect, function ( v ) {
+			state.authors = v;
 		} );
 		facetSelects.forEach( function ( sel ) {
 			onMultiChange( sel, function ( v ) {
@@ -1645,7 +2631,15 @@
 				if ( ! btn ) {
 					return;
 				}
-				var src = btn.getAttribute( 'data-src' );
+				// Every kind below ends in a src — an iframe given a
+				// "javascript:" one runs it in this page's origin — and a
+				// document's own content can carry a button like this one: no
+				// http(s) URL, no preview. The kinds that frame it are held to
+				// frameUrl() below.
+				var src = safeUrl( btn.getAttribute( 'data-src' ) );
+				if ( ! src ) {
+					return;
+				}
 				var kind = btn.getAttribute( 'data-kind' );
 				var body = previewModal.querySelector( '.fdk-preview-body' );
 				body.innerHTML = '';
@@ -1670,6 +2664,14 @@
 					if ( ! ( atPage > 0 ) ) {
 						atPage = 0;
 					}
+					// Somewhere on this site that is not a document (see
+					// frameUrl()): open it the way a link to it would, in a
+					// tab of its own, rather than in a frame on this page.
+					var frameSrc = frameUrl( src );
+					if ( ! frameSrc ) {
+						window.open( src, '_blank', 'noopener' );
+						return;
+					}
 					// Extension point. The Publish embed registers a renderer
 					// here because its iframe is sandboxed, and Chrome will not
 					// run its PDF viewer inside a sandboxed frame. Undefined
@@ -1678,17 +2680,20 @@
 					// is actually allowed to load.
 					if (
 						'function' === typeof window.filedeckPreviewRenderer &&
-						window.filedeckPreviewRenderer( body, src, atPage )
+						window.filedeckPreviewRenderer( body, frameSrc, atPage )
 					) {
 						previewModal.hidden = false;
 						document.body.classList.add( 'fdk-modal-open' );
 						return;
 					}
 					node = document.createElement( 'iframe' );
-					node.src = atPage > 0 ? src.split( '#' )[ 0 ] + '#page=' + atPage : src;
-					node.setAttribute( 'title', 'Document preview' );
+					node.src = atPage > 0 ? frameSrc.split( '#' )[ 0 ] + '#page=' + atPage : frameSrc;
+					node.setAttribute( 'title', l10nText( 'previewTitle', 'Document preview' ) );
 				}
 				body.appendChild( node );
+				if ( 'IFRAME' === node.tagName ) {
+					guardFrame( node );
+				}
 				previewModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
 			} );
@@ -1702,10 +2707,14 @@
 					return;
 				}
 				e.preventDefault();
+				var full = safeUrl( zoom.getAttribute( 'href' ) );
+				if ( ! full ) {
+					return;
+				}
 				var body = previewModal.querySelector( '.fdk-preview-body' );
 				body.innerHTML = '';
 				var img = document.createElement( 'img' );
-				img.src = zoom.getAttribute( 'href' );
+				img.src = full;
 				img.alt = '';
 				body.appendChild( img );
 				previewModal.hidden = false;
@@ -1717,6 +2726,15 @@
 		var leadModal = root.querySelector( '.fdk-lead-modal' );
 		var pendingDoc = null;
 		var pendingZip = false;
+		// A supporting file's id (data-file), so a lead submitted for it sends
+		// the visitor to that file rather than the document's main one.
+		var pendingFile = '';
+		function withPendingFile( url ) {
+			if ( ! pendingFile || ! url ) {
+				return url;
+			}
+			return url + ( url.indexOf( '?' ) === -1 ? '?' : '&' ) + 'file=' + encodeURIComponent( pendingFile );
+		}
 
 		// ---- Bot check (Turnstile) ----
 		// Registered before every other download gate so the chain runs
@@ -1733,14 +2751,25 @@
 			var bgMsg = botgateModal.querySelector( '.fdk-botgate-msg' );
 			var bgBusy = false;
 
+			// Turnstile and reCAPTCHA v2 expose the same two calls we use —
+			// render( el, { sitekey, callback } ) and reset( id ) — so one code
+			// path drives either. Resolved on each use rather than cached: the
+			// vendor script loads async and may not be there yet on first look.
+			function bgCaptcha() {
+				return 'recaptcha' === root.getAttribute( 'data-botgate-provider' )
+					? window.grecaptcha
+					: window.turnstile;
+			}
+
 			function bgFail( text ) {
 				bgBusy = false;
 				if ( bgMsg ) {
 					bgMsg.textContent = text || ( window.filedeckL10n && filedeckL10n.leadError ) || 'Something went wrong. Please try again.';
 					bgMsg.hidden = false;
 				}
-				if ( null !== bgWidgetId && window.turnstile ) {
-					window.turnstile.reset( bgWidgetId );
+				var cap = bgCaptcha();
+				if ( null !== bgWidgetId && cap ) {
+					cap.reset( bgWidgetId );
 				}
 			}
 
@@ -1748,8 +2777,13 @@
 				if ( bgBusy ) {
 					return;
 				}
+				var bgUrl = routeFor( root, 'data-botgate-url', 'botgate' );
+				if ( ! bgUrl ) {
+					bgFail();
+					return;
+				}
 				bgBusy = true;
-				fetch( root.getAttribute( 'data-botgate-url' ), {
+				fetch( bgUrl, {
 					method: 'POST',
 					credentials: 'same-origin',
 					headers: { 'Content-Type': 'application/json' },
@@ -1786,7 +2820,7 @@
 				// The zip button too: the /zip route runs the same per-document
 				// gate, and skipping the challenge there would produce an
 				// empty archive rather than a refusal.
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl, .fdk-zip-btn' ) : null;
 				if ( ! link ) {
 					return;
 				}
@@ -1804,17 +2838,18 @@
 				bgLink = link;
 				botgateModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
-				if ( ! window.turnstile || ! window.turnstile.render ) {
+				var captcha = bgCaptcha();
+				if ( ! captcha || ! captcha.render ) {
 					bgFail( ( window.filedeckL10n && filedeckL10n.leadError ) || 'The check could not load. Please reload the page.' );
 					return;
 				}
 				if ( null === bgWidgetId ) {
-					bgWidgetId = window.turnstile.render( botgateModal.querySelector( '.fdk-botgate-widget' ), {
+					bgWidgetId = captcha.render( botgateModal.querySelector( '.fdk-botgate-widget' ), {
 						sitekey: root.getAttribute( 'data-botgate-key' ),
 						callback: bgVerify
 					} );
 				} else {
-					window.turnstile.reset( bgWidgetId );
+					captcha.reset( bgWidgetId );
 				}
 			}, true );
 		}
@@ -1841,7 +2876,12 @@
 			}
 
 			function fgPoll() {
-				fetch( root.getAttribute( 'data-formgate-url' ), { credentials: 'same-origin' } )
+				var fgUrl = routeFor( root, 'data-formgate-url', 'formgate' );
+				if ( ! fgUrl ) {
+					fgStopPolling();
+					return;
+				}
+				fetch( fgUrl, { credentials: 'same-origin' } )
 					.then( function ( r ) { return r.ok ? r.json() : null; } )
 					.then( function ( d ) {
 						if ( ! d || ! d.granted ) {
@@ -1867,7 +2907,7 @@
 				if ( formgateOk ) {
 					return;
 				}
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl, .fdk-zip-btn' ) : null;
 				if ( ! link ) {
 					return;
 				}
@@ -1898,6 +2938,218 @@
 			} );
 		}
 
+		// ---- Mailing-list (subscriber) gate ----
+		// Per document, unlike the gates above, so the markup carries no
+		// marker: a click first asks the status route whether the document
+		// (or, for the zip, any selected one) is subscribers-only. Not gated,
+		// or already verified: the click goes on to the next gate untouched.
+		// Registered before the terms gate because that one navigates by
+		// itself instead of replaying the click.
+		var listgateOn = root.getAttribute( 'data-listgate' ) === '1';
+		var listgateModal = root.querySelector( '.fdk-listgate-modal' );
+
+		if ( listgateOn && listgateModal ) {
+			var lgOk = false;
+			var lgPass = null;
+			var lgEl = null;
+			var lgTimer = null;
+			var lgBusy = false;
+			var lgForm = listgateModal.querySelector( '.fdk-listgate-form' );
+			var lgMsg = listgateModal.querySelector( '.fdk-listgate-msg' );
+			var lgSub = listgateModal.querySelector( '.fdk-listgate-subscribe' );
+			var lgOptin = listgateModal.querySelector( '.fdk-listgate-optin' );
+			var lgEmailMode = 'typed' !== root.getAttribute( 'data-listgate-mode' );
+			// Document sets the server has said are not gated: asked once.
+			var lgFree = {};
+
+			function lgUrl( query ) {
+				var u = routeFor( root, 'data-listgate-url', 'listgate' );
+				return u && query ? u + ( u.indexOf( '?' ) === -1 ? '?' : '&' ) + query : u;
+			}
+
+			function lgSay( text ) {
+				if ( lgMsg ) {
+					lgMsg.textContent = text || ( window.filedeckL10n && filedeckL10n.leadError ) || 'Something went wrong. Please try again.';
+					lgMsg.hidden = false;
+				}
+			}
+
+			function lgStopPolling() {
+				if ( lgTimer ) {
+					clearInterval( lgTimer );
+					lgTimer = null;
+				}
+			}
+
+			// Verified: close the dialog and hand the click back to the chain.
+			function lgUnlock() {
+				lgOk = true;
+				lgStopPolling();
+				closeModals();
+				if ( lgEl ) {
+					lgPass = lgEl;
+					lgEl.click();
+				}
+			}
+
+			// Email mode: the emailed link sets the grant in this browser
+			// (usually another tab), so watch for it while the dialog is open.
+			function lgPoll() {
+				var u = lgUrl( '' );
+				if ( ! u ) {
+					lgStopPolling();
+					return;
+				}
+				restFetch( u, { credentials: 'same-origin' } )
+					.then( function ( r ) { return r.ok ? r.json() : null; } )
+					.then( function ( d ) {
+						if ( d && d.granted ) {
+							lgUnlock();
+						}
+					} )
+					.catch( function () {} );
+			}
+
+			function lgOpen( el ) {
+				lgEl = el;
+				if ( lgMsg ) {
+					lgMsg.hidden = true;
+				}
+				listgateModal.hidden = false;
+				document.body.classList.add( 'fdk-modal-open' );
+				var input = listgateModal.querySelector( 'input[type="email"]' );
+				if ( input ) {
+					input.focus();
+				}
+			}
+
+			root.addEventListener( 'click', function ( e ) {
+				if ( lgOk ) {
+					return;
+				}
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl, .fdk-zip-btn' ) : null;
+				if ( ! link ) {
+					return;
+				}
+				if ( lgPass === link ) {
+					lgPass = null; // Our own replay: let it through to the next gate.
+					return;
+				}
+				var isZip = link.classList.contains( 'fdk-zip-btn' );
+				var docs = isZip ? selectedIds().join( ',' ) : ( link.getAttribute( 'data-doc' ) || '' );
+				if ( ! docs || lgFree[ docs ] ) {
+					return;
+				}
+				e.preventDefault();
+				// Same-element capture listeners: keep the gates sequential.
+				e.stopImmediatePropagation();
+				var u = lgUrl( 'docs=' + encodeURIComponent( docs ) );
+				if ( ! u ) {
+					return;
+				}
+				restFetch( u, { credentials: 'same-origin' } )
+					.then( function ( r ) { return r.ok ? r.json() : null; } )
+					.then( function ( d ) {
+						if ( d && d.granted ) {
+							lgOk = true;
+						}
+						if ( d && ! d.gated ) {
+							lgFree[ docs ] = true;
+						}
+						if ( d && ( d.granted || ! d.gated ) ) {
+							lgPass = link;
+							link.click();
+							return;
+						}
+						lgOpen( link );
+						if ( ! d ) {
+							lgSay();
+						}
+					} )
+					.catch( function () {
+						lgOpen( link );
+						lgSay();
+					} );
+			}, true );
+
+			function lgSubmit( path ) {
+				var input = listgateModal.querySelector( 'input[type="email"]' );
+				var email = input ? input.value.trim() : '';
+				var u = lgUrl( '' );
+				if ( lgBusy || ! email || ! u ) {
+					if ( input && ! email ) {
+						input.focus();
+					}
+					return;
+				}
+				lgBusy = true;
+				if ( lgMsg ) {
+					lgMsg.hidden = true;
+				}
+				restFetch( u + path, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify( { email: email, return: window.location.href } )
+				} )
+					.then( function ( r ) {
+						return r.json().catch( function () { return null; } ).then( function ( d ) {
+							return { ok: r.ok, data: d };
+						} );
+					} )
+					.then( function ( res ) {
+						lgBusy = false;
+						var d = res.data || {};
+						if ( ! res.ok ) {
+							lgSay( d.message );
+							return;
+						}
+						if ( d.granted ) {
+							lgUnlock();
+							return;
+						}
+						lgSay( d.message );
+						// Offer to subscribe wherever the answer might be "not yet".
+						if ( lgSub && ( 'none' === d.state || 'sent' === d.state ) && '' === path ) {
+							lgSub.hidden = false;
+							if ( lgOptin ) {
+								lgOptin.hidden = false;
+							}
+						}
+						if ( lgEmailMode ) {
+							lgStopPolling();
+							lgTimer = setInterval( lgPoll, 3000 );
+						}
+					} )
+					.catch( function () {
+						lgBusy = false;
+						lgSay();
+					} );
+			}
+
+			if ( lgForm ) {
+				lgForm.addEventListener( 'submit', function ( e ) {
+					e.preventDefault();
+					lgSubmit( '' );
+				} );
+			}
+			if ( lgSub ) {
+				lgSub.addEventListener( 'click', function () {
+					lgSubmit( '/subscribe' );
+				} );
+			}
+			listgateModal.addEventListener( 'click', function ( e ) {
+				if ( e.target.closest && e.target.closest( '.fdk-modal-close' ) ) {
+					lgStopPolling();
+				}
+			} );
+			document.addEventListener( 'keydown', function ( e ) {
+				if ( 'Escape' === e.key ) {
+					lgStopPolling();
+				}
+			} );
+		}
+
 		// ---- Terms-agreement gate ----
 		// The server refuses any download without an acceptance token, so this
 		// intercepts first and hands the token on. When lead capture is also
@@ -1921,6 +3173,7 @@
 		if ( termsOn && termsModal ) {
 			var termsPendingHref = '';
 			var termsPendingDoc = null;
+			var termsPendingFile = '';
 			var termsPendingZip = false;
 
 			// Capture phase: run ahead of the lead handler bound on the same root.
@@ -1931,7 +3184,7 @@
 				if ( termsToken ) {
 					return; // Already agreed this page view (the cookie covers the rest).
 				}
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, .fdk-zip-btn' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl, .fdk-zip-btn' ) : null;
 				if ( ! link ) {
 					return;
 				}
@@ -1943,8 +3196,10 @@
 				// See the bot gate above: same-element capture listeners, so
 				// only stopImmediatePropagation keeps the gates sequential.
 				e.stopImmediatePropagation();
-				termsPendingHref = link.getAttribute( 'href' ) || '';
+				// Where the visitor is sent once they agree: http(s) only.
+				termsPendingHref = safeUrl( link.getAttribute( 'href' ) );
 				termsPendingDoc = link.getAttribute( 'data-doc' );
+				termsPendingFile = link.getAttribute( 'data-file' ) || '';
 				termsModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
 				var box = termsModal.querySelector( 'input[type="checkbox"]' );
@@ -1965,7 +3220,7 @@
 				if ( termsMsg ) {
 					termsMsg.hidden = true;
 				}
-				fetch( root.getAttribute( 'data-terms-url' ), {
+				routeFetch( 'data-terms-url', 'terms', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify( { doc: parseInt( termsPendingDoc, 10 ) || 0 } )
@@ -1991,6 +3246,7 @@
 						if ( leadsOn && leadModal ) {
 							// Hand off: the lead flow now owns the click.
 							pendingDoc = termsPendingZip ? null : termsPendingDoc;
+							pendingFile = termsPendingZip ? '' : termsPendingFile;
 							pendingZip = termsPendingZip;
 							leadModal.hidden = false;
 							document.body.classList.add( 'fdk-modal-open' );
@@ -2006,7 +3262,9 @@
 							requestZip( '' );
 							return;
 						}
-						window.location.href = withTermsToken( termsPendingHref );
+						if ( termsPendingHref ) {
+							window.location.href = withTermsToken( termsPendingHref );
+						}
 					} )
 					.catch( function () {
 						termsBusy = false;
@@ -2019,12 +3277,13 @@
 		}
 		if ( leadsOn && leadModal ) {
 			root.addEventListener( 'click', function ( e ) {
-				var link = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				var link = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl' ) : null;
 				if ( ! link ) {
 					return;
 				}
 				e.preventDefault();
 				pendingDoc = link.getAttribute( 'data-doc' );
+				pendingFile = link.getAttribute( 'data-file' ) || '';
 				pendingZip = false;
 				leadModal.hidden = false;
 				document.body.classList.add( 'fdk-modal-open' );
@@ -2068,7 +3327,7 @@
 					name: form.querySelector( '[name="name"]' ).value,
 					email: form.querySelector( '[name="email"]' ).value
 				};
-				fetch( root.getAttribute( 'data-lead-url' ), {
+				routeFetch( 'data-lead-url', 'lead', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify( payload )
@@ -2080,10 +3339,13 @@
 					} )
 					.then( function ( res ) {
 						var data = res.data;
+						// The download the answer names is where the visitor is
+						// sent: http(s) only, whoever answered.
+						var dest = data ? safeUrl( data.url ) : '';
 						// A non-2xx (rate limit, expiry) or a body with no token/url is
 						// a failure — surface it and keep the modal open, never silently
 						// close and swallow the visitor's click.
-						if ( ! res.ok || ! data || ( ! data.token && ! data.url ) ) {
+						if ( ! res.ok || ! data || ( ! data.token && ! dest ) ) {
 							showLeadError( data && data.message );
 							doneBusy();
 							return;
@@ -2093,8 +3355,8 @@
 						closeModals();
 						if ( wasZip && data.token ) {
 							requestZip( data.token );
-						} else if ( data.url ) {
-							window.location.href = withTermsToken( data.url );
+						} else if ( dest ) {
+							window.location.href = withTermsToken( withPendingFile( dest ) );
 						}
 						doneBusy();
 					} )
@@ -2221,7 +3483,7 @@
 			}
 			var label = zb.textContent;
 			zb.disabled = true;
-			fetch( root.getAttribute( 'data-zip-url' ), {
+			routeFetch( 'data-zip-url', 'zip', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify( leadToken ? { ids: ids, fdk_lt: leadToken } : { ids: ids } )
@@ -2269,6 +3531,7 @@
 				if ( leadsOn && leadModal ) {
 					pendingZip = true;
 					pendingDoc = null;
+					pendingFile = '';
 					leadModal.hidden = false;
 					document.body.classList.add( 'fdk-modal-open' );
 					var first = leadModal.querySelector( 'input' );
@@ -2310,8 +3573,8 @@
 			copyBtn = document.createElement( 'button' );
 			copyBtn.type = 'button';
 			copyBtn.className = 'fdk-copy-link';
-			copyBtn.textContent = 'Copy link';
-			copyBtn.setAttribute( 'aria-label', 'Copy a link to this filtered view' );
+			copyBtn.textContent = l10nText( 'copyLink', 'Copy link' );
+			copyBtn.setAttribute( 'aria-label', l10nText( 'copyLinkLabel', 'Copy a link to this filtered view' ) );
 			// Hidden until something is actually filtered. syncUrl() has not
 			// necessarily run yet — a pristine server-mode library skips the
 			// initial apply() entirely — so set the state here too.
@@ -2321,7 +3584,7 @@
 				var text = window.location.href;
 				var done = function () {
 					var prev = copyBtn.textContent;
-					copyBtn.textContent = 'Copied!';
+					copyBtn.textContent = l10nText( 'copied', 'Copied!' );
 					window.setTimeout( function () {
 						copyBtn.textContent = prev;
 					}, 1500 );
@@ -2384,11 +3647,12 @@
 			}
 			var card = ensureCard();
 			var meta = [ item.cat, item.type, item.size, item.date ].filter( Boolean ).join( ' · ' );
+			var thumb = safeUrl( item.thumb );
 			card.innerHTML =
-				( item.thumb ? '<div class="fdk-hc-thumb"><img alt="" /></div>' : '' ) +
+				( thumb ? '<div class="fdk-hc-thumb"><img alt="" /></div>' : '' ) +
 				'<div class="fdk-hc-body"><div class="fdk-hc-title"></div><div class="fdk-hc-meta"></div></div>';
-			if ( item.thumb ) {
-				card.querySelector( '.fdk-hc-thumb img' ).src = item.thumb;
+			if ( thumb ) {
+				card.querySelector( '.fdk-hc-thumb img' ).src = thumb;
 			}
 			card.querySelector( '.fdk-hc-title' ).textContent = item.title;
 			card.querySelector( '.fdk-hc-meta' ).textContent = meta;
@@ -2460,7 +3724,7 @@
 			};
 
 			root.addEventListener( 'click', function ( e ) {
-				var dl = e.target.closest ? e.target.closest( 'a.fdk-dl' ) : null;
+				var dl = e.target.closest ? e.target.closest( 'a.fdk-dl, a.fdk-title-dl' ) : null;
 				if ( dl ) {
 					var id = dl.getAttribute( 'data-doc' ) || '';
 					var item = id ? index[ id ] : null;
@@ -2502,11 +3766,12 @@
 			}
 		}
 
-		if ( serverMode && ! ( ( searchInput && searchInput.value.trim() ) || state.cats.length || state.tags.length || anyFacetActive() || state.sorts.length || state.page > 1 ) ) {
+		if ( serverMode && ! ( ( searchInput && searchInput.value.trim() ) || anyFilterActive() || state.sorts.length || state.page > 1 ) ) {
 			// Page 1 is already server-rendered; no fetch needed until the
 			// visitor searches, filters, sorts or pages.
 			setCount( libraryTotal, libraryTotal );
 			renderPagination();
+			holdShape( false );
 		} else {
 			apply();
 		}
@@ -2589,7 +3854,7 @@
 	 * friends always come back normalised as rgb(). Let the browser parse it.
 	 *
 	 * @param {Element} el Element carrying the match-theme preset.
-	 * @return {{accent:?Array, surface:?Array, ink:?Array}} Resolved colours.
+	 * @return {{accent:?Array, surface:?Array, ink:?Array, accent2:?Array}} Colours.
 	 */
 	function fdkResolveTokens( el ) {
 		var probe = document.createElement( 'span' );
@@ -2598,12 +3863,14 @@
 		probe.style.color = 'var(--fdk-accent)';
 		probe.style.backgroundColor = 'var(--fdk-surface)';
 		probe.style.borderTopColor = 'var(--fdk-ink)';
+		probe.style.outlineColor = 'var(--fdk-accent-2)';
 		el.appendChild( probe );
 		var cs = window.getComputedStyle( probe );
 		var out = {
 			accent: fdkParseRgb( cs.color ),
 			surface: fdkParseRgb( cs.backgroundColor ),
-			ink: fdkParseRgb( cs.borderTopColor )
+			ink: fdkParseRgb( cs.borderTopColor ),
+			accent2: fdkParseRgb( cs.outlineColor )
 		};
 		el.removeChild( probe );
 		return out;
@@ -2642,6 +3909,15 @@
 				return;
 			}
 			if ( fdkContrast( t.accent, t.surface ) >= FDK_MIN_CONTRAST ) {
+				return;
+			}
+			// Try the theme's SECOND brand colour before giving up on colour
+			// altogether. Measured on two live Kadence sites: the first palette
+			// slot was too pale, and falling straight through to the text colour
+			// produced a black-and-white library that reads as "nothing
+			// happened" rather than "matched to your site".
+			if ( t.accent2 && fdkContrast( t.accent2, t.surface ) >= FDK_MIN_CONTRAST ) {
+				el.style.setProperty( '--fdk-accent', 'var(--fdk-accent-2)' );
 				return;
 			}
 			if ( t.ink && fdkContrast( t.ink, t.surface ) >= FDK_MIN_CONTRAST ) {
@@ -2708,6 +3984,320 @@
 		filedeckInit( document );
 	}
 
+	// ---- Share a document: the per-row Share button + its menu ----
+	//
+	// Delegated on the document, not per library: the button also sits in the
+	// single document page's download block, where there is no .filedeck
+	// root, and rows that arrive later (server-mode pages, infinite scroll)
+	// must work without re-binding. One menu element, built on first open and
+	// re-filled per document, appended to <body> so a fixed-height library or
+	// an overflow-hidden card cannot clip it.
+	( function () {
+		var menu = null;
+		var opener = null;
+		var copyTimer = null;
+		var openedAt = 0;
+
+		function networks() {
+			var list = window.filedeckL10n && filedeckL10n.shareNetworks;
+			return Array.isArray( list ) ? list : [];
+		}
+
+		// The link a Share button hands out: copied, sent to a network, or
+		// passed to the share sheet. A document's own content can carry a
+		// button dressed like ours, so http(s) only (see safeUrl()).
+		function shareUrl( btn ) {
+			return btn ? safeUrl( btn.getAttribute( 'data-share-url' ) ) : '';
+		}
+
+		function fill( url, title ) {
+			var encUrl = encodeURIComponent( url );
+			var encTitle = encodeURIComponent( title );
+			menu.innerHTML = '';
+			networks().forEach( function ( net ) {
+				if ( ! net || ! net.key || ! net.label ) {
+					return;
+				}
+				var item;
+				if ( 'copy' === net.key ) {
+					item = document.createElement( 'button' );
+					item.type = 'button';
+					item.setAttribute( 'data-share', 'copy' );
+				} else if ( 'native' === net.key ) {
+					// Only where the browser has a share sheet to open; a
+					// "Share…" that does nothing on desktop Chrome is worse
+					// than its absence.
+					if ( ! navigator.share ) {
+						return;
+					}
+					item = document.createElement( 'button' );
+					item.type = 'button';
+					item.setAttribute( 'data-share', 'native' );
+				} else {
+					// A URL template on a scheme we open. The server already
+					// filtered these; this is the belt to that brace.
+					var href = String( net.url || '' );
+					if ( ! /^(https?:\/\/|mailto:)/i.test( href ) ) {
+						return;
+					}
+					href = href.split( '{url}' ).join( encUrl ).split( '{title}' ).join( encTitle );
+					item = document.createElement( 'a' );
+					item.href = href;
+					item.setAttribute( 'data-share', net.key );
+					if ( /^https?:/i.test( href ) ) {
+						item.target = '_blank';
+						item.rel = 'noopener noreferrer';
+					}
+				}
+				item.className = 'fdk-share-item';
+				item.setAttribute( 'role', 'menuitem' );
+				item.textContent = net.label;
+				var li = document.createElement( 'li' );
+				li.setAttribute( 'role', 'none' );
+				li.appendChild( item );
+				menu.appendChild( li );
+			} );
+		}
+
+		function ensureMenu() {
+			if ( menu ) {
+				return menu;
+			}
+			menu = document.createElement( 'ul' );
+			menu.className = 'fdk-share-pop';
+			menu.setAttribute( 'role', 'menu' );
+			menu.setAttribute( 'aria-label', l10nText( 'shareMenu', 'Share this document' ) );
+			menu.hidden = true;
+			document.body.appendChild( menu );
+			return menu;
+		}
+
+		function items() {
+			return Array.prototype.slice.call( menu.querySelectorAll( '.fdk-share-item' ) );
+		}
+
+		function position( btn ) {
+			var rect = btn.getBoundingClientRect();
+			var scrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+			var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+			var left = rect.left + scrollX;
+			var top = rect.bottom + scrollY + 6;
+			var w = menu.offsetWidth;
+			var h = menu.offsetHeight;
+			// Keep it on screen: flip left when it would run off the right
+			// edge, flip above when there is no room below. A right-to-left
+			// page starts it from the button's right edge instead.
+			if ( 'rtl' === window.getComputedStyle( btn ).direction ) {
+				left = rect.right + scrollX - w;
+				if ( rect.right - w < 8 ) {
+					left = Math.min( rect.left + scrollX, window.innerWidth + scrollX - 8 - w );
+				}
+				left = Math.max( 8 + scrollX, left );
+			} else if ( rect.left + w > window.innerWidth - 8 ) {
+				left = Math.max( 8 + scrollX, rect.right + scrollX - w );
+			}
+			if ( rect.bottom + 6 + h > window.innerHeight - 8 && rect.top - 6 - h > 8 ) {
+				top = rect.top + scrollY - 6 - h;
+			}
+			menu.style.left = left + 'px';
+			menu.style.top = top + 'px';
+		}
+
+		function close( restoreFocus ) {
+			if ( ! menu || menu.hidden ) {
+				return;
+			}
+			menu.hidden = true;
+			menu.removeAttribute( 'data-scheme' );
+			if ( copyTimer ) {
+				window.clearTimeout( copyTimer );
+				copyTimer = null;
+			}
+			var was = opener;
+			opener = null;
+			if ( was ) {
+				was.setAttribute( 'aria-expanded', 'false' );
+				if ( restoreFocus && was.focus ) {
+					was.focus();
+				}
+			}
+		}
+
+		function open( btn ) {
+			ensureMenu();
+			var url = shareUrl( btn );
+			var title = btn.getAttribute( 'data-share-title' ) || document.title;
+			if ( ! url ) {
+				return;
+			}
+			fill( url, title );
+			if ( ! items().length ) {
+				return;
+			}
+			// Inherit the library's colour scheme: the menu lives in <body>,
+			// outside the root the --fdk-* tokens are set on.
+			var scoped = btn.closest( '[data-scheme]' );
+			if ( scoped ) {
+				menu.setAttribute( 'data-scheme', scoped.getAttribute( 'data-scheme' ) );
+			}
+			opener = btn;
+			openedAt = Date.now();
+			btn.setAttribute( 'aria-expanded', 'true' );
+			menu.hidden = false;
+			position( btn );
+			// preventScroll: focusing the first item must not scroll the page,
+			// because a scroll is what folds the menu away (below) — without
+			// it a menu opened near the fold would close itself as it opened.
+			try {
+				items()[ 0 ].focus( { preventScroll: true } );
+			} catch ( err ) {
+				items()[ 0 ].focus();
+			}
+		}
+
+		function copy( item ) {
+			var url = shareUrl( opener );
+			if ( ! url ) {
+				return;
+			}
+			var label = item.textContent;
+			var done = function ( ok ) {
+				item.textContent = ok ? l10nText( 'shareCopied', 'Link copied' ) : l10nText( 'shareCopyFail', 'Could not copy — select the link and copy it yourself.' );
+				item.classList.toggle( 'is-done', !! ok );
+				copyTimer = window.setTimeout( function () {
+					item.textContent = label;
+					item.classList.remove( 'is-done' );
+					if ( ok ) {
+						close( true );
+					}
+				}, 1200 );
+			};
+			if ( navigator.clipboard && navigator.clipboard.writeText ) {
+				navigator.clipboard.writeText( url ).then( function () {
+					done( true );
+				}, function () {
+					done( fallbackCopy( url ) );
+				} );
+			} else {
+				done( fallbackCopy( url ) );
+			}
+		}
+
+		function fallbackCopy( text ) {
+			var ta = document.createElement( 'textarea' );
+			ta.value = text;
+			ta.setAttribute( 'readonly', '' );
+			ta.style.position = 'absolute';
+			ta.style.left = '-9999px';
+			document.body.appendChild( ta );
+			ta.select();
+			var ok = false;
+			try {
+				ok = document.execCommand( 'copy' );
+			} catch ( err ) {
+				ok = false;
+			}
+			document.body.removeChild( ta );
+			return ok;
+		}
+
+		function nativeShare() {
+			var url = shareUrl( opener );
+			var title = opener ? opener.getAttribute( 'data-share-title' ) : '';
+			if ( ! url || ! navigator.share ) {
+				return;
+			}
+			close( false );
+			navigator.share( { title: title, url: url } )[ 'catch' ]( function () {} );
+		}
+
+		document.addEventListener( 'click', function ( e ) {
+			var t = e.target;
+			if ( ! t || ! t.closest ) {
+				return;
+			}
+			var btn = t.closest( '.fdk-share-btn' );
+			if ( btn ) {
+				e.preventDefault();
+				if ( opener === btn ) {
+					close( true );
+				} else {
+					close( false );
+					open( btn );
+				}
+				return;
+			}
+			if ( ! menu || menu.hidden ) {
+				return;
+			}
+			var item = t.closest( '.fdk-share-item' );
+			if ( item && menu.contains( item ) ) {
+				var kind = item.getAttribute( 'data-share' );
+				if ( 'copy' === kind ) {
+					e.preventDefault();
+					copy( item );
+				} else if ( 'native' === kind ) {
+					e.preventDefault();
+					nativeShare();
+				} else {
+					// A real link: let it open, then put the menu away.
+					close( false );
+				}
+				return;
+			}
+			if ( ! menu.contains( t ) ) {
+				close( false );
+			}
+		} );
+
+		document.addEventListener( 'keydown', function ( e ) {
+			if ( ! menu || menu.hidden ) {
+				return;
+			}
+			if ( 'Escape' === e.key ) {
+				e.preventDefault();
+				close( true );
+				return;
+			}
+			var list = items();
+			var i = list.indexOf( document.activeElement );
+			if ( 'ArrowDown' === e.key || 'ArrowUp' === e.key ) {
+				e.preventDefault();
+				var next = 'ArrowDown' === e.key ? ( i + 1 ) % list.length : ( i - 1 + list.length ) % list.length;
+				list[ next ].focus();
+			} else if ( 'Home' === e.key ) {
+				e.preventDefault();
+				list[ 0 ].focus();
+			} else if ( 'End' === e.key ) {
+				e.preventDefault();
+				list[ list.length - 1 ].focus();
+			} else if ( 'Tab' === e.key ) {
+				// Tabbing out of the menu is leaving it.
+				close( false );
+			}
+		} );
+
+		// The menu is anchored to where the button WAS; rather than chase it,
+		// fold it away when the page moves under it.
+		window.addEventListener( 'resize', function () {
+			close( false );
+		} );
+		document.addEventListener( 'scroll', function ( e ) {
+			if ( ! menu || menu.hidden ) {
+				return;
+			}
+			// A browser that ignores preventScroll still nudges the page on
+			// focus; give the open a moment before a scroll counts.
+			if ( Date.now() - openedAt < 300 ) {
+				return;
+			}
+			if ( e.target && e.target.nodeType === 1 && menu.contains( e.target ) ) {
+				return;
+			}
+			close( false );
+		}, true );
+	}() );
+
 	// Inline embed full-screen toggle. Delegated on the document because embeds
 	// appear on pages with no .filedeck library container at all.
 	document.addEventListener( 'click', function ( e ) {
@@ -2759,7 +4349,15 @@
 			return;
 		}
 		dialog.querySelectorAll( '[data-fdk-src]:not(.fdk-pdfjs)' ).forEach( function ( media ) {
-			media.src = media.getAttribute( 'data-fdk-src' );
+			// An iframe given a "javascript:" src runs it in this page's
+			// origin, and anyone who can publish a post can write this
+			// markup: http(s) only, and anything but an image or a player
+			// is held to frameUrl() as the frame it would be.
+			var raw = media.getAttribute( 'data-fdk-src' );
+			var mediaSrc = /^(IMG|AUDIO|VIDEO)$/.test( media.tagName ) ? safeUrl( raw ) : frameUrl( raw );
+			if ( mediaSrc ) {
+				media.src = mediaSrc;
+			}
 			media.removeAttribute( 'data-fdk-src' );
 		} );
 		dialog.showModal();

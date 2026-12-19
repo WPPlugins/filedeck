@@ -103,23 +103,51 @@ class FileDeck_Query {
 	 *     Optional companion to the above: group ids the visitor belongs to, so
 	 *     a document shared with a group is visible to its members. Omitted or
 	 *     empty for anonymous visitors, which leaves the clause unchanged.
+	 * - `assigned_plans => string[]`
+	 *     The same again for membership plans the visitor holds
+	 *     (`provider:id`, see FileDeck_Memberships). Kept in step with
+	 *     can_view() by both being derived from plans_for_user().
 	 * - `visibility_not_in => string[]`
 	 *     No `_filedeck_visibility`, or one whose value is outside the given
 	 *     list. The SQL counterpart of the per-row access check, needed because
 	 *     paginated totals must be computable in the query.
+	 * - `not_sample => true`
+	 *     No `_filedeck_sample` marker. The sample library is for whoever is
+	 *     building the site, never for its visitors (see
+	 *     FileDeck_Sample_Content::visible_to_current_user()).
+	 * - `file_family => array{values: string[], link: bool, other_blank: bool}`
+	 *     A visitor's file-type filter pick (FileDeck_Render::family_clause()):
+	 *     a stored `_filedeck_file_type` among `values`, OR (link) no stored
+	 *     type, no attached file and an external URL, OR (other_blank) no
+	 *     stored type and either a file or no URL. The three arms are
+	 *     FileDeck_Post_Type::type_family() written in SQL. An empty pick
+	 *     matches nothing, as a filter on a family nothing belongs to should.
 	 *
 	 * @param string   $where Existing WHERE.
 	 * @param WP_Query $query Query.
 	 * @return string
 	 */
 	public static function apply( $where, $query ) {
-		global $wpdb;
-
 		$clauses = $query->get( self::VAR );
 		if ( empty( $clauses ) || ! is_array( $clauses ) ) {
 			return $where;
 		}
+		return $where . self::where_sql( $clauses );
+	}
 
+	/**
+	 * The SQL for declared clauses (see apply()), each beginning " AND ", on
+	 * the unaliased posts table. For a caller that has to combine the rules
+	 * with something WP_Query cannot express, such as the Documents list's
+	 * "mine, or one of these" (FileDeck_Access::documents_list_where()).
+	 *
+	 * @param array $clauses Clauses, as for apply().
+	 * @return string
+	 */
+	public static function where_sql( $clauses ) {
+		global $wpdb;
+
+		$where = '';
 		$posts = $wpdb->posts;
 		$meta  = $wpdb->postmeta;
 
@@ -147,6 +175,13 @@ class FileDeck_Query {
 			);
 		}
 
+		if ( ! empty( $clauses['not_sample'] ) ) {
+			$where .= $wpdb->prepare(
+				" AND NOT EXISTS ( SELECT 1 FROM {$meta} fdk_smp WHERE fdk_smp.post_id = {$posts}.ID AND fdk_smp.meta_key = %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names from $wpdb.
+				'_filedeck_sample'
+			);
+		}
+
 		if ( isset( $clauses['users_unless_assigned'] ) ) {
 			$sql = " AND ( NOT EXISTS ( SELECT 1 FROM {$meta} fdk_uv WHERE fdk_uv.post_id = {$posts}.ID AND fdk_uv.meta_key = %s AND fdk_uv.meta_value = %s )"
 				. " OR EXISTS ( SELECT 1 FROM {$meta} fdk_ua WHERE fdk_ua.post_id = {$posts}.ID AND fdk_ua.meta_key = %s AND fdk_ua.meta_value = %s )";
@@ -170,6 +205,22 @@ class FileDeck_Query {
 					$args[] = (string) $gid;
 				}
 			}
+			// A fourth arm for membership plans, on the same terms as groups:
+			// can_view() lets a plan-holder open the document, so the listing
+			// has to show it or the member is told the library is empty.
+			$plans = array();
+			if ( isset( $clauses['assigned_plans'] ) && class_exists( 'FileDeck_Memberships' ) ) {
+				$plans = FileDeck_Memberships::sanitize_keys( $clauses['assigned_plans'] );
+			}
+			if ( $plans ) {
+				$placeholders = implode( ', ', array_fill( 0, count( $plans ), '%s' ) );
+				$sql .= " OR EXISTS ( SELECT 1 FROM {$meta} fdk_up WHERE fdk_up.post_id = {$posts}.ID AND fdk_up.meta_key = %s AND fdk_up.meta_value IN ( {$placeholders} ) )";
+				$args[] = FileDeck_Access::META_PLANS;
+				foreach ( $plans as $plan_key ) {
+					$args[] = (string) $plan_key;
+				}
+			}
+
 			$sql .= ' )';
 
 			$where .= $wpdb->prepare( $sql, $args ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $sql is assembled from code-defined fragments ($wpdb table names and a generated placeholder string); every VALUE is a placeholder replaced from $args. The suppression sits at the END of the line it covers, per the note at the top of this method.
@@ -191,6 +242,64 @@ class FileDeck_Query {
 			}
 		}
 
+		if ( isset( $clauses['file_family'] ) && is_array( $clauses['file_family'] ) ) {
+			$where .= self::family_sql( $clauses['file_family'] );
+		}
+
 		return $where;
+	}
+
+	/**
+	 * The `file_family` clause (see where_sql()).
+	 *
+	 * The arms that test for "no stored type" ask for a non-blank value
+	 * (TRIM <> ''), and "has a file" for one that is not '' or '0' — the same
+	 * tests type_family() makes on the values get_post_meta() returns, so a
+	 * document is never in one family in the inline filter and another in
+	 * server mode.
+	 *
+	 * @param array $spec { values: string[], link: bool, other_blank: bool }.
+	 * @return string
+	 */
+	protected static function family_sql( $spec ) {
+		global $wpdb;
+
+		$posts  = $wpdb->posts;
+		$meta   = $wpdb->postmeta;
+		$values = array_values( array_unique( array_map( 'strval', (array) ( isset( $spec['values'] ) ? $spec['values'] : array() ) ) ) );
+		$arms   = array();
+
+		if ( $values ) {
+			$placeholders = implode( ', ', array_fill( 0, count( $values ), '%s' ) );
+			$arms[]       = $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- placeholder list and replacements are both built from $values.
+				"EXISTS ( SELECT 1 FROM {$meta} fdk_ft WHERE fdk_ft.post_id = {$posts}.ID AND fdk_ft.meta_key = %s AND fdk_ft.meta_value IN ( {$placeholders} ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names plus a placeholder list built from $values.
+				array_merge( array( '_filedeck_file_type' ), $values )
+			);
+		}
+
+		$link  = ! empty( $spec['link'] );
+		$other = ! empty( $spec['other_blank'] );
+		if ( $link || $other ) {
+			$blank = $wpdb->prepare(
+				"NOT EXISTS ( SELECT 1 FROM {$meta} fdk_ftb WHERE fdk_ftb.post_id = {$posts}.ID AND fdk_ftb.meta_key = %s AND TRIM( fdk_ftb.meta_value ) <> '' )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_file_type'
+			);
+			$file  = $wpdb->prepare(
+				"EXISTS ( SELECT 1 FROM {$meta} fdk_ftf WHERE fdk_ftf.post_id = {$posts}.ID AND fdk_ftf.meta_key = %s AND fdk_ftf.meta_value NOT IN ( '', '0' ) )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_file_id'
+			);
+			$url   = $wpdb->prepare(
+				"EXISTS ( SELECT 1 FROM {$meta} fdk_ftu WHERE fdk_ftu.post_id = {$posts}.ID AND fdk_ftu.meta_key = %s AND fdk_ftu.meta_value <> '' )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $wpdb table names only.
+				'_filedeck_external_url'
+			);
+			if ( $link ) {
+				$arms[] = "( {$blank} AND NOT {$file} AND {$url} )";
+			}
+			if ( $other ) {
+				$arms[] = "( {$blank} AND ( {$file} OR NOT {$url} ) )";
+			}
+		}
+
+		return $arms ? ' AND ( ' . implode( ' OR ', $arms ) . ' )' : ' AND 1 = 0';
 	}
 }

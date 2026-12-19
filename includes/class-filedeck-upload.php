@@ -233,24 +233,43 @@ class FileDeck_Upload {
 	/**
 	 * Create a published document from an already-uploaded attachment: title from
 	 * the filename, file attached, and the shared category / tags applied. Split
-	 * out from handle_upload so it is testable without a real $_FILES upload.
+	 * out from handle_upload so it is testable without a real $_FILES upload,
+	 * and shared by every path that turns one file into one document (the
+	 * chunked uploader, `wp filedeck import <path>`), so they all handle a file
+	 * exactly as this screen does.
 	 *
 	 * @param int    $att_id   Attachment ID.
 	 * @param string $filename Original filename (for the title).
 	 * @param int    $category Category term ID, or 0.
 	 * @param string $tags     Comma-separated tag names, or ''.
+	 * @param string $status   'publish' (the uploader's only choice) or 'draft'.
 	 * @return int|WP_Error Document ID.
 	 */
-	public static function create_from_attachment( $att_id, $filename, $category = 0, $tags = '' ) {
+	public static function create_from_attachment( $att_id, $filename, $category = 0, $tags = '', $status = 'publish' ) {
+		// A category the uploader is not shown is not theirs to file into: its
+		// id is a small number anyone can send. It is ignored, exactly as an id
+		// that is no category at all is ignored further down, so the answer
+		// does not confirm which ids are hidden categories. The document is
+		// made uncategorised; nothing lands in a client's area and no client
+		// is emailed.
+		if ( (int) $category && ! FileDeck_Access::may_file_into( (int) $category ) ) {
+			$category = 0;
+		}
 		$title = self::title_from_filename( $filename );
 
+		// wp_after_insert_post is deferred (third argument) and fired below, once
+		// the document has its file and category — the way the REST controller
+		// does it. Fired from inside this insert, every listener saw a document
+		// with neither: the client-area email found no client area and sent
+		// nothing, for every batch upload.
 		$doc = wp_insert_post(
 			array(
 				'post_type'   => FileDeck_Post_Type::POST_TYPE,
-				'post_status' => 'publish',
+				'post_status' => 'draft' === $status ? 'draft' : 'publish',
 				'post_title'  => $title,
 			),
-			true
+			true,
+			false
 		);
 		if ( is_wp_error( $doc ) ) {
 			return new WP_Error( 'filedeck_doc_failed', $doc->get_error_message(), array( 'status' => 500 ) );
@@ -286,6 +305,10 @@ class FileDeck_Upload {
 			FileDeck_Files::sync( (int) $doc );
 			FileDeck_Files::record_checksum( (int) $doc );
 		}
+
+		// Last, so listeners (the client-area email) see a finished document
+		// whose file is already where its access rules want it.
+		wp_after_insert_post( (int) $doc, false, null );
 
 		return (int) $doc;
 	}
@@ -345,6 +368,9 @@ class FileDeck_Upload {
 							'option_none_value' => '0',
 							'hide_empty'       => false,
 							'hierarchical'     => true,
+							// Open to anyone who may upload: no category the
+							// Documents list would not name to them.
+							'exclude'          => FileDeck_Access::documents_list_hidden_category_ids(),
 						)
 					);
 					?>
@@ -377,6 +403,15 @@ class FileDeck_Upload {
 			</table>
 
 			<p class="fdk-up-footer" style="margin-top:1.5em">
+				<?php
+				// The page visitors see is where an upload pays off, so it is the
+				// main way on whenever one is published — or, while the starter
+				// page waits as a draft, its preview: the first upload publishes it.
+				$library = FileDeck_Starter_Page::view_url();
+				if ( '' !== $library ) :
+					?>
+					<a class="button button-primary fdk-up-view-library" href="<?php echo esc_url( $library ); ?>"><?php esc_html_e( 'View your library page', 'filedeck' ); ?> →</a>
+				<?php endif; ?>
 				<a class="button" href="<?php echo esc_url( admin_url( 'edit.php?post_type=' . FileDeck_Post_Type::POST_TYPE ) ); ?>"><?php esc_html_e( 'View all documents', 'filedeck' ); ?> →</a>
 			</p>
 		</div>

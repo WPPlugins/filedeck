@@ -1,9 +1,10 @@
 <?php
 /**
- * Sidebar widgets: recent documents and most-downloaded documents (free).
+ * Sidebar widgets: recent (or recently updated), most-downloaded and related
+ * documents (free).
  *
  * Three of the plugins ranked above FileDeck ship sidebar widgets and it is a
- * visible hole on a feature matrix. Both widgets go through FileDeck_Access, so
+ * visible hole on a feature matrix. Every widget goes through FileDeck_Access, so
  * a restricted document never appears in a sidebar to someone who could not
  * open it — the widget query is not a side door around the library's own gate.
  *
@@ -28,23 +29,36 @@ class FileDeck_Widgets {
 	}
 
 	/**
-	 * Register both widgets.
+	 * Register the widgets.
 	 */
 	public static function register() {
 		register_widget( 'FileDeck_Widget_Recent' );
 		register_widget( 'FileDeck_Widget_Popular' );
+		register_widget( 'FileDeck_Widget_Related' );
 	}
 
 	/**
-	 * Shared query + markup for both widgets.
+	 * Shared query + markup for every widget and the filedeck/popular block.
 	 *
-	 * @param array  $instance Widget settings.
-	 * @param string $orderby  'date' or 'downloads'.
+	 * @param array  $instance Widget settings. 'context' (a post ID) names
+	 *                         what a related list is about; without it the
+	 *                         page being viewed is used.
+	 * @param string $orderby  'downloads', 'date' (newest added), 'modified'
+	 *                         (recently updated) or 'related'.
 	 */
 	public static function render_list( $instance, $orderby ) {
 		$number   = isset( $instance['number'] ) ? max( 1, min( 20, (int) $instance['number'] ) ) : 5;
 		$category = isset( $instance['category'] ) ? sanitize_title( $instance['category'] ) : '';
 		$show_cnt = ! empty( $instance['show_count'] );
+
+		if ( 'related' === $orderby ) {
+			// Related has its own query (FileDeck_Related::ids(), shared with
+			// the document-page list), already access-filtered and in order.
+			$context = isset( $instance['context'] ) ? absint( $instance['context'] ) : 0;
+			$posts   = array_filter( array_map( 'get_post', FileDeck_Related::ids( FileDeck_Related::seed_ids( $context ), $number, $category ) ) );
+			self::print_list( $posts, $number, false );
+			return;
+		}
 
 		$args = array(
 			'post_type'           => FileDeck_Post_Type::POST_TYPE,
@@ -59,6 +73,11 @@ class FileDeck_Widgets {
 			$args['meta_key'] = '_filedeck_downloads'; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			$args['orderby']  = 'meta_value_num';
 			$args['order']    = 'DESC';
+		} elseif ( 'modified' === $orderby ) {
+			// Recently updated: a revised policy or a replaced file moves to
+			// the top, which "newest" never shows for a document added years ago.
+			$args['orderby'] = 'modified';
+			$args['order']   = 'DESC';
 		} else {
 			$args['orderby'] = 'date';
 			$args['order']   = 'DESC';
@@ -89,13 +108,21 @@ class FileDeck_Widgets {
 		);
 
 		$q = new WP_Query( $args );
-		if ( ! $q->have_posts() ) {
-			return;
-		}
+		self::print_list( $q->posts, $number, $show_cnt && 'downloads' === $orderby );
+	}
 
+	/**
+	 * The list markup. Prints nothing at all when no row survives the access
+	 * check, so a caller can tell "nothing to show" from an empty list.
+	 *
+	 * @param WP_Post[] $posts      Candidate documents, in display order.
+	 * @param int       $number     How many to show at most.
+	 * @param bool      $show_count Whether to print each download count.
+	 */
+	protected static function print_list( $posts, $number, $show_count ) {
+		$items = '';
 		$shown = 0;
-		echo '<ul class="fdk-widget-list">';
-		foreach ( $q->posts as $post ) {
+		foreach ( $posts as $post ) {
 			if ( $shown >= $number ) {
 				break;
 			}
@@ -105,20 +132,22 @@ class FileDeck_Widgets {
 				continue;
 			}
 			++$shown;
-			printf(
+			$items .= sprintf(
 				'<li class="fdk-widget-item"><a href="%s">%s</a>',
-				esc_url( get_permalink( $post ) ),
+				esc_url( FileDeck_Single::visitor_url( $post ) ),
 				esc_html( get_the_title( $post ) )
 			);
-			if ( $show_cnt && 'downloads' === $orderby ) {
-				printf(
+			if ( $show_count ) {
+				$items .= sprintf(
 					' <span class="fdk-widget-count">%s</span>',
 					esc_html( number_format_i18n( (int) get_post_meta( $post->ID, '_filedeck_downloads', true ) ) )
 				);
 			}
-			echo '</li>';
+			$items .= '</li>';
 		}
-		echo '</ul>';
+		if ( '' !== $items ) {
+			echo '<ul class="fdk-widget-list">' . $items . '</ul>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- every part escaped above.
+		}
 	}
 
 	/**
@@ -127,11 +156,13 @@ class FileDeck_Widgets {
 	 * @param WP_Widget $widget    Widget instance.
 	 * @param array     $instance  Saved settings.
 	 * @param bool      $has_count Whether to offer the download-count toggle.
+	 * @param bool      $has_sort  Whether to offer newest added / recently updated.
 	 */
-	public static function render_form( $widget, $instance, $has_count = false ) {
+	public static function render_form( $widget, $instance, $has_count = false, $has_sort = false ) {
 		$title    = isset( $instance['title'] ) ? $instance['title'] : '';
 		$number   = isset( $instance['number'] ) ? (int) $instance['number'] : 5;
 		$category = isset( $instance['category'] ) ? $instance['category'] : '';
+		$orderby  = ( isset( $instance['orderby'] ) && 'modified' === $instance['orderby'] ) ? 'modified' : 'date';
 		?>
 		<p>
 			<label for="<?php echo esc_attr( $widget->get_field_id( 'title' ) ); ?>"><?php esc_html_e( 'Title:', 'filedeck' ); ?></label>
@@ -165,6 +196,15 @@ class FileDeck_Widgets {
 				?>
 			</select>
 		</p>
+		<?php if ( $has_sort ) : ?>
+		<p>
+			<label for="<?php echo esc_attr( $widget->get_field_id( 'orderby' ) ); ?>"><?php esc_html_e( 'Sort by:', 'filedeck' ); ?></label>
+			<select class="widefat" id="<?php echo esc_attr( $widget->get_field_id( 'orderby' ) ); ?>" name="<?php echo esc_attr( $widget->get_field_name( 'orderby' ) ); ?>">
+				<option value="date" <?php selected( $orderby, 'date' ); ?>><?php esc_html_e( 'Newest added', 'filedeck' ); ?></option>
+				<option value="modified" <?php selected( $orderby, 'modified' ); ?>><?php esc_html_e( 'Recently updated', 'filedeck' ); ?></option>
+			</select>
+		</p>
+		<?php endif; ?>
 		<?php if ( $has_count ) : ?>
 		<p>
 			<label>
@@ -188,6 +228,8 @@ class FileDeck_Widgets {
 			'number'     => max( 1, min( 20, isset( $new['number'] ) ? (int) $new['number'] : 5 ) ),
 			'category'   => sanitize_title( isset( $new['category'] ) ? $new['category'] : '' ),
 			'show_count' => ! empty( $new['show_count'] ) ? 1 : 0,
+			// Recent Documents only; whitelisted, so it never reaches WP_Query raw.
+			'orderby'    => ( isset( $new['orderby'] ) && 'modified' === $new['orderby'] ) ? 'modified' : 'date',
 		);
 	}
 }
@@ -220,7 +262,8 @@ class FileDeck_Widget_Recent extends WP_Widget {
 		if ( '' !== $title ) {
 			echo wp_kses_post( $args['before_title'] . $title . $args['after_title'] );
 		}
-		FileDeck_Widgets::render_list( $instance, 'date' );
+		// Saved before the sort option existed = newest added, as it always was.
+		FileDeck_Widgets::render_list( $instance, ( isset( $instance['orderby'] ) && 'modified' === $instance['orderby'] ) ? 'modified' : 'date' );
 		echo wp_kses_post( $args['after_widget'] );
 	}
 
@@ -230,7 +273,7 @@ class FileDeck_Widget_Recent extends WP_Widget {
 	 * @param array $instance Settings.
 	 */
 	public function form( $instance ) {
-		FileDeck_Widgets::render_form( $this, $instance, false );
+		FileDeck_Widgets::render_form( $this, $instance, false, true );
 	}
 
 	/**
@@ -284,6 +327,67 @@ class FileDeck_Widget_Popular extends WP_Widget {
 	 */
 	public function form( $instance ) {
 		FileDeck_Widgets::render_form( $this, $instance, true );
+	}
+
+	/**
+	 * Save.
+	 *
+	 * @param array $new New settings.
+	 * @param array $old Old settings.
+	 * @return array
+	 */
+	public function update( $new, $old ) {
+		return FileDeck_Widgets::sanitize( $new );
+	}
+}
+
+/**
+ * Documents related to the page being viewed.
+ */
+class FileDeck_Widget_Related extends WP_Widget {
+
+	/**
+	 * Constructor.
+	 */
+	public function __construct() {
+		parent::__construct(
+			'filedeck_related',
+			__( 'FileDeck: Related Documents', 'filedeck' ),
+			array( 'description' => __( 'Documents that share a category, then a tag, with the document being viewed or the documents placed in the post.', 'filedeck' ) )
+		);
+	}
+
+	/**
+	 * Front end. Draws nothing at all — not even the title — on a page with
+	 * nothing to relate to (an archive, the home page): a sidebar heading over
+	 * an empty box reads as broken.
+	 *
+	 * @param array $args     Sidebar args.
+	 * @param array $instance Settings.
+	 */
+	public function widget( $args, $instance ) {
+		ob_start();
+		FileDeck_Widgets::render_list( $instance, 'related' );
+		$list = trim( (string) ob_get_clean() );
+		if ( '' === $list ) {
+			return;
+		}
+		echo wp_kses_post( $args['before_widget'] );
+		$title = apply_filters( 'widget_title', isset( $instance['title'] ) ? $instance['title'] : '', $instance, $this->id_base ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core widget filter.
+		if ( '' !== $title ) {
+			echo wp_kses_post( $args['before_title'] . $title . $args['after_title'] );
+		}
+		echo $list; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built by FileDeck_Widgets::print_list(), every part escaped there.
+		echo wp_kses_post( $args['after_widget'] );
+	}
+
+	/**
+	 * Settings form.
+	 *
+	 * @param array $instance Settings.
+	 */
+	public function form( $instance ) {
+		FileDeck_Widgets::render_form( $this, $instance, false );
 	}
 
 	/**

@@ -1,0 +1,4663 @@
+# Copyright (C) 2026 FileDeck
+# This file is distributed under the GPL v2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: FileDeck\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/filedeck\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-12-18T19:47:57+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: filedeck\n"
+
+#. Plugin Name of the plugin
+#: filedeck.php:3
+msgid "FileDeck – Document Library, Download Manager & Client Portal"
+msgstr ""
+
+#. Plugin URI of the plugin
+#. Author URI of the plugin
+#: filedeck.php:4
+#: filedeck.php:10
+msgid "https://www.getfiledeck.com"
+msgstr ""
+
+#. Description of the plugin
+#: filedeck.php:5
+msgid "List documents and downloads in a searchable, sortable, filterable table, grid, or folder layout. Instant search, previews, access control, download tracking, block + shortcode."
+msgstr ""
+
+#. Author of the plugin
+#: filedeck.php:9
+#: includes/builders/beaver-embed.php:27
+#: includes/builders/beaver-library.php:30
+#: includes/class-filedeck-onboarding.php:571
+msgid "FileDeck"
+msgstr ""
+
+#: filedeck.php:56
+msgid "Two copies of FileDeck are installed."
+msgstr ""
+
+#. translators: 1: the folder that is running, 2: the folder that is dormant
+#: filedeck.php:60
+#, php-format
+msgid "Only one can run, so “%1$s” is active and “%2$s” is doing nothing. Deactivate and delete the one you do not want — if you have just bought Pro, keep the Pro copy and remove the free one."
+msgstr ""
+
+#. translators: 1: quick-start guide URL, 2: support page URL.
+#: filedeck.php:626
+#, php-format
+msgid "Sorry it was unclear! The <a href=\"%1$s\" target=\"_blank\" rel=\"noopener\">quick-start guide</a> covers your first library in about five minutes — or <a href=\"%2$s\" target=\"_blank\" rel=\"noopener\">tell us what happened</a> and we'll help."
+msgstr ""
+
+#. translators: %s: support page URL.
+#: filedeck.php:635
+#, php-format
+msgid "Sorry about that. <a href=\"%s\" target=\"_blank\" rel=\"noopener\">Tell us what happened</a> and we'll look into it."
+msgstr ""
+
+#: filedeck.php:645
+msgid "Anything else? (optional)"
+msgstr ""
+
+#: filedeck.php:650
+msgid "What were you trying to set up? (optional — it shows us exactly what to make clearer)"
+msgstr ""
+
+#: filedeck.php:654
+msgid "Which feature? (optional — requests from real users are what we build next)"
+msgstr ""
+
+#: filedeck.php:659
+msgid "What did it do instead? (optional)"
+msgstr ""
+
+#: filedeck.php:668
+msgid "What didn't work? (optional — what you tried and what happened is exactly what we need to fix it)"
+msgstr ""
+
+#: filedeck.php:672
+msgid "What broke? (optional — the page, and any error message you saw)"
+msgstr ""
+
+#: filedeck.php:676
+msgid "What stopped working? (optional)"
+msgstr ""
+
+#: filedeck.php:733
+msgid "Folders for the Media Library"
+msgstr ""
+
+#: filedeck.php:737
+msgid "A file manager for the server"
+msgstr ""
+
+#: filedeck.php:741
+msgid "A private area for each client"
+msgstr ""
+
+#. translators: %s: client portal guide URL.
+#: filedeck.php:743
+#, php-format
+msgid "FileDeck Pro does this: each client signs in on your site and sees only their own documents. <a href=\"%s\" target=\"_blank\" rel=\"noopener\">How the client portal works</a>"
+msgstr ""
+
+#: filedeck.php:746
+msgid "Showing a PDF on a page"
+msgstr ""
+
+#. translators: %s: inline embed guide URL.
+#: filedeck.php:748
+#, php-format
+msgid "The free plugin does this: any document can sit in a page as an always-visible viewer. <a href=\"%s\" target=\"_blank\" rel=\"noopener\">How to embed a document</a>"
+msgstr ""
+
+#: filedeck.php:751
+msgid "Files kept in Google Drive or Dropbox"
+msgstr ""
+
+#. translators: %s: external files guide URL.
+#: filedeck.php:753
+#, php-format
+msgid "FileDeck can list those without moving them: link each file in the free plugin, or connect the storage itself with Pro. <a href=\"%s\" target=\"_blank\" rel=\"noopener\">How to link external files</a>"
+msgstr ""
+
+#: filedeck.php:756
+msgid "Selling files or downloads"
+msgstr ""
+
+#: filedeck.php:760
+msgid "A knowledge base or help docs"
+msgstr ""
+
+#: filedeck.php:764
+msgid "Something else"
+msgstr ""
+
+#: filedeck.php:791
+msgid "What were you looking for? One click is plenty."
+msgstr ""
+
+#: includes/builders/beaver-embed.php:25
+#: includes/builders/bricks-embed.php:40
+#: includes/builders/divi-embed.php:33
+#: includes/class-filedeck-builders.php:159
+#: includes/class-filedeck-builders.php:236
+msgid "Document Embed (FileDeck)"
+msgstr ""
+
+#: includes/builders/beaver-embed.php:26
+msgid "Embed one document as an inline viewer."
+msgstr ""
+
+#: includes/builders/beaver-embed.php:28
+#: includes/builders/beaver-library.php:31
+msgid "Content"
+msgstr ""
+
+#: includes/builders/beaver-embed.php:57
+msgid "Embed"
+msgstr ""
+
+#: includes/builders/beaver-embed.php:64
+#: includes/builders/bricks-embed.php:48
+#: includes/builders/divi-embed.php:44
+#: includes/class-filedeck-builders.php:166
+#: includes/class-filedeck-builders.php:242
+msgid "Document ID"
+msgstr ""
+
+#: includes/builders/beaver-embed.php:65
+#: includes/class-filedeck-builders.php:168
+msgid "The numeric ID of the document to embed."
+msgstr ""
+
+#: includes/builders/beaver-embed.php:69
+#: includes/builders/bricks-embed.php:53
+#: includes/builders/divi-embed.php:48
+#: includes/class-filedeck-builders.php:172
+#: includes/class-filedeck-builders.php:248
+#: assets/js/filedeck-embed-block.js:111
+msgid "Height (px)"
+msgstr ""
+
+#: includes/builders/beaver-embed.php:73
+#: includes/class-filedeck-builders.php:177
+#: includes/class-filedeck-builders.php:254
+#: includes/elementor/class-filedeck-embed-elementor.php:112
+#: assets/js/filedeck-embed-block.js:120
+msgid "Width"
+msgstr ""
+
+#: includes/builders/beaver-library.php:28
+#: includes/builders/bricks-library.php:38
+#: includes/builders/divi-library.php:33
+#: includes/class-filedeck-builders.php:122
+#: includes/class-filedeck-builders.php:197
+msgid "Document Library (FileDeck)"
+msgstr ""
+
+#: includes/builders/beaver-library.php:29
+msgid "A searchable, filterable document library."
+msgstr ""
+
+#: includes/builders/beaver-library.php:55
+#: includes/class-filedeck-settings.php:1374
+#: includes/elementor/class-filedeck-elementor-widget.php:48
+msgid "Library"
+msgstr ""
+
+#: includes/builders/beaver-library.php:62
+#: includes/builders/bricks-library.php:46
+#: includes/builders/divi-library.php:44
+#: includes/class-filedeck-builders.php:129
+#: includes/class-filedeck-builders.php:203
+#: includes/class-filedeck-classic.php:88
+#: includes/class-filedeck-library-options.php:59
+#: includes/class-filedeck-library-options.php:179
+#: includes/elementor/class-filedeck-elementor-widget.php:54
+#: assets/js/filedeck-block.js:161
+msgid "Layout"
+msgstr ""
+
+#: includes/builders/beaver-library.php:65
+#: includes/builders/bricks-library.php:49
+#: includes/builders/divi-library.php:47
+#: includes/class-filedeck-builders.php:132
+#: includes/class-filedeck-builders.php:207
+#: includes/class-filedeck-classic.php:108
+#: includes/class-filedeck-classic.php:113
+msgid "Default"
+msgstr ""
+
+#: includes/builders/beaver-library.php:66
+#: includes/builders/bricks-library.php:50
+#: includes/builders/divi-library.php:48
+#: includes/class-filedeck-builders.php:133
+#: includes/class-filedeck-builders.php:208
+#: includes/class-filedeck-classic.php:91
+#: includes/class-filedeck-library-options.php:181
+#: includes/class-filedeck-onboarding.php:874
+#: includes/class-filedeck-settings.php:1494
+#: includes/elementor/class-filedeck-elementor-widget.php:58
+#: assets/js/filedeck-block.js:165
+msgid "Table"
+msgstr ""
+
+#: includes/builders/beaver-library.php:67
+#: includes/builders/bricks-library.php:51
+#: includes/builders/divi-library.php:49
+#: includes/class-filedeck-builders.php:134
+#: includes/class-filedeck-builders.php:209
+#: includes/class-filedeck-classic.php:92
+#: includes/class-filedeck-library-options.php:182
+#: includes/class-filedeck-onboarding.php:875
+#: includes/class-filedeck-settings.php:1495
+#: includes/elementor/class-filedeck-elementor-widget.php:59
+#: assets/js/filedeck-block.js:166
+msgid "Grid"
+msgstr ""
+
+#: includes/builders/beaver-library.php:68
+#: includes/builders/bricks-library.php:52
+#: includes/builders/divi-library.php:50
+#: includes/class-filedeck-builders.php:135
+#: includes/class-filedeck-builders.php:210
+#: includes/class-filedeck-classic.php:94
+#: includes/class-filedeck-library-options.php:184
+#: includes/class-filedeck-onboarding.php:877
+#: includes/class-filedeck-settings.php:1497
+#: includes/elementor/class-filedeck-elementor-widget.php:61
+#: assets/js/filedeck-block.js:168
+msgid "Folders"
+msgstr ""
+
+#: includes/builders/beaver-library.php:69
+#: includes/builders/bricks-library.php:53
+#: includes/builders/divi-library.php:51
+#: includes/class-filedeck-appearance.php:147
+#: includes/class-filedeck-builders.php:136
+#: includes/class-filedeck-builders.php:211
+#: includes/class-filedeck-onboarding.php:876
+msgid "Gallery"
+msgstr ""
+
+#: includes/builders/beaver-library.php:74
+#: includes/builders/bricks-library.php:57
+#: includes/builders/divi-library.php:55
+#: includes/class-filedeck-builders.php:141
+#: includes/class-filedeck-builders.php:216
+msgid "Category slug (optional)"
+msgstr ""
+
+#: includes/builders/beaver-library.php:78
+#: includes/builders/bricks-library.php:62
+#: includes/builders/divi-library.php:59
+#: includes/class-filedeck-builders.php:146
+#: includes/class-filedeck-builders.php:222
+#: includes/class-filedeck-library-options.php:511
+msgid "Colour scheme"
+msgstr ""
+
+#: includes/builders/beaver-library.php:81
+#: includes/builders/bricks-library.php:65
+#: includes/builders/divi-library.php:62
+#: includes/class-filedeck-builders.php:149
+#: includes/class-filedeck-builders.php:226
+#: includes/class-filedeck-library-options.php:514
+msgid "Light"
+msgstr ""
+
+#: includes/builders/beaver-library.php:82
+#: includes/builders/bricks-library.php:66
+#: includes/builders/divi-library.php:63
+#: includes/class-filedeck-builders.php:150
+#: includes/class-filedeck-builders.php:227
+#: includes/class-filedeck-library-options.php:515
+msgid "Dark"
+msgstr ""
+
+#: includes/builders/beaver-library.php:83
+#: includes/builders/bricks-library.php:67
+#: includes/builders/divi-library.php:64
+#: includes/class-filedeck-builders.php:151
+#: includes/class-filedeck-builders.php:228
+msgid "Auto (follow device)"
+msgstr ""
+
+#: includes/builders/bricks-embed.php:58
+#: includes/builders/divi-embed.php:52
+msgid "Width (px or %)"
+msgstr ""
+
+#: includes/builders/bricks-embed.php:63
+#: includes/builders/divi-embed.php:56
+msgid "Show download link"
+msgstr ""
+
+#: includes/builders/bricks-embed.php:67
+#: includes/builders/divi-embed.php:64
+#: includes/elementor/class-filedeck-embed-elementor.php:201
+msgid "Show title caption"
+msgstr ""
+
+#: includes/builders/bricks-embed.php:78
+msgid "Pick a document ID for the FileDeck embed."
+msgstr ""
+
+#: includes/builders/divi-embed.php:59
+#: includes/builders/divi-embed.php:67
+#: includes/elementor/class-filedeck-embed-elementor.php:167
+#: includes/elementor/class-filedeck-embed-elementor.php:180
+#: includes/elementor/class-filedeck-embed-elementor.php:192
+#: includes/elementor/class-filedeck-embed-elementor.php:204
+msgid "No"
+msgstr ""
+
+#: includes/builders/divi-embed.php:60
+#: includes/builders/divi-embed.php:68
+#: includes/elementor/class-filedeck-embed-elementor.php:166
+#: includes/elementor/class-filedeck-embed-elementor.php:179
+#: includes/elementor/class-filedeck-embed-elementor.php:191
+#: includes/elementor/class-filedeck-embed-elementor.php:203
+msgid "Yes"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:89
+#: includes/class-filedeck-classic.php:50
+#: includes/class-filedeck-classic.php:82
+msgid "Document library"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:90
+msgid "Look up documents in the FileDeck document library. Read-only, and filtered to what the caller may see."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:106
+msgid "Search the document library"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:107
+msgid "Find documents in the FileDeck library by keyword. Returns each document's title, link, categories and a short summary. Only returns documents the current user is allowed to see."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:114
+msgid "What to look for."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:118
+msgid "Optional category slug to search within."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:142
+msgid "Get one document"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:143
+msgid "Return the details of a single FileDeck document by its ID: title, summary, categories, file type and size, and its page link."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:150
+#: includes/class-filedeck-abilities.php:214
+msgid "The document ID."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:165
+msgid "List document categories"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:166
+msgid "Return the FileDeck document categories, with each one's parent, so an agent can narrow a search. Categories the current user cannot see are omitted."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:188
+msgid "The parent category ID, or null at the top level."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:206
+msgid "Read a document's text"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:207
+msgid "Return the text FileDeck extracted from one document (its title, description and the contents of its file), for reading, quoting or summarising. Long documents come back in pages: pass next_offset as offset to continue. Only for documents the current user may open and download; view-only documents, and documents whose download asks for details, terms or a check first, are refused."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:220
+msgid "Where to start, in characters. 0 for the beginning; a previous call's next_offset to continue."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:232
+#: includes/class-filedeck-abilities.php:416
+msgid "The document page. Never a direct download link."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:238
+msgid "The whole text's length, in characters."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:242
+msgid "Whether more text follows this page."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:246
+msgid "The offset of the next page, or null at the end."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:250
+msgid "False when the document has not been indexed yet, so there is no text to give."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:266
+msgid "List documents due for review"
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:267
+msgid "Return the published documents whose review date has passed, or falls in the next 30 days, soonest first, with each one's review status and date. For people who edit the library: the caller must be able to edit documents, and only documents they may edit are listed."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:278
+msgid "Include documents due within 30 days, not only the overdue ones."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:295
+msgid "overdue: the review date has passed. due: it falls within 30 days."
+msgstr ""
+
+#. translators: keep YYYY-MM-DD as written: it is the date format agents receive, not a phrase.
+#: includes/class-filedeck-abilities.php:300
+msgid "The review date, YYYY-MM-DD."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:305
+msgid "Where to review it in WordPress."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:425
+msgid "In bytes."
+msgstr ""
+
+#. translators: keep YYYY-MM-DD as written: it is the date format agents receive, not a phrase.
+#: includes/class-filedeck-abilities.php:430
+msgid "The publication date, YYYY-MM-DD."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:545
+#: includes/class-filedeck-abilities.php:626
+msgid "No such document."
+msgstr ""
+
+#: includes/class-filedeck-abilities.php:631
+msgid "This document's text is not available to agents: it can only be read on its page."
+msgstr ""
+
+#: includes/class-filedeck-access.php:1030
+msgid "A category you chose was not applied, because you are not allowed to file documents into it. If the document was published and nothing else restricts it, it has been set back to Pending review. Ask an administrator to file it for you."
+msgstr ""
+
+#: includes/class-filedeck-access.php:2404
+#: includes/class-filedeck-render.php:4825
+msgid "You do not have permission to view this document."
+msgstr ""
+
+#: includes/class-filedeck-access.php:2407
+msgid "You do not have permission to view this file."
+msgstr ""
+
+#: includes/class-filedeck-access.php:2410
+msgid "You do not have permission to view this category."
+msgstr ""
+
+#: includes/class-filedeck-access.php:2996
+#: includes/class-filedeck-access.php:2997
+msgid "Sign in"
+msgstr ""
+
+#: includes/class-filedeck-access.php:4544
+msgid "FileDeck domain access"
+msgstr ""
+
+#. translators: %s: the account's email address
+#: includes/class-filedeck-access.php:4552
+#, php-format
+msgid "This person signed up themselves and has not confirmed that %s is theirs, so email-domain access rules do not apply to them yet. They are trusted once they set a password from an emailed link, or when you tick the box below."
+msgstr ""
+
+#. translators: 1: the address domain rules use, 2: the account's current address
+#: includes/class-filedeck-access.php:4560
+#, php-format
+msgid "Email-domain access rules use %1$s for this person. They changed their address to %2$s themselves without confirming it, so that address is not trusted for domain access yet."
+msgstr ""
+
+#. translators: %s: email address
+#: includes/class-filedeck-access.php:4571
+#, php-format
+msgid "Trust %s for domain access"
+msgstr ""
+
+#. translators: %s category name
+#: includes/class-filedeck-access.php:4742
+#, php-format
+msgid "The category “%s” is password protected."
+msgstr ""
+
+#. translators: %s category name
+#: includes/class-filedeck-access.php:4743
+msgid "Password"
+msgstr ""
+
+#: includes/class-filedeck-access.php:4746
+msgid "Unlock"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:93
+msgid "Import & Export"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:95
+#: includes/class-filedeck-nudges.php:470
+#: includes/class-filedeck-onboarding.php:293
+#: includes/class-filedeck-onboarding.php:1002
+#: includes/class-filedeck-upload.php:66
+msgid "Upload files"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:96
+msgid "Bulk add & export"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:97
+msgid "Migrate"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:104
+msgid "Compliance"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:106
+msgid "Acknowledgments"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:107
+msgid "Review cycles"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:108
+msgid "Retention"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:109
+msgid "Certification"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:110
+msgid "Transmittals"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:111
+msgid "Accessibility"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:118
+msgid "Insights"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:120
+msgid "Analytics"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:121
+#: includes/class-filedeck-onboarding.php:912
+msgid "Activity log"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:128
+msgid "Audience"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:130
+msgid "Leads"
+msgstr ""
+
+#: includes/class-filedeck-admin-hubs.php:131
+msgid "Subscribers"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:78
+msgid "Documentation"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:79
+msgid "Live demo"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:80
+#: includes/class-filedeck-admin.php:110
+msgid "Support"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:109
+msgid "FileDeck is made with ❤️ in London"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:184
+msgid "Assign category…"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:194
+msgid "Access: make public"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:195
+msgid "Access: logged-in users only"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:303
+msgid "— category —"
+msgstr ""
+
+#. translators: %d: document count
+#: includes/class-filedeck-admin.php:324
+#, php-format
+msgid "Access changed on %d document."
+msgid_plural "Access changed on %d documents."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: document count
+#: includes/class-filedeck-admin.php:333
+#, php-format
+msgid "%d document recategorized."
+msgid_plural "%d documents recategorized."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-filedeck-admin.php:343
+#: includes/class-filedeck-admin.php:360
+msgid "Folder order"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:345
+#: includes/class-filedeck-admin.php:363
+msgid "Position of this category in the Folder layout. Folders with a number come first, lowest first; folders without one follow alphabetically."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:420
+msgid "Choose file"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:421
+msgid "Use this file"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:436
+msgid "Document title (fills in from your file)"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:447
+msgid "Document File"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:473
+msgid "This document has no file or link yet. It won’t appear in libraries — add a file below or an external URL."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:477
+#: includes/class-filedeck-admin.php:479
+msgid "Choose or upload file"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:478
+#: includes/class-filedeck-admin.php:479
+msgid "Replace file"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:483
+msgid "The title fills in from the filename — you can edit it after."
+msgstr ""
+
+#. translators: %s: Upload Documents screen URL
+#: includes/class-filedeck-admin.php:487
+#, php-format
+msgid "Adding several files? <a href=\"%s\">Upload them in one go</a>."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:493
+#: includes/class-filedeck-admin.php:494
+msgid "No file selected."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:499
+msgid "Remove file"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:518
+#: includes/class-filedeck-elementor.php:77
+msgid "Reference number"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:521
+msgid "e.g. DOC-0208, SDS-2026-14, Form 3971"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:524
+msgid "Optional. A part number, document code or form number. Visitors can search for it, and it is available as a “Reference” column."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:528
+msgid "Or link to an external URL"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:534
+msgid "If both are set, the uploaded file wins."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:538
+msgid "Delivery"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:540
+msgid "Browser default"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:541
+msgid "Force download (save to disk)"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:542
+msgid "Open in browser"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:546
+msgid "Applies to uploaded files. External URLs always follow the target site’s behaviour."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:633
+#: includes/class-filedeck-render.php:3165
+msgid "Type"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:634
+#: includes/class-filedeck-render.php:3164
+msgid "Size"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:635
+#: includes/class-filedeck-promos.php:317
+#: includes/class-filedeck-render.php:3167
+#: includes/class-filedeck-single.php:562
+msgid "Downloads"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:690
+msgid "Duplicate"
+msgstr ""
+
+#. translators: %d: number of categories
+#: includes/class-filedeck-admin.php:745
+#, php-format
+msgid "%d category has no published documents."
+msgid_plural "%d categories have no published documents."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d: number of categories
+#: includes/class-filedeck-admin.php:746
+msgid "Empty categories never appear in a library — not as a filter, not as a folder — until a document is filed in them."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:766
+msgid "You cannot duplicate this document."
+msgstr ""
+
+#. translators: %s: original document title
+#: includes/class-filedeck-admin.php:774
+#, php-format
+msgid "%s (copy)"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:865
+#: includes/class-filedeck-classic.php:100
+#: includes/class-filedeck-render.php:2383
+#: includes/class-filedeck-render.php:2385
+#: includes/class-filedeck-widgets.php:178
+msgid "All categories"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:866
+#: includes/class-filedeck-render.php:2391
+#: includes/class-filedeck-render.php:2393
+msgid "All tags"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:897
+#: includes/class-filedeck-render.php:2945
+msgid "All file types"
+msgstr ""
+
+#: includes/class-filedeck-admin.php:955
+msgid "No documents yet."
+msgstr ""
+
+#. translators: 1: add URL, 2: bulk URL, 3: setup URL
+#: includes/class-filedeck-admin.php:958
+#, php-format
+msgid "<a href=\"%1$s\">Add your first document</a>, <a href=\"%2$s\">upload several at once</a>, or <a href=\"%3$s\">run the setup wizard</a>."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:984
+msgid "This published document has no file or external link, so it will not appear in any library. Add a file or a link in the “Document File” box."
+msgstr ""
+
+#: includes/class-filedeck-admin.php:992
+msgid "LINK"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:68
+#: includes/class-filedeck-appearance.php:69
+#: includes/class-filedeck-appearance.php:225
+#: includes/class-filedeck-library-builder.php:481
+#: includes/class-filedeck-library-options.php:58
+msgid "Appearance"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:124
+#: includes/class-filedeck-library-options.php:496
+#: assets/js/filedeck-block.js:175
+msgid "Style"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:125
+msgid "Colours"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:126
+msgid "Shape and spacing"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:127
+#: includes/class-filedeck-library-options.php:583
+msgid "Font"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:131
+msgid "Back to FileDeck’s defaults"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:219
+#: includes/class-filedeck-library-builder.php:465
+msgid "Sorry, you are not allowed to access this page."
+msgstr ""
+
+#. translators: %s: link to the Library builder screen, labelled "Library builder".
+#: includes/class-filedeck-appearance.php:230
+#, php-format
+msgid "How every library on your site looks, along with document pages, download cards and FileDeck’s forms. One library can still look different: set its style in the %s or in its block."
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:231
+#: includes/class-filedeck-library-builder.php:121
+#: includes/class-filedeck-library-builder.php:122
+#: includes/class-filedeck-library-builder.php:474
+#: assets/js/filedeck-block.js:96
+msgid "Library builder"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:237
+msgid "Your site now uses this look."
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:240
+msgid "You have unsaved changes."
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:244
+msgid "Save changes"
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:249
+msgid "This screen needs JavaScript. Each library can still set its look with [filedeck] shortcode attributes."
+msgstr ""
+
+#: includes/class-filedeck-appearance.php:261
+msgid "Sorry, you are not allowed to change this."
+msgstr ""
+
+#: includes/class-filedeck-assets.php:189
+msgid "Something went wrong. Please try again."
+msgstr ""
+
+#. translators: %d page number a content-search match was found on.
+#: includes/class-filedeck-assets.php:191
+#, php-format
+msgid "Found on page %d"
+msgstr ""
+
+#. translators: %d page number to open a document preview at.
+#: includes/class-filedeck-assets.php:193
+#, php-format
+msgid "Open at page %d"
+msgstr ""
+
+#. translators: %d: page number.
+#: includes/class-filedeck-assets.php:197
+#, php-format
+msgid "Page %d"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:198
+msgid "Previous"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:199
+msgid "Next"
+msgstr ""
+
+#. translators: %d: number of matching documents not shown yet.
+#: includes/class-filedeck-assets.php:201
+#, php-format
+msgid "Load more (%d)"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:204
+#: includes/class-filedeck-render.php:712
+#: includes/class-filedeck-settings.php:1647
+msgid "Document preview"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:205
+msgid "Loading preview…"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:207
+msgid "Copy link"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:208
+msgid "Copy a link to this filtered view"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:209
+msgid "Copied!"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:214
+msgid "Share this document"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:215
+msgid "Link copied"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:216
+msgid "Could not copy — select the link and copy it yourself."
+msgstr ""
+
+#: includes/class-filedeck-assets.php:256
+#: includes/class-filedeck-render.php:571
+msgid "Search documents"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:257
+#: includes/class-filedeck-render.php:570
+#: includes/class-filedeck-shortcode.php:205
+#: includes/class-filedeck-shortcode.php:221
+#: includes/elementor/class-filedeck-search-elementor.php:84
+msgid "Search documents…"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:258
+msgid "Type to search your documents."
+msgstr ""
+
+#: includes/class-filedeck-assets.php:259
+msgid "Searching…"
+msgstr ""
+
+#: includes/class-filedeck-assets.php:260
+msgid "Search is unavailable right now."
+msgstr ""
+
+#: includes/class-filedeck-assets.php:261
+msgid "No matching documents."
+msgstr ""
+
+#: includes/class-filedeck-block.php:208
+msgid "No matching documents yet — the list appears once documents exist (and visitors only ever see documents they can access)."
+msgstr ""
+
+#: includes/class-filedeck-classic.php:80
+msgid "What to insert"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:83
+msgid "Search box only"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:90
+msgid "Use the plugin default"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:93
+#: includes/class-filedeck-library-options.php:183
+#: includes/class-filedeck-settings.php:1496
+#: includes/elementor/class-filedeck-elementor-widget.php:60
+#: assets/js/filedeck-block.js:167
+msgid "Gallery (large thumbnails)"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:98
+#: includes/class-filedeck-single.php:543
+msgid "Category"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:107
+#: includes/class-filedeck-settings.php:1602
+msgid "Grid / gallery columns"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:109
+msgid "Grid and gallery layouts only."
+msgstr ""
+
+#: includes/class-filedeck-classic.php:112
+#: includes/class-filedeck-library-options.php:242
+#: includes/class-filedeck-render.php:600
+#: includes/class-filedeck-settings.php:1526
+#: includes/elementor/class-filedeck-elementor-widget.php:93
+msgid "Documents per page"
+msgstr ""
+
+#: includes/class-filedeck-classic.php:117
+msgid "Insert shortcode"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:75
+msgid "Thumbnail"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:76
+#: includes/class-filedeck-library-options.php:293
+#: includes/class-filedeck-render.php:3155
+#: includes/class-filedeck-settings.php:1708
+#: includes/elementor/class-filedeck-elementor-widget.php:107
+msgid "Title"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:78
+#: includes/class-filedeck-render.php:3157
+msgid "Summary"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:79
+msgid "Full description"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:80
+#: includes/class-filedeck-render.php:3159
+#: includes/class-filedeck-single.php:479
+#: includes/class-filedeck-single.php:543
+#: includes/elementor/class-filedeck-elementor-widget.php:69
+msgid "Categories"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:81
+#: includes/class-filedeck-render.php:3160
+#: includes/class-filedeck-single.php:480
+#: includes/class-filedeck-single.php:550
+msgid "Tags"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:82
+#: includes/class-filedeck-render.php:3163
+#: includes/class-filedeck-single.php:481
+#: includes/class-filedeck-single.php:557
+msgid "Author"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:83
+#: includes/class-filedeck-meetings.php:317
+#: includes/class-filedeck-meetings.php:332
+#: includes/class-filedeck-meetings.php:378
+#: includes/class-filedeck-render.php:3161
+#: includes/elementor/class-filedeck-elementor-widget.php:108
+msgid "Date"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:84
+msgid "Modified date"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:85
+#: includes/class-filedeck-render.php:3166
+msgid "Filename"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:86
+msgid "File size"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:87
+msgid "File type"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:88
+#: includes/class-filedeck-render.php:3153
+msgid "ID"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:89
+#: includes/class-filedeck-single.php:482
+msgid "Download count"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:90
+#: includes/class-filedeck-render.php:3168
+msgid "Views"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:91
+#: includes/class-filedeck-library-options.php:451
+msgid "Preview button"
+msgstr ""
+
+#: includes/class-filedeck-elementor.php:92
+msgid "Download button"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:32
+msgid "Accessible PDF"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:33
+msgid "Large print"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:34
+msgid "Plain text"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:35
+msgid "Word document"
+msgstr ""
+
+#. translators: a file-type filter option.
+#: includes/class-filedeck-format-request-form.php:36
+#: includes/class-filedeck-post-type.php:867
+msgid "Audio"
+msgstr ""
+
+#. translators: a file-type filter option: files of any type the other options do not cover.
+#: includes/class-filedeck-format-request-form.php:37
+#: includes/class-filedeck-library-builder.php:265
+#: includes/class-filedeck-post-type.php:951
+#: includes/class-filedeck-render.php:3633
+#: includes/class-filedeck-render.php:3661
+#: includes/class-filedeck-render.php:3767
+msgid "Other"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:81
+msgid "Thank you. Your request has been sent."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:83
+msgid "This page was open too long for the form to be sent. Reload the page and send your request again."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:85
+msgid "Please enter your name."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:87
+msgid "Please enter a valid email address."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:89
+msgid "Please choose a format."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:91
+msgid "Too many requests have been sent from here. Please wait a few minutes and try again."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:93
+msgid "This document is not available."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:95
+msgid "Your request could not be sent. Please try again."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:124
+msgid "Request an accessible version"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:126
+msgid "Need this document in a format that works better for you? Tell us which one."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:143
+msgid "Your name"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:145
+msgid "Your email"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:148
+msgid "Format you need"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:150
+msgid "Choose a format"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:156
+msgid "Anything else we should know? (optional)"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:162
+msgid "Leave this field empty"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:165
+msgid "Send request"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:167
+msgid "Your details go to this site’s team so they can reply."
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:169
+msgid "Privacy policy"
+msgstr ""
+
+#: includes/class-filedeck-format-request-form.php:185
+msgid "Sending…"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:107
+#: includes/class-filedeck-format-requests.php:587
+#: includes/class-filedeck-format-requests.php:599
+#: includes/class-filedeck-format-requests.php:658
+msgid "Format requests"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:108
+msgid "Format request"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:357
+msgid "Not found."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:479
+msgid "Someone has asked for an accessible version of a document."
+msgstr ""
+
+#. translators: %s: document title
+#: includes/class-filedeck-format-requests.php:482
+#, php-format
+msgid "Document: %s"
+msgstr ""
+
+#. translators: %s: the format asked for, e.g. "Large print"
+#: includes/class-filedeck-format-requests.php:486
+#, php-format
+msgid "Format: %s"
+msgstr ""
+
+#. translators: %s: requester's name
+#: includes/class-filedeck-format-requests.php:488
+#, php-format
+msgid "Name: %s"
+msgstr ""
+
+#. translators: %s: requester's email address
+#: includes/class-filedeck-format-requests.php:490
+#, php-format
+msgid "Email: %s"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:494
+msgid "Message:"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:498
+msgid "Reply to this email to answer them. Every request is listed here:"
+msgstr ""
+
+#. translators: 1: site name, 2: document title
+#: includes/class-filedeck-format-requests.php:504
+#, php-format
+msgid "[%1$s] Accessible version requested: %2$s"
+msgstr ""
+
+#. translators: %s: number of open requests
+#: includes/class-filedeck-format-requests.php:594
+#, php-format
+msgid "%s open request"
+msgid_plural "%s open requests"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-filedeck-format-requests.php:613
+#: includes/class-filedeck-format-requests.php:838
+#: includes/class-filedeck-nudges.php:599
+#: includes/class-filedeck-onboarding.php:435
+#: includes/class-filedeck-onboarding.php:452
+#: includes/class-filedeck-onboarding.php:661
+#: includes/class-filedeck-sample-content.php:825
+#: includes/class-filedeck-starter-page.php:709
+#: includes/class-filedeck-update-nudge.php:76
+#: includes/class-filedeck-update-nudge.php:171
+msgid "Insufficient permissions."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:647
+#: includes/class-filedeck-format-requests.php:786
+msgid "Open"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:648
+#: includes/class-filedeck-format-requests.php:783
+#: includes/class-filedeck-onboarding.php:410
+#: includes/class-filedeck-settings.php:592
+msgid "Done"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:649
+msgid "All"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:652
+msgid "Request marked done."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:653
+msgid "Request reopened."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:654
+msgid "Request deleted."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:659
+msgid "Visitors asking for a document in a format they can use. Reply to the requester (their email is linked), send them the version they asked for, then mark the request done."
+msgstr ""
+
+#. translators: %s: settings screen URL
+#: includes/class-filedeck-format-requests.php:670
+#, php-format
+msgid "The request form is switched off, so visitors cannot send new requests. Turn it on under <a href=\"%s\">Settings → Display → Accessible versions</a>."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:696
+msgid "Received"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:697
+#: includes/class-filedeck-format-requests.php:959
+#: includes/class-filedeck-post-type.php:608
+#: includes/elementor/class-filedeck-embed-elementor.php:76
+#: includes/elementor/class-filedeck-embed-elementor.php:82
+#: assets/js/filedeck-download-block.js:87
+#: assets/js/filedeck-embed-block.js:101
+msgid "Document"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:698
+msgid "Requested by"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:699
+#: includes/class-filedeck-format-requests.php:963
+msgid "Format"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:700
+#: includes/class-filedeck-format-requests.php:975
+msgid "Message"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:701
+#: includes/class-filedeck-upload.php:398
+msgid "Status"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:702
+msgid "Actions"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:707
+msgid "No requests here."
+msgstr ""
+
+#. translators: %s: document title
+#: includes/class-filedeck-format-requests.php:749
+#, php-format
+msgid "Your request: %s"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:761
+msgid "View page"
+msgstr ""
+
+#. translators: %d: document ID
+#: includes/class-filedeck-format-requests.php:765
+#, php-format
+msgid "Deleted document (#%d)"
+msgstr ""
+
+#. translators: %s: date the request was marked done
+#: includes/class-filedeck-format-requests.php:782
+#, php-format
+msgid "Done %s"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:789
+msgid "The notification email could not be sent."
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:812
+msgid "Mark done"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:813
+msgid "Reopen"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:814
+msgid "Delete"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:817
+msgid "Delete this request permanently?"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:923
+#: includes/class-filedeck-format-requests.php:937
+msgid "FileDeck accessible-version requests"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:967
+#: includes/class-filedeck-render.php:690
+#: includes/class-filedeck-render.php:4729
+msgid "Name"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:971
+#: includes/class-filedeck-render.php:691
+#: includes/class-filedeck-render.php:4730
+msgid "Email"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:979
+msgid "Sent"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:983
+msgid "Answered"
+msgstr ""
+
+#: includes/class-filedeck-format-requests.php:989
+msgid "Accessible-version requests"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:136
+msgid "Library preview"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:137
+msgid "Updating the preview…"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:138
+msgid "Preview width"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:139
+msgid "Desktop"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:140
+msgid "Phone"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:141
+msgid "Preview as"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:142
+msgid "A visitor"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:143
+msgid "Me"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:144
+msgid "“A visitor” shows the library to someone who is not logged in."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:145
+msgid "Preview layout"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:146
+msgid "Start again"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:147
+msgid "Your shortcode"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:148
+msgid "Copy shortcode"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:149
+msgid "Copied"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:150
+msgid "Pro"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:151
+msgid "Available with FileDeck Pro."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:152
+msgid "Pick a colour"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:153
+msgid "e.g. #1e40af"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:154
+msgid "Use default"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:155
+msgid "Your theme's colours"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:156
+msgid "None yet. Every document shows."
+msgstr ""
+
+#. translators: %s: column name.
+#: includes/class-filedeck-library-builder.php:158
+#, php-format
+msgid "Move %s up"
+msgstr ""
+
+#. translators: %s: column name.
+#: includes/class-filedeck-library-builder.php:160
+#, php-format
+msgid "Move %s down"
+msgstr ""
+
+#. translators: %s: column name.
+#: includes/class-filedeck-library-builder.php:162
+#, php-format
+msgid "Remove %s"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:163
+#: includes/class-filedeck-settings.php:587
+msgid "Add a column…"
+msgstr ""
+
+#. translators: %s: the name of a choice, e.g. "Table".
+#: includes/class-filedeck-library-builder.php:165
+#, php-format
+msgid "%s (default)"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:166
+msgid "https://"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:167
+msgid "e.g. 600px"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:168
+msgid "e.g. 12, 15"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:262
+#: includes/class-filedeck-library-options.php:501
+#: includes/class-filedeck-library-options.php:553
+#: includes/class-filedeck-library-options.php:565
+msgid "Standard"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:263
+#: includes/class-filedeck-settings.php:597
+msgid "Taxonomies"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:264
+#: includes/class-filedeck-settings.php:598
+msgid "Custom fields"
+msgstr ""
+
+#. translators: %s: a category or tag slug.
+#: includes/class-filedeck-library-builder.php:438
+#, php-format
+msgid "This site has no category or tag “%s”. Choose your own under “Which documents”."
+msgstr ""
+
+#. translators: %s: a column key such as cf:sku.
+#: includes/class-filedeck-library-builder.php:441
+#, php-format
+msgid "The column “%s” is not available on this site."
+msgstr ""
+
+#. translators: %s: an option name.
+#: includes/class-filedeck-library-builder.php:444
+#, php-format
+msgid "“%s” needs FileDeck Pro."
+msgstr ""
+
+#. translators: %s: a shortcode attribute name.
+#: includes/class-filedeck-library-builder.php:447
+#, php-format
+msgid "“%s” is not something the builder sets. It is kept out of this design."
+msgstr ""
+
+#. translators: %s: a shortcode attribute name.
+#: includes/class-filedeck-library-builder.php:450
+#, php-format
+msgid "“%s” is not a FileDeck library option."
+msgstr ""
+
+#. translators: 1: an option name, 2: the value that was given.
+#: includes/class-filedeck-library-builder.php:454
+#, php-format
+msgid "“%1$s” cannot be %2$s, so it uses the nearest value it allows."
+msgstr ""
+
+#. translators: 1: an option name, 2: the value that was given.
+#: includes/class-filedeck-library-builder.php:457
+#, php-format
+msgid "“%2$s” is not a value “%1$s” accepts."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:475
+msgid "Design a library and watch it change on your own site as you go. When it looks right, create a page with it, or copy the shortcode into any page, post, widget or page builder."
+msgstr ""
+
+#. translators: %s: link to the Appearance screen, labelled "Appearance".
+#: includes/class-filedeck-library-builder.php:480
+#, php-format
+msgid "Colours and style set here are for this library alone. To change every library, use %s."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:488
+msgid "That does not look like a [filedeck] shortcode, so nothing was loaded."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:491
+msgid "Your library design is loaded."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:493
+msgid "These settings did not come across:"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:507
+msgid "The library builder needs JavaScript. You can still add a library with the Document Library block or the [filedeck] shortcode."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:519
+msgid "Put this library on your library page"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:519
+msgid "Create a page with this library"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:527
+msgid "Page title"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:528
+#: includes/class-filedeck-library-builder.php:588
+#: includes/class-filedeck-post-type.php:607
+msgid "Documents"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:531
+msgid "Open the page"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:531
+msgid "Create the page"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:534
+msgid "Your library page is still a draft. It opens in the editor with this design, so you can check it, then publish it when it looks right."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:536
+msgid "It opens in the editor as a draft, so you can check it before you publish."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:541
+msgid "Change an existing library"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:545
+msgid "Paste its [filedeck] shortcode"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:548
+msgid "Load it"
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:579
+msgid "Sorry, you are not allowed to create pages."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:594
+msgid "The page could not be created. Please try again."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:664
+msgid "This preview has expired. Reload the library builder."
+msgstr ""
+
+#: includes/class-filedeck-library-builder.php:743
+msgid "Sample documents, shown here because your library has none yet. Visitors never see them."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:60
+msgid "Which documents"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:61
+msgid "Search and filters"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:62
+msgid "Links and downloads"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:63
+msgid "Messages"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:64
+msgid "Advanced"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:190
+#: includes/class-filedeck-settings.php:1513
+#: includes/elementor/class-filedeck-elementor-widget.php:81
+msgid "Columns"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:191
+msgid "What each table row shows, in order. Grid and gallery cards show the image, title, type, size and download link, plus the summary when it is one of these columns."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:196
+msgid "Cards per row"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:198
+#: includes/class-filedeck-library-options.php:486
+#: includes/class-filedeck-settings.php:1605
+msgid "Automatic"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:211
+#: includes/elementor/class-filedeck-elementor-widget.php:131
+msgid "Sections"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:213
+#: includes/elementor/class-filedeck-elementor-widget.php:138
+msgid "One list"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:214
+#: includes/elementor/class-filedeck-elementor-widget.php:139
+msgid "A section per category"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:215
+#: includes/elementor/class-filedeck-elementor-widget.php:140
+msgid "A section per year, newest first"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:216
+#: includes/elementor/class-filedeck-elementor-widget.php:141
+msgid "A section per meeting, newest first"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:224
+msgid "Start with folders open"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:230
+msgid "Folder browsing"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:231
+msgid "Open one folder at a time, with a path to step back up, instead of one expanding tree. Searching still shows every match."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:233
+msgid "Expanding tree"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:234
+msgid "One folder at a time, with a path"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:251
+msgid "Paging"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:253
+#: includes/class-filedeck-settings.php:1537
+msgid "Page numbers"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:254
+msgid "\"Load more\" button"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:255
+#: includes/class-filedeck-settings.php:1539
+msgid "Infinite scroll"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:263
+msgid "Let visitors choose how many per page"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:270
+msgid "Fixed height"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:271
+msgid "Scroll inside the library instead of the page, e.g. 600px or 70vh. Leave empty for the site's setting."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:278
+msgid "Only these categories"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:279
+msgid "Leave empty to show every category."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:285
+msgid "Only these tags"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:291
+#: includes/class-filedeck-settings.php:1705
+#: includes/elementor/class-filedeck-elementor-widget.php:103
+msgid "Sort by"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:294
+msgid "Date published"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:295
+msgid "Date updated"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:296
+#: includes/class-filedeck-settings.php:1711
+msgid "Custom order"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:302
+msgid "Order"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:304
+msgid "Ascending (A–Z, oldest first)"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:305
+msgid "Descending (Z–A, newest first)"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:311
+msgid "Only recent documents"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:313
+msgid "Any date"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:314
+msgid "Last 7 days"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:315
+msgid "Last 30 days"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:316
+msgid "Last 90 days"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:317
+msgid "Last 12 months"
+msgstr ""
+
+#. translators: %s: a number of days.
+#: includes/class-filedeck-library-options.php:320
+#, php-format
+msgid "Last %s days"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:326
+msgid "Only documents from year"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:334
+msgid "Show at most"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:335
+msgid "The library stops after this many documents. Leave empty to show them all."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:344
+msgid "Filters"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:346
+msgid "Above the library"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:347
+msgid "In the column headings"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:355
+msgid "Clicking a category filters the library"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:361
+#: includes/elementor/class-filedeck-search-elementor.php:75
+#: assets/js/filedeck-search-block.js:82
+msgid "Search box"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:362
+msgid "Turned off, a link that carries a search still works and the library says what it is showing."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:369
+msgid "Category filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:376
+msgid "Tag filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:383
+#: includes/elementor/class-filedeck-elementor-widget.php:151
+msgid "Year filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:384
+msgid "Appears once documents span more than one year."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:389
+msgid "\"Added in the last…\" filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:394
+#: includes/elementor/class-filedeck-elementor-widget.php:161
+msgid "File type filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:395
+#: includes/elementor/class-filedeck-elementor-widget.php:164
+msgid "PDF, Word, Excel, images and so on, with a count beside each. Appears once the library holds more than one kind of file."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:400
+#: includes/elementor/class-filedeck-elementor-widget.php:171
+msgid "Author filter"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:401
+#: includes/elementor/class-filedeck-elementor-widget.php:174
+msgid "Lists the display names of the people who added the documents. Appears once there is more than one."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:407
+msgid "Download link"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:409
+#: includes/class-filedeck-settings.php:1685
+#: assets/js/filedeck-download-block.js:100
+msgid "Button"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:410
+msgid "Button with icon"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:411
+msgid "Icon button"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:412
+msgid "Icon"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:413
+msgid "Icon and text"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:414
+#: includes/class-filedeck-settings.php:1690
+#: assets/js/filedeck-download-block.js:102
+msgid "Text link"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:420
+msgid "Download button text"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:425
+msgid "Clicking a title"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:427
+msgid "Opens the document page"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:428
+#: includes/class-filedeck-library-options.php:439
+msgid "Downloads the file"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:429
+#: includes/class-filedeck-library-options.php:438
+msgid "Does nothing"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:436
+msgid "Clicking a filename"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:446
+msgid "Open files in a new tab"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:452
+msgid "PDFs and images preview in the free version; Pro adds Office files, audio and video."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:457
+msgid "Open images in a lightbox"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:458
+msgid "For the image column."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:464
+msgid "Select several and download a ZIP"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:470
+msgid "Share buttons"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:476
+msgid "Hide documents the visitor cannot open"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:477
+msgid "Otherwise they are listed with a lock, so people know to sign in."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:482
+msgid "Sign-in link for signed-out visitors"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:483
+msgid "Shown above the library. Automatic means when a document is locked, or when the library shows a members-only category."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:487
+msgid "Always (a members’ library)"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:488
+msgid "Never"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:497
+msgid "“Match my theme” uses your theme's colours. One too faint to read is swapped for your theme's text colour."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:502
+msgid "Match my theme"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:503
+msgid "Minimal"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:504
+msgid "Bordered"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:505
+#: includes/class-filedeck-library-options.php:552
+msgid "Compact"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:516
+msgid "Follow the visitor's device"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:522
+#: assets/js/filedeck-block.js:184
+msgid "Accent colour"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:527
+msgid "Background colour"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:532
+msgid "Text colour"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:537
+msgid "Corners"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:540
+msgid "Square"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:541
+msgid "Slightly rounded"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:542
+msgid "Rounded"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:543
+msgid "Very rounded"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:549
+msgid "Spacing"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:554
+msgid "Spacious"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:560
+msgid "Lines"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:561
+msgid "Around the library and between its rows. Search boxes and menus keep theirs."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:564
+#: includes/class-filedeck-library-options.php:575
+#: includes/class-filedeck-meetings.php:414
+msgid "None"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:566
+msgid "Stronger"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:572
+msgid "Shadow"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:576
+msgid "Soft"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:577
+msgid "Raised"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:587
+msgid "Your theme's font"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:588
+msgid "System font"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:589
+msgid "Serif"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:590
+msgid "Monospace"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:598
+msgid "Wrap long text"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:599
+msgid "Off keeps each row on one line and scrolls sideways on small screens."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:608
+msgid "When there are no documents"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:613
+msgid "When a search or filter matches nothing"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:618
+msgid "Link under the message"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:623
+msgid "Link address"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:629
+msgid "Only these document IDs"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:635
+msgid "Leave out these document IDs"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:641
+msgid "Space for a sticky header (px)"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:642
+msgid "When paging scrolls back to the top of the library, stop this far below the top of the window."
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:650
+msgid "Keep column widths steady while filtering"
+msgstr ""
+
+#: includes/class-filedeck-library-options.php:659
+msgid "Keep the library's height steady while filtering"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:63
+#: includes/class-filedeck-meetings.php:65
+msgid "Meetings"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:64
+#: includes/class-filedeck-meetings.php:412
+msgid "Meeting"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:66
+msgid "Add a meeting"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:67
+msgid "Edit meeting"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:68
+msgid "Update meeting"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:69
+msgid "Search meetings"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:70
+msgid "No meetings yet."
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:71
+msgid "← Go to meetings"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:98
+msgid "Agenda"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:99
+msgid "Minutes"
+msgstr ""
+
+#. translators: 1: a meeting's date, 2: the meeting's name.
+#: includes/class-filedeck-meetings.php:140
+#, php-format
+msgid "%1$s · %2$s"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:319
+#: includes/class-filedeck-meetings.php:336
+msgid "The day of the meeting. The library lists meetings newest first by this date."
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:337
+msgid "To show meetings on a page, set the library’s Sections to “A section per meeting”, or add group_by=\"meeting\" to the shortcode."
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:421
+msgid "This document is the meeting’s"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:423
+msgid "Paper or attachment"
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:430
+msgid "File agendas, minutes and papers under the meeting they belong to. A library set to “A section per meeting” lists them together, newest meeting first."
+msgstr ""
+
+#: includes/class-filedeck-meetings.php:431
+msgid "Add or edit meetings"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:465
+msgid "Your library has no documents yet."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:467
+msgid "Your library page is waiting as a draft and goes live when you publish the first one."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:468
+msgid "Upload a few files and they appear on your library page, with search and filters, straight away."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:471
+#: includes/class-filedeck-onboarding.php:294
+#: includes/class-filedeck-onboarding.php:1003
+msgid "Add one document"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:479
+msgid "Nobody has opened your library page yet."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:480
+msgid "Your documents are published. Have a look at the page the way a visitor would."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:482
+#: includes/class-filedeck-nudges.php:506
+#: includes/class-filedeck-onboarding.php:306
+#: includes/class-filedeck-sample-content.php:283
+#: includes/class-filedeck-upload.php:413
+msgid "View your library page"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:487
+msgid "No page on your site has shown your documents yet."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:488
+msgid "Your documents are published, but visitors need a page that lists them. If you show them another way, dismiss this."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:491
+#: includes/class-filedeck-onboarding.php:306
+#: includes/class-filedeck-onboarding.php:1042
+msgid "Design your library page"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:500
+msgid "Edit your menu"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:509
+msgid "Your library page is not in your site’s menu."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:510
+msgid "Visitors reach it only where something links to it. If you link to it another way, dismiss this."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:516
+msgid "Your documents are not in categories yet."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:517
+msgid "Categories give visitors a filter, and let you show one group of documents on a page of its own."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:519
+#: includes/class-filedeck-onboarding.php:329
+msgid "Add categories"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:525
+msgid "FileDeck’s sample documents are still in your library."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:526
+msgid "Visitors never see them. Now that you have documents of your own, you can clear them out of your Documents list."
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:528
+#: includes/class-filedeck-sample-content.php:297
+msgid "Remove sample documents"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:567
+#: includes/class-filedeck-onboarding.php:235
+#: includes/class-filedeck-starter-page.php:673
+msgid "Dismiss"
+msgstr ""
+
+#: includes/class-filedeck-nudges.php:568
+msgid "Stop these tips"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:116
+msgid "One question before you carry on"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:126
+msgid "Would you like emails from the FileDeck team about security and feature updates, how-tos and the occasional offer? Allow & Continue also shares your name, email address and basic information about this site (its address, WordPress and PHP versions, and the plugins it runs), which shows us what to fix first."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:127
+msgid "Skip shares nothing, and FileDeck works the same either way."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:136
+msgid "Thank you for buying FileDeck. To switch your plan on for this site, paste the licence key from your purchase email. It comes from Freemius, who run our checkout and billing."
+msgstr ""
+
+#. translators: %s: a link, "Enter your licence key"
+#: includes/class-filedeck-onboarding.php:151
+#, php-format
+msgid "Your FileDeck plan is not switched on yet: %s"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:152
+msgid "Enter your licence key"
+msgstr ""
+
+#. translators: %s: a link, "Answer it"
+#: includes/class-filedeck-onboarding.php:157
+#, php-format
+msgid "FileDeck has one question for you: %s"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:158
+msgid "Answer it"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:232
+msgid "Finish setting up FileDeck"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:233
+msgid "pick a layout and add your first documents in under a minute."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:234
+msgid "Open setup"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:297
+#: includes/class-filedeck-onboarding.php:1016
+#: includes/class-filedeck-sample-content.php:317
+msgid "Load sample library"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:314
+#: includes/class-filedeck-onboarding.php:935
+msgid "Add your documents"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:320
+msgid "See your library page"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:326
+msgid "Sort them into categories"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:398
+msgid "Get your library live"
+msgstr ""
+
+#. translators: 1: steps done, 2: steps in all
+#: includes/class-filedeck-onboarding.php:401
+#, php-format
+msgid "%1$d of %2$d done"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:420
+#: includes/class-filedeck-onboarding.php:1028
+msgid "Your plan includes more"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:420
+#: includes/class-filedeck-onboarding.php:1030
+msgid "Set up your plan"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:423
+msgid "Is everything working?"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:423
+msgid "Check Library Health"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:425
+msgid "Hide this list"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:538
+#: includes/class-filedeck-onboarding.php:539
+#: includes/class-filedeck-onboarding.php:558
+msgid "FileDeck Setup"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:851
+msgid "Welcome to FileDeck"
+msgstr ""
+
+#. translators: %d: current step number
+#: includes/class-filedeck-onboarding.php:856
+#, php-format
+msgid "Step %d of 3"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:865
+msgid "Choose how your library looks"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:869
+#: includes/class-filedeck-settings.php:1491
+msgid "Default layout"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:890
+msgid "Accent colour (optional)"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:905
+msgid "Previews"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:908
+msgid "Let visitors look at PDFs and images in a pop-up, without downloading them"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:915
+msgid "Keep a log of views, searches and downloads (who, when, what)"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:916
+msgid "Insights and each client’s “Recent downloads” are built from it. It records what visitors do, so it stays off unless you choose it."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:921
+msgid "Updates"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:923
+msgid "Update FileDeck automatically when a new version comes out (recommended)"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:924
+msgid "Fixes, including security fixes, reach your site without anyone having to remember. You can change this on the Plugins screen."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:928
+msgid "Continue"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:929
+#: includes/class-filedeck-onboarding.php:1056
+msgid "Skip setup"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:940
+#: includes/class-filedeck-onboarding.php:976
+msgid "Switching from another plugin?"
+msgstr ""
+
+#. translators: 1: source plugin name, 2: number of importable items
+#: includes/class-filedeck-onboarding.php:947
+#, php-format
+msgid "%1$s (%2$s items)"
+msgstr ""
+
+#. translators: %s: comma-separated list of detected plugins with item counts
+#: includes/class-filedeck-onboarding.php:954
+#, php-format
+msgid "We found importable documents on this site: %s. FileDeck can copy them into your new library in one click — the original plugin and its data are left untouched."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:960
+msgid "Open the migration tool"
+msgstr ""
+
+#. translators: 1: document count, 2: the other plugin's name
+#: includes/class-filedeck-onboarding.php:982
+#: includes/class-filedeck-promos.php:253
+#, php-format
+msgid "You have %1$s document in %2$s."
+msgid_plural "You have %1$s documents in %2$s."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-filedeck-onboarding.php:988
+#: includes/class-filedeck-promos.php:259
+msgid "FileDeck Pro imports them in one click — files, categories, tags, and where the source records them, download counts and access rules — read straight from your own database. Nothing is exported, nothing is deleted, and it is safe to run twice."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:991
+#: includes/class-filedeck-promos.php:147
+msgid "See what Pro adds"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:997
+msgid "Your Document Library page goes live by itself as soon as you publish your first document, and every document you add appears there. The fastest way in is the uploader: drop in a folder’s worth of files and each one becomes a document. (You can also put the Document Library block, the [filedeck] shortcode, or the Elementor widget on any other page.)"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:999
+msgid "Your Document Library page is already live — every document you add appears there. The fastest way in is the uploader: drop in a folder’s worth of files and each one becomes a document. (You can also put the Document Library block, the [filedeck] shortcode, or the Elementor widget on any other page.)"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1013
+msgid "Not ready with your own files?"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1014
+msgid "Load a sample library of nine documents in three categories, so you can try search, filters and every layout straight away. You can remove it in one click whenever you like."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1029
+msgid "Client areas, previews, an activity log, search inside your files and more. See what each one does and switch them on when you are ready."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1035
+msgid "Design a library page of your own"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1037
+msgid "The library builder shows your library on your site as you choose its layout, columns, filters and colours, then puts it on your Document Library page or gives you a shortcode for any page."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1039
+msgid "The library builder shows your library on your site as you choose its layout, columns, filters and colours, then creates a new page with it or gives you a shortcode for any page."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1043
+msgid "Finish & view your library"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1048
+msgid "Your document library is ready"
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1050
+msgid "FileDeck created a “Document Library” page for you. It stays a draft until you add your first document, so visitors never find an empty page. In the next two steps you’ll pick a layout and add your first documents — under a minute."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1052
+msgid "FileDeck created a “Document Library” page for you automatically. In the next two steps you’ll pick a layout and add your first documents — under a minute."
+msgstr ""
+
+#: includes/class-filedeck-onboarding.php:1055
+msgid "Get started"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:609
+msgid "Add New Document"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:610
+msgid "Edit Document"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:611
+msgid "Search Documents"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:637
+msgid "Document Categories"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:638
+msgid "Document Category"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:652
+msgid "Document Tags"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:653
+msgid "Document Tag"
+msgstr ""
+
+#: includes/class-filedeck-post-type.php:842
+msgid "PDF"
+msgstr ""
+
+#. translators: a file-type filter option: Microsoft Word (and compatible) documents.
+#: includes/class-filedeck-post-type.php:847
+msgid "Word"
+msgstr ""
+
+#. translators: a file-type filter option: Microsoft Excel (and compatible) spreadsheets.
+#: includes/class-filedeck-post-type.php:852
+msgid "Excel"
+msgstr ""
+
+#. translators: a file-type filter option: Microsoft PowerPoint (and compatible) presentations.
+#: includes/class-filedeck-post-type.php:857
+msgid "PowerPoint"
+msgstr ""
+
+#. translators: a file-type filter option.
+#: includes/class-filedeck-post-type.php:862
+#: includes/class-filedeck-render.php:3154
+msgid "Image"
+msgstr ""
+
+#. translators: a file-type filter option.
+#: includes/class-filedeck-post-type.php:872
+msgid "Video"
+msgstr ""
+
+#. translators: a file-type filter option: ZIP and other compressed archives.
+#: includes/class-filedeck-post-type.php:877
+msgid "Archive"
+msgstr ""
+
+#. translators: a file-type filter option: plain-text files.
+#: includes/class-filedeck-post-type.php:882
+msgid "Text"
+msgstr ""
+
+#. translators: a file-type filter option: documents that are a link to a web page rather than a file.
+#: includes/class-filedeck-post-type.php:948
+msgid "Link"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:148
+msgid "Don’t show this again"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:173
+msgid "Visibility"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:175
+msgid "Public"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:176
+msgid "Logged-in users only"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:177
+msgid "Author only"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:178
+msgid "Specific people only"
+msgstr ""
+
+#. translators: %s: link to the pricing page
+#: includes/class-filedeck-promos.php:185
+#, php-format
+msgid "Every document is public in the free version. %s adds per-document visibility — including assigning a document to named people, which hides it from everyone else entirely — plus expiry dates and per-document download limits."
+msgstr ""
+
+#. translators: %s: document count
+#: includes/class-filedeck-promos.php:289
+#, php-format
+msgid "Your library has %s documents."
+msgstr ""
+
+#: includes/class-filedeck-promos.php:294
+msgid "Search matches titles, summaries, categories, tags and filenames — which is usually enough until it isn’t. Pro also reads the text inside PDFs, Word, Excel, PowerPoint and OpenDocument files, on your own server, and can jump a visitor to the page a phrase is on."
+msgstr ""
+
+#: includes/class-filedeck-promos.php:314
+msgid "Search Index"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:315
+msgid "Scanned OCR"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:316
+msgid "Lifecycle"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:318
+msgid "Submissions"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:319
+msgid "Cloud storage"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:320
+msgid "AI search"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:321
+msgid "Ask AI"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:325
+msgid "In the paid tiers"
+msgstr ""
+
+#: includes/class-filedeck-promos.php:331
+msgid "See what they do →"
+msgstr ""
+
+#: includes/class-filedeck-qr.php:94
+msgid "QR code"
+msgstr ""
+
+#: includes/class-filedeck-qr.php:98
+msgid "Download PNG"
+msgstr ""
+
+#: includes/class-filedeck-qr.php:156
+msgid "Document QR code"
+msgstr ""
+
+#: includes/class-filedeck-qr.php:171
+msgid "Save the document to generate its QR code."
+msgstr ""
+
+#: includes/class-filedeck-qr.php:174
+msgid "Print this on a noticeboard or poster — it opens this document when scanned."
+msgstr ""
+
+#: includes/class-filedeck-related.php:331
+#: includes/class-filedeck-related.php:332
+#: includes/class-filedeck-settings.php:1675
+msgid "Related documents"
+msgstr ""
+
+#: includes/class-filedeck-render.php:484
+msgid "No documents match your search."
+msgstr ""
+
+#: includes/class-filedeck-render.php:543
+msgid "1 document"
+msgstr ""
+
+#. translators: %d: document count
+#: includes/class-filedeck-render.php:544
+#, php-format
+msgid "%d documents"
+msgstr ""
+
+#. translators: 1: visible count, 2: total count
+#: includes/class-filedeck-render.php:545
+#, php-format
+msgid "%1$s of %2$s"
+msgstr ""
+
+#. translators: %d documents per page
+#: includes/class-filedeck-render.php:603
+#, php-format
+msgid "Show %d"
+msgstr ""
+
+#: includes/class-filedeck-render.php:607
+msgid "Show all"
+msgstr ""
+
+#: includes/class-filedeck-render.php:622
+msgid "Filtered by"
+msgstr ""
+
+#. translators: %s: filter value
+#: includes/class-filedeck-render.php:624
+#, php-format
+msgid "Remove filter: %s"
+msgstr ""
+
+#. translators: %s: filter value
+#: includes/class-filedeck-render.php:625
+msgid "Clear all"
+msgstr ""
+
+#: includes/class-filedeck-render.php:631
+msgid "Download failed — try again"
+msgstr ""
+
+#: includes/class-filedeck-render.php:631
+msgid "Download selected as zip"
+msgstr ""
+
+#: includes/class-filedeck-render.php:667
+msgid "Document library pagination"
+msgstr ""
+
+#: includes/class-filedeck-render.php:687
+#: includes/class-filedeck-render.php:714
+#: includes/class-filedeck-render.php:4726
+#: includes/class-filedeck-render.php:4883
+msgid "Close"
+msgstr ""
+
+#: includes/class-filedeck-render.php:688
+#: includes/class-filedeck-render.php:4727
+msgid "Enter your details to download"
+msgstr ""
+
+#: includes/class-filedeck-render.php:692
+#: includes/class-filedeck-render.php:3170
+#: includes/class-filedeck-render.php:4731
+#: includes/class-filedeck-render.php:5069
+#: includes/class-filedeck-settings.php:1700
+#: includes/class-filedeck-shortcode.php:372
+#: includes/class-filedeck-single.php:831
+msgid "Download"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2383
+#: includes/class-filedeck-render.php:2385
+msgid "Filter by category"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2391
+#: includes/class-filedeck-render.php:2393
+msgid "Filter by tag"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2547
+#: includes/class-filedeck-render.php:2548
+msgid "Filter by year"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2549
+msgid "All years"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2574
+#: includes/class-filedeck-render.php:2575
+msgid "Filter by date added"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2593
+msgid "Any time"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2594
+msgid "Past week"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2595
+msgid "Past month"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2596
+msgid "Past 3 months"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2597
+msgid "Past year"
+msgstr ""
+
+#. translators: %d: number of selected filter values
+#: includes/class-filedeck-render.php:2639
+#: includes/class-filedeck-render.php:2681
+#, php-format
+msgid "%d selected"
+msgstr ""
+
+#. translators: %s: field label
+#: includes/class-filedeck-render.php:2759
+#, php-format
+msgid "Filter by %s"
+msgstr ""
+
+#. translators: %s: field label
+#: includes/class-filedeck-render.php:2761
+#, php-format
+msgid "All %s"
+msgstr ""
+
+#. translators: %s: field label
+#: includes/class-filedeck-render.php:2787
+#, php-format
+msgid "Minimum %s"
+msgstr ""
+
+#. translators: %s: field label
+#: includes/class-filedeck-render.php:2794
+#, php-format
+msgid "Maximum %s"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2944
+msgid "Filter by file type"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2944
+msgid "Filter by author"
+msgstr ""
+
+#: includes/class-filedeck-render.php:2945
+msgid "All authors"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3156
+#: includes/class-filedeck-single.php:476
+#: includes/class-filedeck-single.php:516
+msgid "Reference"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3158
+msgid "Description"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3162
+#: includes/class-filedeck-single.php:528
+msgid "Updated"
+msgstr ""
+
+#. translators: %s document title
+#: includes/class-filedeck-render.php:3169
+#: includes/class-filedeck-render.php:4233
+msgid "Preview"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3243
+msgid "Select all documents"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3289
+msgid "No documents found."
+msgstr ""
+
+#: includes/class-filedeck-render.php:3472
+#: includes/class-filedeck-render.php:4073
+#: includes/class-filedeck-render.php:4824
+#: includes/class-filedeck-render.php:5054
+msgid "Restricted"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3566
+msgid "Members: sign in to open the locked documents."
+msgstr ""
+
+#: includes/class-filedeck-render.php:3566
+msgid "Members: sign in to see your documents."
+msgstr ""
+
+#: includes/class-filedeck-render.php:3611
+msgid "Undated"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3757
+msgid "Folder path"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3758
+msgid "All folders"
+msgstr ""
+
+#: includes/class-filedeck-render.php:3861
+msgid "Download all"
+msgstr ""
+
+#: includes/class-filedeck-render.php:4052
+msgid "Select document"
+msgstr ""
+
+#. translators: %s: document title
+#: includes/class-filedeck-render.php:4064
+#, php-format
+msgid "View image: %s"
+msgstr ""
+
+#. translators: %s document title
+#: includes/class-filedeck-render.php:4232
+#, php-format
+msgid "Preview %s"
+msgstr ""
+
+#. translators: %s document title
+#: includes/class-filedeck-render.php:4878
+#, php-format
+msgid "View %s"
+msgstr ""
+
+#. translators: %s document title
+#: includes/class-filedeck-render.php:4978
+#: includes/class-filedeck-render.php:4980
+#: includes/class-filedeck-render.php:4988
+#, php-format
+msgid "Preview of %s"
+msgstr ""
+
+#: includes/class-filedeck-render.php:5000
+msgid "Toggle full screen"
+msgstr ""
+
+#: includes/class-filedeck-render.php:5001
+msgid "Full screen"
+msgstr ""
+
+#: includes/class-filedeck-render.php:5069
+msgid "View"
+msgstr ""
+
+#: includes/class-filedeck-rest.php:243
+msgid "Invalid library context."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:420
+#: includes/class-filedeck-rest.php:488
+msgid "This document is password protected."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:433
+#: includes/class-filedeck-rest.php:446
+#: includes/class-filedeck-upload.php:325
+msgid "Document not found."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:456
+msgid "This document has expired."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:476
+#: includes/class-filedeck-single.php:778
+msgid "This document has reached its download limit and is no longer available."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:493
+#: includes/class-filedeck-rest.php:1122
+#: includes/class-filedeck-rest.php:1138
+msgid "You do not have permission to download this document."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:969
+msgid "This document is not available from your network."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1006
+msgid "This download link has expired."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1009
+#: includes/class-filedeck-rest.php:1161
+msgid "This download link has already been used."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1049
+msgid "This document is not available to automated clients."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1074
+msgid "Downloads are not available from that site."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1084
+msgid "Please provide your details before downloading."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1101
+msgid "Downloads are limited right now. Please try again later."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1135
+#: includes/class-filedeck-rest.php:1143
+#: includes/class-filedeck-rest.php:1150
+msgid "No such file in this document."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1210
+#: includes/class-filedeck-rest.php:1221
+#: includes/class-filedeck-rest.php:1251
+#: includes/class-filedeck-rest.php:1305
+msgid "The file could not be read."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1266
+msgid "No file attached to this document."
+msgstr ""
+
+#: includes/class-filedeck-rest.php:1490
+msgid "Too many requests. Please slow down and try again shortly."
+msgstr ""
+
+#: includes/class-filedeck-review-prompt.php:278
+msgid "Enjoying FileDeck?"
+msgstr ""
+
+#. translators: %s: number of downloads the library has served.
+#: includes/class-filedeck-review-prompt.php:284
+#, php-format
+msgid "Your library has served %s downloads. A short review on WordPress.org helps other people find the plugin — it is the main way a small plugin gets discovered."
+msgstr ""
+
+#. translators: %s: number of documents in the library.
+#: includes/class-filedeck-review-prompt.php:290
+#, php-format
+msgid "You have built a library of %s documents. A short review on WordPress.org helps other people find the plugin — it is the main way a small plugin gets discovered."
+msgstr ""
+
+#: includes/class-filedeck-review-prompt.php:298
+msgid "Leave a review"
+msgstr ""
+
+#: includes/class-filedeck-review-prompt.php:300
+msgid "Not now"
+msgstr ""
+
+#: includes/class-filedeck-review-prompt.php:301
+msgid "Don’t ask again"
+msgstr ""
+
+#. translators: %s: link to the support page.
+#: includes/class-filedeck-review-prompt.php:306
+#, php-format
+msgid "Something not working? %s instead — we would rather fix it."
+msgstr ""
+
+#: includes/class-filedeck-review-prompt.php:307
+msgid "Get help"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:134
+msgid "Sample"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:282
+msgid "Sample library added. Open a library page to try search, filters and the layouts."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:288
+msgid "Sample documents removed."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:295
+msgid "Some of these documents are FileDeck samples, here so you have something to look at."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:315
+msgid "No documents yet. You can load a sample library to try search, filters and the layouts before adding your own files."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:350
+msgid "These are FileDeck’s sample documents."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:351
+msgid "Only you and other editors can see them — visitors never do, and neither does this note."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:352
+msgid "Add your own documents"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:353
+#: includes/class-filedeck-upload.php:387
+msgid "or"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:354
+msgid "remove the samples"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:386
+msgid "Policies"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:387
+msgid "Employee Handbook"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:387
+msgid "Working hours, leave, expenses and the everyday policies staff ask about most."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:388
+msgid "Code of Conduct"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:388
+msgid "The standards everyone is expected to meet, and how to raise a concern."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:389
+msgid "Remote Working Policy"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:389
+msgid "Eligibility, equipment and expectations for working away from the office."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:391
+msgid "Forms"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:392
+msgid "Expense Claim Form"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:392
+msgid "Submit travel, subsistence and out-of-pocket costs for approval."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:393
+msgid "Leave Request Form"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:393
+msgid "Request annual leave, unpaid leave or a change to working pattern."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:394
+msgid "Equipment Request Form"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:394
+msgid "Ask for a laptop, monitor, phone or accessibility equipment."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:396
+msgid "Reports"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:397
+msgid "Annual Report"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:397
+msgid "The year in review: performance, highlights and what comes next."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:398
+msgid "Financial Summary"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:398
+msgid "Headline figures and commentary for the most recent quarter."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:399
+msgid "Sustainability Review"
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:399
+msgid "Energy, waste and travel reporting against our published targets."
+msgstr ""
+
+#: includes/class-filedeck-sample-content.php:752
+msgid "Sample document created by FileDeck. Safe to delete."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:436
+msgid "Automatic — browser viewer for PDFs, Microsoft viewer for Office files"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:437
+msgid "Browser built-in only (never use external viewer services)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:438
+msgid "Google Docs viewer (PDF and Office files)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:553
+#: includes/class-filedeck-settings.php:1434
+msgid "FileDeck Settings"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:554
+msgid "Settings"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:588
+msgid "Remove"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:589
+msgid "Move up"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:590
+msgid "Move down"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:591
+msgid "Edit as text"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:593
+msgid "No columns yet — add one below."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:594
+msgid "Drag to reorder, or use the arrows."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:596
+msgid "Standard columns"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:599
+msgid "Custom"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1059
+msgid "The OCR Service URL was not saved: it contains a query string (?…), so it looks like a link to another page rather than the service’s address. Enter just the service address, for example https://ocr.example.com."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1061
+msgid "The OCR Service URL was not saved: it must start with https:// so documents are never sent unencrypted."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1066
+msgid "The OCR Service URL was not saved: its address could not be found, or it points at a private or internal network."
+msgstr ""
+
+#. translators: %s: the OCR service URL that was saved
+#: includes/class-filedeck-settings.php:1074
+#, php-format
+msgid "The pasted Service URL was an email redirect link, so FileDeck saved the address inside it instead: %s"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1296
+msgid "✓ A key is saved. Leave this blank to keep it, or paste a new one to replace it."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1322
+msgid "Ask this library is live. Add the “Ask this library” block, or the [filedeck_ask] shortcode, to a page."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1326
+msgid "To go live, Ask this library needs all three of these — save after each change and this list updates:"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1328
+msgid "AI semantic search configured — on the “AI search” tab, set “AI mode” to “Use my own API key” and add an embedding API key, or (WordPress 7.2 and later) to “Use this site’s AI connection”."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1329
+msgid "A chat provider ready: a Chat API key below, or “This site’s AI connection” as the chat provider when an AI provider is connected to WordPress itself."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1330
+msgid "“Allow the widget on the front end” turned on (above)."
+msgstr ""
+
+#. translators: %s: how long ago, e.g. "5 mins"
+#: includes/class-filedeck-settings.php:1341
+#, php-format
+msgid "The last AI request failed %s ago, and none has succeeded since:"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1346
+msgid "Visitors who ask a question see “The answer service is unavailable right now”. Check the chat API key and model below; this notice clears after the next AI request that succeeds."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1378
+#: includes/class-filedeck-shortcode.php:222
+msgid "Search"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1382
+msgid "AI"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1386
+msgid "Workflow"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1390
+msgid "Privacy & data"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1416
+msgid "More"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1438
+#: includes/class-filedeck-settings.php:1488
+msgid "Display"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1439
+#: includes/class-filedeck-settings.php:1723
+msgid "Features"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1443
+#: includes/class-filedeck-settings.php:1776
+msgid "Data"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1447
+msgid "FileDeck settings sections"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1502
+msgid "Group by"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1505
+msgid "Nothing — one continuous library"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1506
+msgid "Category — a titled section per category"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1507
+msgid "Year — a titled section per year, newest first"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1509
+msgid "Category sections follow the category Folder order, then alphabetical; documents without a category go last under “Other”. Year sections go newest first, by each document’s date. One search box and one set of filters cover every section. Applies to the table, grid and gallery layouts (folders already groups). Per library: group_by=\"category\" or group_by=\"year\" on the shortcode."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1520
+msgid "Comma-separated: id, image, title, excerpt, content, categories, tags, date, modified, author, size, type, filename, downloads, views, preview, link. Custom fields: cf:field_name. Custom taxonomies: tax:taxonomy_slug."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1521
+msgid "Any name not in this list is ignored, so a typo simply won’t appear as a column."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1534
+msgid "Pagination"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1538
+msgid "Load more button"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1541
+msgid "Infinite scroll keeps the “Load more” button as well, so keyboard and screen-reader visitors are never stranded, and pauses for a click after several automatic loads."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1545
+msgid "Filter position"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1548
+msgid "In the bar above the library"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1549
+msgid "Under the column headings"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1551
+msgid "Column headings apply to the table layout only — every other layout keeps the bar above, and so do phones, where the table restacks into cards. A filter whose column is not displayed stays in the bar either way."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1555
+msgid "Library height"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1560
+msgid "Leave empty to grow with the content. Set a CSS length (px, rem, em, vh or %) to fix the height and scroll the documents inside it."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1564
+msgid "Look and feel"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1566
+msgid "Open Appearance"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1567
+msgid "Style, colours, corners, spacing and font have their own screen, with a live preview of your library."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1571
+msgid "“No documents” message"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1579
+msgid "“No search results” message"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1584
+msgid "Shown when a search or filter matches nothing. Falls back to the message above."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1588
+msgid "Empty-state link"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1593
+msgid "Tell us what you were looking for"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1598
+msgid "Optional link shown after the empty-state message — point a “let us know” message at your contact page. Needs both a label and a URL."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1613
+msgid "Title links to"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1616
+msgid "Document page"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1617
+msgid "Direct download"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1618
+msgid "Nothing (plain text)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1620
+msgid "Filename links to"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1621
+msgid "Filename: plain text"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1622
+msgid "Filename: direct download"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1627
+msgid "Hide document pages"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1629
+msgid "Keep each document’s own page out of search engines and your site’s search"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1630
+msgid "For a library without a page per file. Search engines are asked not to list document pages, they leave the sitemap, your site’s search stops showing them, and library titles, the document widgets and quick search link to the file instead. Outside a library, a document behind a download form or check keeps its page link, since the form is on the page. The pages still open for anyone with a link, so links you have already shared keep working."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1634
+msgid "Document pages"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1637
+msgid "Details listed on each document’s own page"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1642
+msgid "What each document’s own page lists above its Download button. The file type and size always show. Details a document doesn’t have are skipped, and “Updated” appears only once a document has changed since it was published."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1649
+msgid "Show the document itself on its page, under the details"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1651
+#: includes/elementor/class-filedeck-embed-elementor.php:93
+msgid "Height"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1655
+msgid "pixels"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1657
+msgid "The same viewer as the Document Embed block, with the Document viewer chosen under Features: every file type an embed can show previews here. A visitor who may not open a document sees no preview, and neither does one a download gate would stop (lead capture, terms, form or bot check, a download limit), nor anyone for a view-only or watermarked document. Other file types keep just their Download button."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1661
+msgid "Accessible versions"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1663
+msgid "Offer a “Request an accessible version” link on document pages"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1665
+msgid "Send requests to"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1671
+msgid "Visitors who can open a document can ask for it as an accessible PDF, in large print, as plain text, as a Word document, as audio or in another format, leaving their name and email. Each request is emailed to the address above (blank: the site admin email; separate several with commas) and listed under Documents → Format requests."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1677
+msgid "List related documents at the end of each document page"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1678
+msgid "Documents in the same category come first, then documents with the same tag. Visitors only see documents they can open."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1682
+msgid "Download link style"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1686
+msgid "Button with icon and text"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1687
+msgid "Button with icon only"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1688
+msgid "Icon only"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1689
+msgid "Icon and text link"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1695
+msgid "Download link text"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1701
+msgid "Label on the download button/link. Leave blank for “Download”."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1709
+msgid "Date added"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1710
+msgid "Last modified"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1714
+#: includes/elementor/class-filedeck-elementor-widget.php:122
+msgid "Ascending"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1715
+#: includes/elementor/class-filedeck-elementor-widget.php:123
+msgid "Descending"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1726
+msgid "Frontend features"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1729
+msgid "Document preview lightbox (PDF and images)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1730
+msgid "Hover preview cards (show a thumbnail + details card when hovering a document)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1731
+msgid "“Copy link” button (appears above a library once a search or filter is active, and copies a link to that view)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1736
+msgid "Clicking a category in the table filters by it"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1737
+msgid "Open featured images in a lightbox when clicked"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1738
+msgid "Site-wide ⌘K / Ctrl-K quick search overlay"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1739
+msgid "Open downloads in a new tab"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1740
+msgid "Show a “documents per page” dropdown above libraries"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1741
+msgid "Show a “date added” filter (Any time / Past week / month / 3 months / year)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1742
+msgid "Show a “year” filter listing the years the library’s documents span (for minutes, newsletters and reports filed by year)"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1743
+msgid "Show a “file type” filter listing the kinds of file the library holds (PDF, Word, Excel, images…), with a count beside each"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1744
+msgid "Show an “author” filter listing the display names of the people who added the documents"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1745
+msgid "Folders layout: folders start open"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1750
+msgid "Document viewer"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1758
+msgid "How previews and inline embeds render PDF and Office documents. External viewers (Microsoft, Google) fetch the file from their own servers, so they need publicly reachable files — protected files never use them. Each embed can override this."
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1779
+msgid "On uninstall"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1781
+msgid "Delete all documents, categories, tags, leads, and format requests when the plugin is uninstalled"
+msgstr ""
+
+#: includes/class-filedeck-settings.php:1782
+msgid "Off by default — your documents are kept if you remove the plugin. Uploaded files always stay in the Media Library."
+msgstr ""
+
+#. translators: %s display name
+#: includes/class-filedeck-shortcode.php:339
+#, php-format
+msgid "Logged in as %s."
+msgstr ""
+
+#. translators: %s display name
+#: includes/class-filedeck-shortcode.php:340
+msgid "Log out"
+msgstr ""
+
+#: includes/class-filedeck-single.php:349
+msgid "Single Document"
+msgstr ""
+
+#: includes/class-filedeck-single.php:350
+msgid "A document’s own page: its title, details, preview and download, without a blog post’s byline, tags, comments or “more posts”."
+msgstr ""
+
+#: includes/class-filedeck-single.php:477
+msgid "Published date"
+msgstr ""
+
+#: includes/class-filedeck-single.php:478
+msgid "Updated date"
+msgstr ""
+
+#: includes/class-filedeck-single.php:521
+msgid "Published"
+msgstr ""
+
+#: includes/class-filedeck-single.php:550
+msgid "Tag"
+msgstr ""
+
+#: includes/class-filedeck-single.php:751
+msgid "This document is restricted."
+msgstr ""
+
+#: includes/class-filedeck-single.php:775
+msgid "This document has expired and is no longer available for download."
+msgstr ""
+
+#: includes/class-filedeck-starter-page.php:298
+#: includes/class-filedeck-starter-page.php:336
+#: assets/js/filedeck-block.js:123
+msgid "Document Library"
+msgstr ""
+
+#. translators: %s: page title
+#: includes/class-filedeck-starter-page.php:666
+#, php-format
+msgid "FileDeck unpublished the starter page “%s”."
+msgstr ""
+
+#. translators: %s: page title
+#: includes/class-filedeck-starter-page.php:668
+#, php-format
+msgid "It listed every document, unfiltered, and “%s” now shows your library instead. It is a draft, not deleted."
+msgstr ""
+
+#: includes/class-filedeck-starter-page.php:670
+msgid "It listed every document, unfiltered, and another page now shows your library instead. It is a draft, not deleted."
+msgstr ""
+
+#: includes/class-filedeck-starter-page.php:672
+msgid "Restore the starter page"
+msgstr ""
+
+#: includes/class-filedeck-telemetry.php:256
+msgid "Once weekly"
+msgstr ""
+
+#: includes/class-filedeck-update-nudge.php:138
+msgid "FileDeck will now update itself when a new version comes out. You can change this on the Plugins screen."
+msgstr ""
+
+#. translators: %s: version number
+#: includes/class-filedeck-update-nudge.php:154
+#, php-format
+msgid "FileDeck %s is available."
+msgstr ""
+
+#. translators: 1: installed version, 2: number of releases
+#: includes/class-filedeck-update-nudge.php:155
+#, php-format
+msgid "This site is on %1$s — %2$d release behind. Updates carry fixes, and sometimes security improvements, that this site does not have."
+msgid_plural "This site is on %1$s — %2$d releases behind. Updates carry fixes, and sometimes security improvements, that this site does not have."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: 1: installed version, 2: number of releases
+#: includes/class-filedeck-update-nudge.php:156
+msgid "Update now"
+msgstr ""
+
+#: includes/class-filedeck-update-nudge.php:159
+msgid "Update automatically from now on"
+msgstr ""
+
+#: includes/class-filedeck-update-nudge.php:161
+msgid "Not for this version"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:45
+#: includes/class-filedeck-upload.php:46
+#: includes/class-filedeck-upload.php:352
+msgid "Upload Documents"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:111
+msgid "Uploading…"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:112
+msgid "Upload failed"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:113
+msgid "Created"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:114
+msgid "Edit"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:115
+msgid "Remove from list"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:116
+msgid "Saving…"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:117
+msgid "Saved"
+msgstr ""
+
+#. translators: %d: percentage of the file uploaded so far.
+#: includes/class-filedeck-upload.php:119
+#, php-format
+msgid "Uploading… %d%%"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:120
+msgid "Assembling…"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:121
+msgid "Connection lost — resuming…"
+msgstr ""
+
+#. translators: %s: human-readable maximum file size.
+#: includes/class-filedeck-upload.php:123
+#, php-format
+msgid "Larger than the %s limit for this site"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:190
+msgid "Untitled document"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:201
+msgid "No file was received."
+msgstr ""
+
+#: includes/class-filedeck-upload.php:328
+msgid "You cannot edit this document."
+msgstr ""
+
+#: includes/class-filedeck-upload.php:332
+msgid "A title is required."
+msgstr ""
+
+#: includes/class-filedeck-upload.php:355
+msgid "Drop one or many files below — each becomes a published document, titled from its filename. Set a category and tags first to apply them to everything you upload in this batch. Prefer to write a document with a description? Use Add New Document instead."
+msgstr ""
+
+#: includes/class-filedeck-upload.php:360
+msgid "Category for this batch (optional)"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:367
+msgid "— None —"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:379
+msgid "Tags for this batch (optional, comma-separated)"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:380
+msgid "e.g. 2026, board"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:384
+msgid "Upload files: drop here or activate to browse"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:385
+msgid "Drag files here"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:388
+msgid "Select files"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:396
+msgid "File"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:397
+msgid "Document title"
+msgstr ""
+
+#: includes/class-filedeck-upload.php:415
+msgid "View all documents"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:168
+msgid "Title:"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:172
+msgid "Number to show:"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:176
+msgid "Limit to category:"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:201
+msgid "Sort by:"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:203
+msgid "Newest added"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:204
+#: assets/js/filedeck-block.js:273
+msgid "Recently updated"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:212
+#: assets/js/filedeck-block.js:300
+msgid "Show download counts"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:248
+msgid "FileDeck: Recent Documents"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:249
+msgid "The most recently added documents."
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:302
+msgid "FileDeck: Top Downloads"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:303
+msgid "The most downloaded documents."
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:355
+msgid "FileDeck: Related Documents"
+msgstr ""
+
+#: includes/class-filedeck-widgets.php:356
+msgid "Documents that share a category, then a tag, with the document being viewed or the documents placed in the post."
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:27
+msgid "FileDeck Library"
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:74
+msgid "Show only these categories. Leave empty for the whole library."
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:86
+msgid "Columns to show. Leave empty for the default set; for a custom column order, use the [filedeck] shortcode."
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:109
+msgid "Modified"
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:110
+msgid "Menu order"
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:118
+msgid "Sort order"
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:143
+msgid "One library with titled sections, instead of one widget per category or year. One search box covers every section. (The Folders layout groups on its own.)"
+msgstr ""
+
+#: includes/elementor/class-filedeck-elementor-widget.php:154
+msgid "A dropdown of the years the documents span — for minutes, newsletters and reports filed by year."
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:40
+#: assets/js/filedeck-embed-block.js:196
+msgid "FileDeck Document Embed"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:86
+msgid "Type to search your library by title."
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:135
+#: assets/js/filedeck-embed-block.js:128
+msgid "Viewer engine"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:139
+#: assets/js/filedeck-embed-block.js:132
+msgid "Site default"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:140
+#: assets/js/filedeck-embed-block.js:133
+msgid "Browser built-in (no external services)"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:141
+#: assets/js/filedeck-embed-block.js:134
+msgid "Microsoft Office viewer (Office files)"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:142
+#: assets/js/filedeck-embed-block.js:135
+msgid "Google Docs viewer"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:143
+#: assets/js/filedeck-embed-block.js:136
+msgid "FileDeck viewer — self-hosted, zoom/find/print (Pro, PDFs)"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:145
+msgid "External viewers require the file to be publicly reachable; protected files never use them."
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:152
+#: assets/js/filedeck-embed-block.js:143
+msgid "Start at page"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:157
+msgid "PDFs only: the page the viewer opens at."
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:164
+#: assets/js/filedeck-embed-block.js:154
+msgid "Open in a popup (Pro)"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:170
+#: assets/js/filedeck-embed-block.js:155
+msgid "Shows a button; the document opens in an overlay and only loads when opened."
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:177
+msgid "Show download link below the viewer"
+msgstr ""
+
+#: includes/elementor/class-filedeck-embed-elementor.php:189
+#: assets/js/filedeck-embed-block.js:169
+msgid "Full-screen button"
+msgstr ""
+
+#: includes/elementor/class-filedeck-pdf-viewer-elementor.php:42
+msgid "FileDeck PDF Viewer"
+msgstr ""
+
+#: includes/elementor/class-filedeck-search-elementor.php:39
+msgid "FileDeck Search"
+msgstr ""
+
+#: includes/elementor/class-filedeck-search-elementor.php:81
+msgid "Placeholder text"
+msgstr ""
+
+#: includes/elementor/class-filedeck-search-elementor.php:91
+msgid "Library page URL"
+msgstr ""
+
+#: includes/elementor/class-filedeck-search-elementor.php:95
+msgid "Where the search lands. Leave empty to use your Document Library page."
+msgstr ""
+
+#: assets/js/filedeck-block.js:271
+msgid "Most downloaded"
+msgstr ""
+
+#: assets/js/filedeck-block.js:63
+msgid "Default (your site’s look)"
+msgstr ""
+
+#: assets/js/filedeck-block.js:105
+msgid "Cancel"
+msgstr ""
+
+#: assets/js/filedeck-block.js:116
+msgid "Apply to this block"
+msgstr ""
+
+#: assets/js/filedeck-block.js:124
+msgid "Searchable, sortable document library by FileDeck."
+msgstr ""
+
+#: assets/js/filedeck-block.js:127
+#: assets/js/filedeck-block.js:253
+msgid "documents"
+msgstr ""
+
+#: assets/js/filedeck-block.js:127
+msgid "downloads"
+msgstr ""
+
+#: assets/js/filedeck-block.js:127
+msgid "files"
+msgstr ""
+
+#: assets/js/filedeck-block.js:159
+msgid "Library settings"
+msgstr ""
+
+#: assets/js/filedeck-block.js:164
+msgid "Default (from settings)"
+msgstr ""
+
+#: assets/js/filedeck-block.js:193
+msgid "Columns, filters, sorting, more colours, messages and more, with a live preview in your theme:"
+msgstr ""
+
+#: assets/js/filedeck-block.js:203
+msgid "Open the library builder"
+msgstr ""
+
+#: assets/js/filedeck-block.js:243
+#: assets/js/filedeck-block.js:249
+msgid "Popular Documents"
+msgstr ""
+
+#: assets/js/filedeck-block.js:244
+msgid "Nothing related to show here yet. On a document’s page this lists documents in the same category, then with the same tag; on a post or page, documents related to the ones placed in it. Elsewhere it shows nothing."
+msgstr ""
+
+#: assets/js/filedeck-block.js:250
+msgid "A compact list of your most-downloaded, newest, recently updated or related documents — the sidebar widget, usable on any page."
+msgstr ""
+
+#: assets/js/filedeck-block.js:253
+msgid "popular"
+msgstr ""
+
+#: assets/js/filedeck-block.js:253
+msgid "top downloads"
+msgstr ""
+
+#: assets/js/filedeck-block.js:253
+msgid "recent"
+msgstr ""
+
+#: assets/js/filedeck-block.js:253
+msgid "related"
+msgstr ""
+
+#: assets/js/filedeck-block.js:266
+msgid "List settings"
+msgstr ""
+
+#: assets/js/filedeck-block.js:268
+msgid "Order by"
+msgstr ""
+
+#: assets/js/filedeck-block.js:272
+msgid "Newest"
+msgstr ""
+
+#: assets/js/filedeck-block.js:274
+msgid "Related to the page being viewed"
+msgstr ""
+
+#: assets/js/filedeck-block.js:276
+msgid "Documents in the same category as the document being viewed, then with the same tag. On a post or page, documents related to the ones placed in it. Shows nothing where there is nothing to relate to."
+msgstr ""
+
+#: assets/js/filedeck-block.js:282
+msgid "Number to show"
+msgstr ""
+
+#: assets/js/filedeck-block.js:291
+msgid "Limit to category (slug)"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:39
+#: assets/js/filedeck-download-block.js:134
+msgid "Document Download"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:40
+msgid "This document has no file or link to download yet, or it is not published. The block shows nothing on the site until it does."
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:89
+#: assets/js/filedeck-embed-block.js:103
+msgid "Choose a document"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:90
+#: assets/js/filedeck-embed-block.js:104
+msgid "Type to search your library."
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:97
+msgid "Show as"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:101
+msgid "Card with file type and size"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:109
+#: assets/js/filedeck-search-block.js:108
+msgid "Button text"
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:110
+msgid "Empty: “Download” (“View” for a document set to open in the browser)."
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:116
+msgid "Visitors who cannot open this document see a padlock instead, exactly as in your library."
+msgstr ""
+
+#: assets/js/filedeck-download-block.js:135
+msgid "Choose a document in the block settings to show its download button or card."
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:28
+msgid "FileDeck: Document Embed"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:29
+msgid "Embed a single document inline as a persistent viewer (PDF, image, Google Doc — Pro adds Office, audio, video)."
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:32
+msgid "document"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:32
+msgid "embed"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:32
+msgid "pdf"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:32
+msgid "viewer"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:121
+msgid "e.g. 640px or 80%. Empty = full width."
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:129
+msgid "External viewers need publicly reachable files; protected files never use them."
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:144
+msgid "PDFs only: the page the viewer opens at. Empty = the first page."
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:162
+msgid "Show a download link below the viewer"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:176
+msgid "Show document title as caption"
+msgstr ""
+
+#: assets/js/filedeck-embed-block.js:197
+msgid "Pick a document in the block settings to embed it inline."
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:33
+msgid "Document Search"
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:34
+msgid "No library page found to send searches to. Choose the page your document library is on in the block settings."
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:84
+msgid "Library page"
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:85
+msgid "Where searches go. Leave empty to use your document library page automatically."
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:92
+msgid "Or a web address"
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:93
+msgid "For a library that is not on a page of this site, e.g. /documents/ or a full address."
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:100
+msgid "Placeholder"
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:101
+msgid "Empty: “Search documents…”"
+msgstr ""
+
+#: assets/js/filedeck-search-block.js:109
+msgid "Empty: “Search”"
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block title"
+msgid "Document Download"
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block description"
+msgid "One document as a download button, a text link, or a small card with its file type and size."
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block keyword"
+msgid "download"
+msgstr ""
+
+#: includes/blocks/download/block.json
+#: includes/blocks/embed/block.json
+msgctxt "block keyword"
+msgid "document"
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block keyword"
+msgid "file"
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block keyword"
+msgid "button"
+msgstr ""
+
+#: includes/blocks/download/block.json
+msgctxt "block keyword"
+msgid "card"
+msgstr ""
+
+#: includes/blocks/embed/block.json
+msgctxt "block title"
+msgid "FileDeck: Document Embed"
+msgstr ""
+
+#: includes/blocks/embed/block.json
+msgctxt "block description"
+msgid "Embed a single document inline as a persistent viewer (PDF, image, Google Doc — Pro adds Office, audio, video)."
+msgstr ""
+
+#: includes/blocks/embed/block.json
+msgctxt "block keyword"
+msgid "embed"
+msgstr ""
+
+#: includes/blocks/embed/block.json
+msgctxt "block keyword"
+msgid "pdf"
+msgstr ""
+
+#: includes/blocks/embed/block.json
+msgctxt "block keyword"
+msgid "viewer"
+msgstr ""
+
+#: includes/blocks/library/block.json
+msgctxt "block title"
+msgid "Document Library"
+msgstr ""
+
+#: includes/blocks/library/block.json
+msgctxt "block description"
+msgid "Searchable, sortable document library by FileDeck."
+msgstr ""
+
+#: includes/blocks/library/block.json
+#: includes/blocks/popular/block.json
+#: includes/blocks/search/block.json
+msgctxt "block keyword"
+msgid "documents"
+msgstr ""
+
+#: includes/blocks/library/block.json
+msgctxt "block keyword"
+msgid "downloads"
+msgstr ""
+
+#: includes/blocks/library/block.json
+msgctxt "block keyword"
+msgid "files"
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block title"
+msgid "Popular Documents"
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block description"
+msgid "A compact list of your most-downloaded, newest, recently updated or related documents — the sidebar widget, usable on any page."
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block keyword"
+msgid "popular"
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block keyword"
+msgid "top downloads"
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block keyword"
+msgid "recent"
+msgstr ""
+
+#: includes/blocks/popular/block.json
+msgctxt "block keyword"
+msgid "related"
+msgstr ""
+
+#: includes/blocks/search/block.json
+msgctxt "block title"
+msgid "Document Search"
+msgstr ""
+
+#: includes/blocks/search/block.json
+msgctxt "block description"
+msgid "A search box for your header, sidebar or home page that opens your document library with the search already applied."
+msgstr ""
+
+#: includes/blocks/search/block.json
+msgctxt "block keyword"
+msgid "search"
+msgstr ""
+
+#: includes/blocks/search/block.json
+msgctxt "block keyword"
+msgid "library"
+msgstr ""
+
+#: includes/blocks/search/block.json
+msgctxt "block keyword"
+msgid "find"
+msgstr ""

@@ -147,6 +147,18 @@ class FileDeck_Embed_Elementor_Widget extends \Elementor\Widget_Base {
 		);
 
 		$this->add_control(
+			'page',
+			array(
+				'label'       => __( 'Start at page', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::NUMBER,
+				'min'         => 1,
+				'step'        => 1,
+				'default'     => '',
+				'description' => __( 'PDFs only: the page the viewer opens at.', 'filedeck' ),
+			)
+		);
+
+		$this->add_control(
 			'popup',
 			array(
 				'label'        => __( 'Open in a popup (Pro)', 'filedeck' ),
@@ -236,6 +248,7 @@ class FileDeck_Embed_Elementor_Widget extends \Elementor\Widget_Base {
 				'download'   => ! empty( $s['show_download'] ),
 				'fullscreen' => ! empty( $s['show_fullscreen'] ),
 				'title'      => ! empty( $s['show_title'] ),
+				'page'       => isset( $s['page'] ) ? (int) $s['page'] : 0,
 			)
 		);
 		// phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped

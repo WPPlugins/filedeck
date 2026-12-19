@@ -1,0 +1,59 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "filedeck/embed",
+	"title": "FileDeck: Document Embed",
+	"category": "widgets",
+	"icon": "media-default",
+	"description": "Embed a single document inline as a persistent viewer (PDF, image, Google Doc — Pro adds Office, audio, video).",
+	"keywords": [
+		"document",
+		"embed",
+		"pdf",
+		"viewer"
+	],
+	"attributes": {
+		"id": {
+			"type": "number",
+			"default": 0
+		},
+		"title": {
+			"type": "string",
+			"default": ""
+		},
+		"height": {
+			"type": "number",
+			"default": 600
+		},
+		"width": {
+			"type": "string",
+			"default": ""
+		},
+		"engine": {
+			"type": "string",
+			"default": ""
+		},
+		"mode": {
+			"type": "string",
+			"default": ""
+		},
+		"download": {
+			"type": "boolean",
+			"default": false
+		},
+		"fullscreen": {
+			"type": "boolean",
+			"default": true
+		},
+		"showTitle": {
+			"type": "boolean",
+			"default": false
+		},
+		"page": {
+			"type": "number",
+			"default": 0
+		}
+	},
+	"textdomain": "filedeck",
+	"editorScript": "filedeck-embed-block"
+}

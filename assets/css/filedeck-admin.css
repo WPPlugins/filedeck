@@ -275,3 +275,93 @@
 
 .fdk-up-status.is-done { color: var(--fdk-green-600, #16a34a); font-weight: 600; }
 .fdk-up-status.is-error { color: var(--fdk-red-600, #dc2626); font-weight: 600; }
+
+/* --- Documents → Clients --------------------------------------------------- */
+.fdk-clients-admin .fdk-clients-back { margin: .5em 0 1em; }
+.fdk-portal-strip {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5em .75em;
+	margin: 1em 0 .5em;
+	padding: .75em 1em;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-left: 4px solid var(--fdk-admin-accent, #1e40af);
+	border-radius: 4px;
+}
+.fdk-portal-strip code { background: transparent; padding: 0; }
+.fdk-portal-strip .dashicons { color: var(--fdk-admin-accent, #1e40af); }
+.fdk-portal-strip-settings { margin-left: auto; }
+.fdk-inline-form { display: inline; }
+.fdk-clients-empty-state {
+	max-width: 720px;
+	margin: 1.5em 0;
+	padding: 2em 2.25em;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+}
+.fdk-clients-empty-state h2 { margin-top: 0; font-size: 1.5em; }
+.fdk-clients-lede { font-size: 14px; max-width: 64em; }
+.fdk-clients-steps { margin: 1.25em 0 1.75em 1.25em; }
+.fdk-clients-steps li { margin-bottom: .75em; font-size: 14px; line-height: 1.55; }
+.fdk-clients-empty-state .button-hero { margin-right: .5em; }
+
+.wp-list-table.clients .column-name { width: 30%; }
+.wp-list-table.clients .column-documents { width: 10em; }
+.wp-list-table.clients .column-seen { width: 7.5em; }
+.wp-list-table.clients .column-status { width: 9.5em; }
+.fdk-client-cell { display: flex; gap: 10px; align-items: flex-start; }
+.fdk-client-cell img { flex: none; border-radius: 50%; }
+.fdk-client-email,
+.fdk-client-company { display: block; color: #50575e; }
+.fdk-client-company { font-size: 12px; }
+.fdk-client-area {
+	display: inline-block;
+	margin: 0 4px 4px 0;
+	padding: 1px 8px;
+	font-size: 12px;
+	line-height: 1.8;
+	text-decoration: none;
+	background: #f0f6fc;
+	border: 1px solid #c5d9ed;
+	border-radius: 999px;
+}
+.fdk-client-area--indirect { opacity: .7; border-style: dashed; }
+.fdk-muted { color: #8c8f94; }
+.fdk-client-pill {
+	display: inline-block;
+	padding: 1px 9px;
+	font-size: 12px;
+	line-height: 1.8;
+	white-space: nowrap;
+	color: #50575e;
+	background: #f0f0f1;
+	border-radius: 999px;
+}
+.fdk-client-pill--active { color: #00450c; background: #e6f4ea; }
+.fdk-client-pill--invited { color: #1e3a8a; background: #e8eefc; }
+.fdk-client-pill--expired { color: #8a2424; background: #fcecec; }
+.fdk-client-pill--new { color: #fff; background: var(--fdk-admin-accent, #1e40af); font-weight: 600; }
+.fdk-client-remove,
+.fdk-client-remove-link { color: #b32d2e; }
+
+.fdk-client-edit { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.fdk-client-areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; margin: 0 0 12px; max-height: 260px; overflow: auto; }
+.fdk-client-new-area { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.fdk-client-side { display: flex; flex-direction: column; gap: 16px; padding-top: 12px; }
+.fdk-client-card { padding: 16px 18px; background: #fff; border: 1px solid #dcdcde; border-radius: 6px; }
+.fdk-client-card h2 { margin: 0 0 10px; font-size: 14px; }
+.fdk-client-card dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0; }
+.fdk-client-card dt { color: #50575e; }
+.fdk-client-card dd { margin: 0; font-weight: 600; text-align: right; }
+.fdk-client-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fdk-client-downloads { margin: 0; }
+.fdk-client-downloads li { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+.fdk-client-sample { display: inline-block; margin: 0 0 1em; padding: 10px 14px; background: #f6f7f7; border: 1px solid #dcdcde; border-radius: 4px; font-size: 12px; }
+.fdk-client-import-results { margin: 1em 0 2em; max-width: 960px; }
+
+@media (max-width: 960px) {
+	.fdk-client-edit { grid-template-columns: minmax(0, 1fr); }
+}

@@ -7,7 +7,11 @@
  * types, taxonomies, meta keys, options, term meta and custom tables in place;
  * public URLs are unaffected (rewrite slugs were always words, not prefixes).
  *
- * Beyond that one-off, this class carries the version ledger: it records the
+ * Client-area marker (mark_client_areas(), Nov 2026): every category
+ * that stores a client rule is marked, so removing its last rule leaves a
+ * client area that admits nobody instead of a public category.
+ *
+ * Beyond those, this class carries the version ledger: it records the
  * version whose data shape is currently on disk and fires `filedeck_upgraded`
  * once per version change, so a module can run a data task when the version it
  * needs has been crossed. Premium modules subscribe to that action rather than
@@ -46,6 +50,48 @@ class FileDeck_Upgrade {
 		// into an empty listener list and silently skip every premium task —
 		// while still recording the new version, so it would never retry.
 		add_action( 'filedeck_init_modules', array( __CLASS__, 'run_version_tasks' ), 99 );
+
+		// Every version change, not one: it is a single query when nothing is
+		// owed, and it also catches an area whose marker never got written
+		// (rules written past the meta API, a database restored from before).
+		add_action( 'filedeck_upgraded', array( __CLASS__, 'mark_client_areas' ), 5 );
+	}
+
+	/**
+	 * Mark every existing client area (FileDeck_Access::TERM_CLIENT_AREA).
+	 *
+	 * Areas made before the marker existed are client areas only while they
+	 * store a rule; marked, they stay one when the last rule is removed.
+	 * New rules mark their area as they are written, so this is for the data
+	 * already on disk. Idempotent: it only adds a missing marker, never
+	 * removes one, and reads a rule the way FileDeck_Access::has_client_rows()
+	 * does (any non-blank value).
+	 *
+	 * @return int How many categories it marked.
+	 */
+	public static function mark_client_areas() {
+		global $wpdb;
+		if ( ! class_exists( 'FileDeck_Access' ) || ! class_exists( 'FileDeck_Post_Type' ) ) {
+			return 0;
+		}
+		$keys     = FileDeck_Access::client_rule_keys();
+		$in       = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		// Categories storing a non-blank client rule and no marker yet.
+		$sql      = "SELECT DISTINCT tm.term_id FROM {$wpdb->termmeta} tm"
+			. " INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id = tm.term_id AND tt.taxonomy = %s"
+			. " WHERE tm.meta_key IN ( {$in} ) AND TRIM( tm.meta_value ) <> ''"
+			. " AND NOT EXISTS ( SELECT 1 FROM {$wpdb->termmeta} mk WHERE mk.term_id = tm.term_id AND mk.meta_key = %s AND mk.meta_value <> '' )";
+		$term_ids = $wpdb->get_col( $wpdb->prepare( $sql, array_merge( array( FileDeck_Post_Type::TAX_CAT ), $keys, array( FileDeck_Access::TERM_CLIENT_AREA ) ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- table names from $wpdb and a placeholder list built from the keys themselves.
+		$marked = 0;
+		foreach ( array_map( 'intval', (array) $term_ids ) as $term_id ) {
+			// The rows the query saw may be stale in the object cache.
+			wp_cache_delete( $term_id, 'term_meta' );
+			if ( FileDeck_Access::mark_client_area( $term_id ) ) {
+				++$marked;
+			}
+		}
+		FileDeck_Access::reset_restriction_cache();
+		return $marked;
 	}
 
 	/**

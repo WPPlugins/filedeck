@@ -73,16 +73,16 @@ class FileDeck_Bricks_Library extends \Bricks\Element {
 	 * Render through the shared shortcode pipeline.
 	 */
 	public function render() {
-		$atts = array();
-		foreach ( array(
-			'fdkLayout'   => 'layout',
-			'fdkCategory' => 'category',
-			'fdkScheme'   => 'scheme',
-		) as $control => $att ) {
-			if ( ! empty( $this->settings[ $control ] ) ) {
-				$atts[ $att ] = sanitize_text_field( (string) $this->settings[ $control ] );
+		// The control->attribute map lives once, in FileDeck_Builders, because
+		// six elements across five builders kept drifting apart.
+		$values = array();
+		foreach ( FileDeck_Builders::LIBRARY_FIELDS as $field ) {
+			$control = 'fdk' . ucfirst( $field );
+			if ( isset( $this->settings[ $control ] ) ) {
+				$values[ $field ] = $this->settings[ $control ];
 			}
 		}
+		$atts = FileDeck_Builders::atts( $values, FileDeck_Builders::LIBRARY_FIELDS );
 		echo "<div {$this->render_attributes( '_root' )}>" . FileDeck_Shortcode::render( $atts ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() output is fully escaped at build; the root attributes come from Bricks' own escaper.
 	}
 }

@@ -8,15 +8,28 @@
    value. Defaults below
    match the classic FileDeck look; the "Match my theme" / "Dark" presets and
    the Display settings just re-point these variables.
+   .fdk-hovercard is in this list because the card is appended to <body>, not
+   inside .filedeck: without its own tokens its background resolved to nothing
+   and the card rendered transparent over the rows beneath it. .fdk-embed
+   for the same reason: an inline embed is not inside a library either, and
+   its frame, the PDF viewer's controls and their focus rings drew nothing
+   where a token was read.
    --------------------------------------------------------------------------- */
 .filedeck,
+.fdk-embed,
+.fdk-hovercard,
 .fdk-single-download,
+.fdk-single-preview,
+.fdk-download-card,
+.fdk-download-link,
 .fdk-ask,
 .fdk-submit-form,
 .fdk-login-form,
+.fdk-portal,
 .fdk-unlock-form,
 .fdk-standalone-search,
-.fdk-subscribe {
+.fdk-subscribe,
+.fdk-cloud {
 	--fdk-accent: #1e40af;          /* links, buttons, active states           */
 	--fdk-accent-contrast: #fff;    /* text/icons on an accent fill            */
 	--fdk-ink: #0f172a;             /* primary text                            */
@@ -96,12 +109,12 @@
 
 .filedeck[data-layout="table"] .fdk-table th:first-child,
 .filedeck[data-layout="table"] .fdk-table td:first-child {
-	padding-left: 1em;
+	padding-inline-start: 1em;
 }
 
 .filedeck[data-layout="table"] .fdk-table th:last-child,
 .filedeck[data-layout="table"] .fdk-table td:last-child {
-	padding-right: 1em;
+	padding-inline-end: 1em;
 }
 
 .filedeck[data-layout="table"] .fdk-table tbody tr:last-child td {
@@ -130,9 +143,11 @@
 .filedeck,
 .fdk-submit-form,
 .fdk-login-form,
+.fdk-portal,
 .fdk-unlock-form,
 .fdk-standalone-search,
 .fdk-subscribe,
+.fdk-cloud,
 .fdk-ask {
 	color-scheme: light;
 }
@@ -148,6 +163,8 @@
 .fdk-submit-form select,
 .fdk-submit-form textarea,
 .fdk-login-form input,
+.fdk-portal input,
+.fdk-portal select,
 .fdk-unlock-form input,
 .fdk-standalone-search input,
 .fdk-lead-form input,
@@ -155,6 +172,35 @@
 .fdk-subscribe select {
 	background: var(--fdk-surface);
 	color: var(--fdk-ink);
+}
+
+/* Theme-proof controls. Themes and page builders style every button and link:
+   Astra, GeneratePress and Kadence give `button` white text, and an Elementor
+   kit's Site Settings print `.elementor-kit-N button` (0,1,1) with a fill, pill
+   corners and padding of their own, then `:hover` at (0,2,1). A lone FileDeck
+   class (0,1,0) loses to all of them: page numbers went white on white on all
+   three themes, and the kit's fill landed behind our accent text. So FileDeck's
+   own controls write their class twice, `.fdk-page.fdk-page` (0,2,0), and each
+   base rule also names `:hover, :focus` (0,3,0) so a theme's hover state cannot
+   repaint them. A modifier on the same element repeats the base class twice
+   too. This rule clears what themes add and those rules never set. A new
+   control joins this list and doubles its class. */
+:is(.fdk-active-clear, .fdk-ask-chip, .fdk-ask-send, .fdk-dl-button, .fdk-embed-dialog-close, .fdk-embed-fs, .fdk-fav, .fdk-hit, .fdk-modal-close, .fdk-page, .fdk-pdfjs-btn, .fdk-portal-button, .fdk-portal-reveal, .fdk-preview-btn, .fdk-share-item, .fdk-subscribe-submit):is(.fdk-active-clear, .fdk-ask-chip, .fdk-ask-send, .fdk-dl-button, .fdk-embed-dialog-close, .fdk-embed-fs, .fdk-fav, .fdk-hit, .fdk-modal-close, .fdk-page, .fdk-pdfjs-btn, .fdk-portal-button, .fdk-portal-reveal, .fdk-preview-btn, .fdk-share-item, .fdk-subscribe-submit),
+:is(.fdk-active-clear, .fdk-ask-chip, .fdk-ask-send, .fdk-dl-button, .fdk-embed-dialog-close, .fdk-embed-fs, .fdk-fav, .fdk-hit, .fdk-modal-close, .fdk-page, .fdk-pdfjs-btn, .fdk-portal-button, .fdk-portal-reveal, .fdk-preview-btn, .fdk-share-item, .fdk-subscribe-submit):is(.fdk-active-clear, .fdk-ask-chip, .fdk-ask-send, .fdk-dl-button, .fdk-embed-dialog-close, .fdk-embed-fs, .fdk-fav, .fdk-hit, .fdk-modal-close, .fdk-page, .fdk-pdfjs-btn, .fdk-portal-button, .fdk-portal-reveal, .fdk-preview-btn, .fdk-share-item, .fdk-subscribe-submit):is(:hover, :focus) {
+	padding: 0;
+	border-radius: 0;
+	background-image: none;
+	box-shadow: none;
+	text-shadow: none;
+	font-family: inherit;
+	font-style: normal;
+	font-weight: 400;
+	line-height: normal;
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-transform: none;
+	min-height: 0;
+	min-width: 0;
 }
 
 /* Controls */
@@ -176,7 +222,8 @@
 .fdk-search {
 	flex: 1 1 auto;
 	width: 100%;
-	padding: 0.5em 0.75em 0.5em 2.2em;
+	padding: 0.5em 0.75em;
+	padding-inline-start: 2.2em;
 	border: 1px solid var(--fdk-border);
 	border-radius: var(--fdk-radius-sm);
 	font-size: 0.95em;
@@ -187,13 +234,13 @@
    placeholder under the icon on a customer site. Restate the gutter at
    ancestor-scoped specificity so generic input resets can't collapse it. */
 .filedeck .fdk-search-field .fdk-search {
-	padding-left: 2.2em;
+	padding-inline-start: 2.2em;
 }
 
 .fdk-search-icon {
 	position: absolute;
 	top: 50%;
-	left: 0.7em;
+	inset-inline-start: 0.7em;
 	transform: translateY(-50%);
 	color: var(--fdk-muted);
 	pointer-events: none;
@@ -203,13 +250,13 @@
    (server mode) runs after the instant local filter, so show a spinner while
    the deeper results are still on their way in. */
 .fdk-search-field.is-searching .fdk-search {
-	padding-right: 2.1em;
+	padding-inline-end: 2.1em;
 }
 
 .fdk-search-spin {
 	position: absolute;
 	top: 50%;
-	right: 0.7em;
+	inset-inline-end: 0.7em;
 	width: 14px;
 	height: 14px;
 	margin-top: -7px;
@@ -387,6 +434,86 @@
 
 .fdk-active[hidden] { display: none; }
 
+/* Supporting files under a document's download link (Pro). */
+.fdk-extra-files {
+	margin-top: 0.35em;
+	font-size: 0.85em;
+}
+
+.fdk-extra-files ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.fdk-extra-files li {
+	margin: 0.15em 0;
+}
+
+.fdk-extra-files .fdk-dl-extra {
+	color: var(--fdk-accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.fdk-extra-meta {
+	color: var(--fdk-muted);
+	white-space: nowrap;
+}
+
+.fdk-extra-heading {
+	margin: 0.8em 0 0.2em;
+	font-weight: 600;
+}
+
+/* A sign-in link for signed-out visitors (FileDeck_Render::sign_in_notice). */
+.fdk-signin {
+	margin: 0 0 0.85em;
+	color: var(--fdk-muted);
+	font-size: 0.92em;
+}
+
+.filedeck[data-layout="table"] .fdk-signin {
+	margin: 0.75em 1em;
+}
+
+.fdk-signin-link.fdk-signin-link,
+.fdk-signin-link.fdk-signin-link:is(:hover, :focus) {
+	color: var(--fdk-accent);
+	font-weight: 600;
+}
+
+/* Single sign-on button (Pro, FileDeck_SSO). */
+.fdk-sso-button.fdk-sso-button {
+	display: inline-block;
+	margin-inline-start: 0.5em;
+	padding: 0.35em 0.9em;
+	border: 1px solid var(--fdk-accent);
+	border-radius: 6px;
+	color: var(--fdk-accent);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.fdk-sso-button.fdk-sso-button:is(:hover, :focus-visible) {
+	background: var(--fdk-accent);
+	color: #fff;
+}
+
+.fdk-sso-button.fdk-sso-button--block {
+	display: block;
+	margin: 0 0 0.75em;
+	padding: 0.6em 1em;
+	text-align: center;
+}
+
+.fdk-sso-or {
+	margin: 0 0 0.75em;
+	color: var(--fdk-muted);
+	font-size: 0.9em;
+	text-align: center;
+}
+
 .fdk-active-label {
 	color: var(--fdk-muted);
 	font-size: 0.85em;
@@ -398,9 +525,20 @@
 
 /* The pill shape is shared: an active-filter chip is a <button>, but the same
    class also labels things that are not removable — "AI tier" beside a setting
-   in wp-admin, and the marketing theme's feature pills. Only the button gets
-   the affordances below. */
-.fdk-chip {
+   in wp-admin. Only the button gets the affordances below.
+
+   Scoped under the library root for the same reason .fdk-card is: "chip" is a
+   name any theme might use, and a theme's stylesheet loads after ours, so an
+   unscoped rule here loses on its own site. Our marketing theme defines a blue
+   pill under this name and was winning, so the filter chips on
+   getfiledeck.com/demo rendered as marketing pills.
+
+   This does NOT reach the wp-admin labels above — the settings screen enqueues
+   filedeck-settings-inline, not this stylesheet, so those spans are unstyled
+   there today either way.
+
+   Overriding this in your own CSS: prefix with `.filedeck`. */
+.filedeck .fdk-chip {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35em;
@@ -412,24 +550,25 @@
 	font-size: 0.85em;
 }
 
-button.fdk-chip { cursor: pointer; }
+.filedeck button.fdk-chip { cursor: pointer; }
 
 /* The × is decorative — the accessible name is on the button itself.
-   Scoped to button.fdk-chip deliberately: unscoped, it put a "remove" cross on
+   Scoped to .filedeck button.fdk-chip deliberately: unscoped, it put a "remove" cross on
    every static label sharing the class, which read as a dismissible filter the
    visitor was supposed to clear. */
-button.fdk-chip::after {
+.filedeck button.fdk-chip::after {
 	content: "\00d7";
 	font-size: 1.15em;
 	line-height: 1;
 	opacity: 0.6;
 }
 
-button.fdk-chip:hover { border-color: var(--fdk-accent); }
+.filedeck button.fdk-chip:hover { border-color: var(--fdk-accent); }
 
-button.fdk-chip:hover::after { opacity: 1; }
+.filedeck button.fdk-chip:hover::after { opacity: 1; }
 
-.fdk-active-clear {
+.fdk-active-clear.fdk-active-clear,
+.fdk-active-clear.fdk-active-clear:is(:hover, :focus) {
 	padding: 0.2em 0.4em;
 	border: 0;
 	background: none;
@@ -448,11 +587,11 @@ button.fdk-chip:hover::after { opacity: 1; }
 	justify-content: center;
 	min-width: 1.25em;
 	height: 1.25em;
-	margin-left: 0.35em;
+	margin-inline-start: 0.35em;
 	padding: 0 0.25em;
 	border-radius: 999px;
 	background: var(--fdk-accent);
-	color: #fff;
+	color: var(--fdk-accent-contrast);
 	font-size: 0.7em;
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
@@ -483,7 +622,7 @@ button.fdk-chip:hover::after { opacity: 1; }
 .fdk-count {
 	color: var(--fdk-muted);
 	font-size: 0.85em;
-	margin-left: auto;
+	margin-inline-start: auto;
 }
 
 /* Table */
@@ -493,10 +632,54 @@ button.fdk-chip:hover::after { opacity: 1; }
 	font-size: 0.95em;
 }
 
+/* A table pinned by lockShape() (filedeck.js) uses fixed layout, where a
+   cell no longer grows to its content: let a long unbroken value (a file
+   name, a URL) wrap inside its column instead of spilling into the next. */
+.fdk-table.fdk-stable td {
+	overflow-wrap: anywhere;
+}
+
+/* The same for content that is nowrap by design: a category pill from a later
+   page, or a heading filter showing one long picked value, is wider than the
+   column page 1 set. Let the pill wrap and the filter summary truncate. */
+.fdk-table.fdk-stable td .fdk-cat.fdk-cat {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* But never inside a Download label or a file-type badge: in a column pinned
+   narrower than they are (a window narrowed after the lock, say) they overflow
+   whole instead of reading "Downloa / d" or "XLS / X". Not scoped to
+   .fdk-stable, so the automatic layout lockShape() measures sizes them the
+   same way. A label of several words can still wrap between them. */
+.fdk-table td .fdk-dl,
+.fdk-table td .fdk-dl-button.fdk-dl-button,
+.fdk-table td .fdk-badge {
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
+.fdk-table td .fdk-badge {
+	white-space: nowrap;
+}
+
+.fdk-table.fdk-stable .fdk-filter-row .fdk-multi,
+.fdk-table.fdk-stable .fdk-filter-row .fdk-multi-toggle {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.fdk-table.fdk-stable .fdk-filter-row .fdk-multi-summary {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .fdk-table th,
 .fdk-table td {
 	padding: var(--fdk-row-y, 0.6em) var(--fdk-row-x, 0.75em);
-	text-align: left;
+	text-align: start;
 	border-bottom: 1px solid var(--fdk-border);
 	vertical-align: middle;
 }
@@ -529,10 +712,34 @@ button.fdk-chip:hover::after { opacity: 1; }
 	user-select: none;
 }
 
+/* The sort control is a real <button> inside the header cell, dressed as the
+   header's own text. Doubled class + :is(:hover, :focus) so a theme's generic
+   `button` and `button:hover` rules (up to 0,2,1) cannot paint it. */
+.fdk-table th .fdk-sort-btn.fdk-sort-btn,
+.fdk-table th .fdk-sort-btn.fdk-sort-btn:is(:hover, :focus) {
+	display: inline;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	color: inherit;
+	font: inherit;
+	letter-spacing: inherit;
+	line-height: inherit;
+	text-align: inherit;
+	text-transform: inherit;
+	white-space: inherit;
+	cursor: pointer;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
 .fdk-table th.fdk-sortable::after {
 	content: "\2195";
 	opacity: 0.35;
-	margin-left: 0.35em;
+	margin-inline-start: 0.35em;
 	font-size: 0.85em;
 }
 
@@ -555,6 +762,41 @@ button.fdk-chip:hover::after { opacity: 1; }
 	background: color-mix(in srgb, var(--fdk-accent) 6%, transparent);
 }
 
+/* A table wider than its card scrolls sideways inside it, and the Download
+   column is the one a visitor came for: when it is the last column it stays
+   pinned to the card's trailing edge while the rest scrolls under it. Only
+   once JS has measured the overflow (.fdk-overflows), only on the table
+   display (phones get stacked cards, the 600px block below), and not in the
+   minimal preset, whose card is transparent and would show the pinned cell as
+   a strip. A themed page column of ~645px held a 7-column table of 832px,
+   with Download off-screen (25 Oct 2026). */
+@media (min-width: 601px) {
+	.filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table td[data-col="link"]:last-child,
+	.filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table th[data-col="link"]:last-child {
+		position: sticky;
+		inset-inline-end: 0;
+		box-shadow: -10px 0 10px -10px rgba(15, 23, 42, 0.35);
+	}
+
+	[dir="rtl"] .filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table td[data-col="link"]:last-child,
+	[dir="rtl"] .filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table th[data-col="link"]:last-child {
+		box-shadow: 10px 0 10px -10px rgba(15, 23, 42, 0.35);
+	}
+
+	.filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table td[data-col="link"]:last-child {
+		z-index: 1;
+		background: var(--fdk-surface);
+	}
+
+	.filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table tbody tr:hover td[data-col="link"]:last-child {
+		background: color-mix(in srgb, var(--fdk-accent) 6%, var(--fdk-surface));
+	}
+
+	.filedeck[data-layout="table"].fdk-overflows:not([data-preset="minimal"]) .fdk-table thead th[data-col="link"]:last-child {
+		z-index: 3;
+	}
+}
+
 /* Title is the row's hero: ink, weight, no underline until hover. */
 .fdk-table td[data-col="title"] a {
 	color: var(--fdk-ink, #0f172a);
@@ -568,10 +810,12 @@ button.fdk-chip:hover::after { opacity: 1; }
 }
 
 /* Categories are quiet pills, not competing links. */
-.fdk-cat {
+.fdk-cat.fdk-cat,
+.fdk-cat.fdk-cat:is(:hover, :focus) {
 	display: inline-block;
 	padding: 0.1em 0.7em;
-	margin: 0.1em 0.15em 0.1em 0;
+	margin: 0.1em 0;
+	margin-inline-end: 0.15em;
 	border: 1px solid var(--fdk-border);
 	border-radius: 999px;
 	background: var(--fdk-surface);
@@ -581,7 +825,7 @@ button.fdk-chip:hover::after { opacity: 1; }
 	text-decoration: none;
 }
 
-a.fdk-cat:hover {
+a.fdk-cat.fdk-cat:hover {
 	border-color: var(--fdk-accent);
 	color: var(--fdk-accent);
 }
@@ -593,14 +837,29 @@ a.fdk-cat:hover {
 	gap: 1em;
 }
 
-.fdk-card {
+/* Scoped under the library root, not left bare.
+ *
+ * `.fdk-card` is a generic name in a global namespace, and a theme that
+ * happens to define one wins on load order — stylesheets enqueued by the
+ * theme come after the plugin's. Our own marketing theme did exactly that
+ * and silently restyled these cards on getfiledeck.com/demo with 24px
+ * padding and a hover lift they were never designed for. Any customer's
+ * theme could do the same on their site, which is a poor showing for a
+ * plugin that promises to work with any theme.
+ *
+ * Note for anyone overriding this: the selector is one class more specific
+ * than it was, so a bare `.fdk-card { … }` in your own CSS no longer wins.
+ * Prefix yours with `.filedeck` and it will.
+ */
+.filedeck .fdk-card {
 	border: 1px solid var(--fdk-border);
 	border-radius: var(--fdk-radius);
-	padding: 1em;
+	padding: var(--fdk-card-pad, 1em);
 	display: flex;
 	flex-direction: column;
 	gap: 0.5em;
 	background: var(--fdk-surface);
+	box-shadow: var(--fdk-card-shadow, none);
 }
 
 /* An explicit `display` beats the user agent's [hidden] { display: none }, so
@@ -609,8 +868,14 @@ a.fdk-cat:hover {
    "No documents found." rendered above a full, unfiltered grid. Same shape as
    the .fdk-table tr[hidden] rule further down. Any component that sets its own
    display and is toggled via [hidden] needs one of these. */
-.fdk-card[hidden] {
+.filedeck .fdk-card[hidden],
+.filedeck .fdk-search-field[hidden] {
 	display: none;
+}
+
+/* Holds focus for a moment when "Clear all" hides itself; not a control. */
+.filedeck[tabindex="-1"]:focus {
+	outline: none;
 }
 
 .fdk-card-title {
@@ -634,7 +899,7 @@ a.fdk-cat:hover {
 	margin: 0;
 }
 
-.fdk-card .fdk-dl {
+.filedeck .fdk-card .fdk-dl {
 	margin-top: auto;
 	align-self: flex-start;
 }
@@ -746,7 +1011,8 @@ a.fdk-cat:hover {
 
 /* In-document hit: "Found on page 7" under a matching title. Quiet until
    hovered — it appears mid-search and shouldn't shout over the title. */
-.fdk-hit {
+.fdk-hit.fdk-hit,
+.fdk-hit.fdk-hit:is(:hover, :focus) {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.3em;
@@ -763,19 +1029,19 @@ a.fdk-cat:hover {
 	transition: border-color 0.12s ease, color 0.12s ease;
 }
 
-.fdk-hit::before {
+.fdk-hit.fdk-hit::before {
 	content: "\21B5";
 	font-size: 0.95em;
 	opacity: 0.7;
 }
 
-.fdk-hit:hover,
-.fdk-hit:focus-visible {
+.fdk-hit.fdk-hit:hover,
+.fdk-hit.fdk-hit:focus-visible {
 	border-color: var(--fdk-accent);
 	color: var(--fdk-accent);
 }
 
-.fdk-table td[data-col="title"] .fdk-hit {
+.fdk-table td[data-col="title"] .fdk-hit.fdk-hit {
 	display: flex;
 	width: fit-content;
 }
@@ -821,6 +1087,20 @@ a.fdk-cat:hover {
 	font-size: 0.9em;
 }
 
+/* Mailing-list gate: its answers are mostly instructions ("check your
+   inbox"), not errors, so they read in the body colour. The secondary
+   Subscribe button stays outlined beside the solid Continue. */
+.fdk-listgate-msg,
+.fdk-listgate-optin {
+	font-size: 0.9em;
+	margin: 0;
+}
+
+.fdk-listgate-form .fdk-dl-button.fdk-dl-button.fdk-listgate-subscribe {
+	background: transparent;
+	color: var(--fdk-accent, #1e40af) !important;
+}
+
 /* Badges & buttons */
 .fdk-badge {
 	display: inline-block;
@@ -836,7 +1116,8 @@ a.fdk-cat:hover {
 
 /* Outlined at rest so 50 rows don't become a solid blue stripe; fills on
    hover so the primary action still asserts itself. */
-.fdk-dl-button {
+.fdk-dl-button.fdk-dl-button,
+.fdk-dl-button.fdk-dl-button:is(:hover, :focus) {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.4em;
@@ -854,21 +1135,21 @@ a.fdk-cat:hover {
 	transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.fdk-dl-button:hover {
+.fdk-dl-button.fdk-dl-button:hover {
 	background: var(--fdk-accent, #1e40af);
 	border-color: var(--fdk-accent, #1e40af);
 	color: var(--fdk-accent-contrast) !important;
 }
 
 /* The lead-capture modal's submit is the one genuinely primary CTA — solid. */
-.fdk-lead-form .fdk-dl-button {
+.fdk-lead-form .fdk-dl-button.fdk-dl-button {
 	justify-content: center;
 	background: var(--fdk-accent, #1e40af);
 	border-color: var(--fdk-accent, #1e40af);
 	color: var(--fdk-accent-contrast) !important;
 }
 
-.fdk-lead-form .fdk-dl-button:hover {
+.fdk-lead-form .fdk-dl-button.fdk-dl-button:hover {
 	opacity: 0.9;
 }
 
@@ -878,7 +1159,7 @@ a.fdk-cat:hover {
 }
 
 /* Icon-only button: square it off so a narrow download column stays narrow. */
-.fdk-dl-button-icon-only {
+.fdk-dl-button.fdk-dl-button.fdk-dl-button-icon-only {
 	padding: 0.4em 0.6em;
 	gap: 0;
 }
@@ -902,17 +1183,19 @@ a.fdk-cat:hover {
 	display: none;
 }
 
-.fdk-page {
+.fdk-page.fdk-page,
+.fdk-page.fdk-page:is(:hover, :focus) {
 	padding: 0.35em 0.75em;
 	border: 1px solid var(--fdk-border);
 	border-radius: var(--fdk-radius-sm);
 	background: var(--fdk-surface);
+	color: var(--fdk-ink);
 	cursor: pointer;
 	font-size: 0.9em;
 	font-family: inherit;
 }
 
-.fdk-page.is-active {
+.fdk-page.fdk-page.is-active {
 	background: var(--fdk-accent);
 	border-color: var(--fdk-accent);
 	color: var(--fdk-accent-contrast);
@@ -921,7 +1204,7 @@ a.fdk-cat:hover {
 /* Previous/Next, and the ellipsis standing in for the pages the window drops.
    The gap is deliberately not a .fdk-page — the delegated click handler keys
    off that class, and a gap is not a destination. */
-.fdk-page[disabled] {
+.fdk-page.fdk-page[disabled] {
 	opacity: 0.45;
 	cursor: default;
 }
@@ -979,8 +1262,105 @@ a.fdk-cat:hover {
 	border-bottom: 1px solid var(--fdk-border);
 }
 
+/* A document's earlier versions under its download link (Pro): a small
+   disclosure. Written after the folder rules and as specific as them,
+   because those style every summary inside a folder, this one included. */
+.fdk-versions > summary,
+.fdk-folder .fdk-versions > summary {
+	display: block;
+	padding: 0;
+	background: none;
+	border: 0;
+	font-weight: inherit;
+	color: var(--fdk-accent);
+	cursor: pointer;
+	list-style: none;
+	white-space: nowrap;
+}
+
+.fdk-versions > summary::-webkit-details-marker,
+.fdk-folder .fdk-versions > summary::-webkit-details-marker {
+	display: none;
+}
+
+.fdk-versions > summary::before {
+	content: "";
+	display: inline-block;
+	width: 0.4em;
+	height: 0.4em;
+	margin: 0 0 0.1em;
+	margin-inline: 0.1em 0.45em;
+	border-right: 1.5px solid currentColor;
+	border-bottom: 1.5px solid currentColor;
+	transform: rotate(-45deg);
+}
+
+.fdk-versions[open] > summary::before {
+	transform: rotate(45deg);
+}
+
+/* Right-to-left: the closed chevron points along the reading direction, to
+   the left. Open, it points down either way. */
+[dir="rtl"] .fdk-versions:not([open]) > summary::before {
+	transform: rotate(135deg);
+}
+
+.fdk-versions[open] > summary {
+	margin-bottom: 0.15em;
+}
+
+/* Opened in a library, the list wraps to the width the column already has
+   rather than widening it: a long file name would otherwise push the whole
+   table sideways the moment the disclosure opens. */
+details.fdk-versions > ul {
+	contain: inline-size;
+}
+
+.fdk-table td .fdk-versions .fdk-dl-extra {
+	overflow-wrap: anywhere;
+}
+
+/* "replaced 5 November 2026" on a line of its own, free to wrap in a narrow
+   column, unlike the short type-and-size note beside the file name. The
+   editor's "What changed" note follows on its own line too. */
+.fdk-versions .fdk-version-when,
+.fdk-versions .fdk-version-note {
+	display: block;
+	white-space: normal;
+}
+
+.fdk-versions .fdk-version-note {
+	overflow-wrap: anywhere;
+}
+
+/* A version reached by its lasting link (the document page + #fdk-version-…). */
+.fdk-versions li:target {
+	outline: 2px solid var(--fdk-accent);
+	outline-offset: 2px;
+	border-radius: 2px;
+}
+
+/* On the document page and on a card, the list goes on a line of its own
+   under the Download button (and any Share button beside it) instead of
+   squeezing them, or running out of the card. */
+.fdk-single-download:has(.fdk-versions),
+.fdk-card-actions:has(.fdk-versions) {
+	flex-wrap: wrap;
+}
+
+.fdk-single-download .fdk-versions,
+.fdk-card-actions .fdk-versions {
+	flex: 1 1 100%;
+	order: 1;
+	margin-top: 0;
+}
+
+.fdk-single-download .fdk-versions .fdk-extra-heading {
+	margin-top: 0;
+}
+
 .fdk-folder-count {
-	margin-left: auto;
+	margin-inline-start: auto;
 	background: rgba(30, 64, 175, 0.08);
 	background: color-mix(in srgb, var(--fdk-accent) 8%, transparent);
 	color: var(--fdk-accent);
@@ -991,6 +1371,38 @@ a.fdk-cat:hover {
 
 .fdk-folder-body {
 	padding: 0 1em 1em;
+}
+
+/* group_by="category": titled sections, one per category. The count reuses
+   the folder-count pill so the two grouped views read as one family. */
+.filedeck .fdk-group {
+	margin: 0 0 1.75em;
+}
+
+.filedeck .fdk-group-title {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5em;
+	margin: 0 0 0.6em;
+	font-size: 1.05em;
+	font-weight: 600;
+	color: var(--fdk-ink);
+}
+
+.filedeck .fdk-group-count {
+	background: rgba(30, 64, 175, 0.08);
+	background: color-mix(in srgb, var(--fdk-accent) 8%, transparent);
+	color: var(--fdk-accent);
+	border-radius: 10px;
+	padding: 0.1em 0.6em;
+	font-size: 0.8em;
+	font-weight: 500;
+}
+
+.filedeck .fdk-ref {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 0.9em;
+	letter-spacing: 0.01em;
 }
 
 /* Bulk bar */
@@ -1042,10 +1454,11 @@ a.fdk-cat:hover {
 	max-width: 900px;
 }
 
-.fdk-modal-close {
+.fdk-modal-close.fdk-modal-close,
+.fdk-modal-close.fdk-modal-close:is(:hover, :focus) {
 	position: absolute;
 	top: 0.4em;
-	right: 0.6em;
+	inset-inline-end: 0.6em;
 	background: none;
 	border: none;
 	font-size: 1.6em;
@@ -1076,7 +1489,8 @@ body.fdk-modal-open {
 	overflow: hidden;
 }
 
-.fdk-preview-btn {
+.fdk-preview-btn.fdk-preview-btn,
+.fdk-preview-btn.fdk-preview-btn:is(:hover, :focus) {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.35em;
@@ -1092,9 +1506,117 @@ body.fdk-modal-open {
 	transition: border-color 0.12s ease, color 0.12s ease;
 }
 
-.fdk-preview-btn:hover {
+.fdk-preview-btn.fdk-preview-btn:hover {
 	border-color: var(--fdk-accent);
 	color: var(--fdk-accent);
+}
+
+/* ---- Share a document: the per-row button and its menu ---- */
+/* Same quiet secondary shape as the preview button, so Preview / Download /
+   Share read as one row of controls. Ancestor-scoped like .fdk-copy-link:
+   theme `button` rules at (0,1,1) beat a lone class. */
+.filedeck .fdk-share-btn,
+.fdk-single-download .fdk-share-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	background: none;
+	border: 1px solid var(--fdk-border, #d1d5db);
+	border-radius: var(--fdk-radius-sm, 6px);
+	padding: 0.35em 0.7em;
+	margin: 0;
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.85em;
+	font-weight: 400;
+	line-height: 1.2;
+	min-height: 0;
+	width: auto;
+	color: inherit;
+	white-space: nowrap;
+	text-transform: none;
+	letter-spacing: normal;
+	box-shadow: none;
+	vertical-align: middle;
+	transition: border-color 0.12s ease, color 0.12s ease;
+}
+.filedeck .fdk-share-btn svg,
+.fdk-single-download .fdk-share-btn svg {
+	flex: none;
+}
+.filedeck .fdk-share-btn:hover,
+.filedeck .fdk-share-btn:focus-visible,
+.filedeck .fdk-share-btn[aria-expanded="true"],
+.fdk-single-download .fdk-share-btn:hover,
+.fdk-single-download .fdk-share-btn:focus-visible,
+.fdk-single-download .fdk-share-btn[aria-expanded="true"] {
+	border-color: var(--fdk-accent, #1e40af);
+	color: var(--fdk-accent, #1e40af);
+}
+.fdk-table td[data-col="link"] .fdk-share-btn,
+.fdk-card-actions .fdk-share-btn {
+	margin-inline-start: 0.4em;
+}
+.fdk-single-share {
+	margin: 0;
+}
+
+/* The menu lives in <body> (so nothing clips it), which puts it outside the
+   element the --fdk-* tokens are set on: every token here has a fallback, and
+   the script copies data-scheme across so the dark block below still reaches
+   it. */
+.fdk-share-pop {
+	position: absolute;
+	z-index: 99999;
+	min-width: 11em;
+	margin: 0;
+	padding: 0.3em;
+	list-style: none;
+	background: var(--fdk-surface, #fff);
+	color: var(--fdk-ink, #0f172a);
+	border: 1px solid var(--fdk-border, #e2e8f0);
+	border-radius: 10px;
+	box-shadow: var(--fdk-shadow-lg, 0 12px 32px rgba(15, 23, 42, 0.18));
+	font-family: var(--fdk-font, inherit);
+	font-size: 0.95rem;
+	line-height: 1.3;
+}
+.fdk-share-pop[hidden] {
+	display: none;
+}
+.fdk-share-pop li {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.fdk-share-item.fdk-share-item,
+.fdk-share-item.fdk-share-item:is(:hover, :focus) {
+	display: block;
+	width: 100%;
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0.5em 0.8em;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+	box-shadow: none;
+}
+.fdk-share-item.fdk-share-item:hover,
+.fdk-share-item.fdk-share-item:focus-visible {
+	background: var(--fdk-surface-2, #f1f5f9);
+	color: var(--fdk-accent, #1e40af);
+	text-decoration: none;
+	outline: none;
+}
+.fdk-share-item.fdk-share-item.is-done {
+	color: var(--fdk-accent, #1e40af);
+	font-weight: 600;
 }
 
 /* Lead form */
@@ -1154,8 +1676,7 @@ body.fdk-modal-open {
 .filedeck a:focus-visible,
 .filedeck button:focus-visible,
 .filedeck input:focus-visible,
-.filedeck select:focus-visible,
-.filedeck th.fdk-sortable:focus-visible {
+.filedeck select:focus-visible {
 	outline: 2px solid var(--fdk-accent);
 	outline-offset: 1px;
 }
@@ -1193,15 +1714,19 @@ body.fdk-modal-open {
 	}
 
 	.filedeck[data-layout="table"] .fdk-table td:first-child {
-		padding-left: 0;
+		padding-inline-start: 0;
 	}
 
 	.filedeck[data-layout="table"] .fdk-table td:last-child {
-		padding-right: 0;
+		padding-inline-end: 0;
 	}
 
 	.filedeck[data-layout="table"] .fdk-bulkbar {
 		margin: 0 0 0.75em;
+	}
+
+	.filedeck[data-layout="table"] .fdk-signin {
+		margin: 0 0 0.85em;
 	}
 
 	.filedeck[data-layout="table"] .fdk-empty {
@@ -1293,22 +1818,22 @@ body.fdk-modal-open {
 		justify-content: space-between;
 		align-items: baseline;
 		gap: 1.5em;
-		text-align: right;
+		text-align: end;
 	}
 
-	/* Column name label on the left of each row. */
+	/* Column name label at the start of each row. */
 	.fdk-table td::before {
 		content: attr(data-label);
 		font-weight: 600;
 		color: var(--fdk-muted, #64748b);
-		text-align: left;
+		text-align: start;
 		flex: 0 0 auto;
 	}
 
 	/* Title leads the card: full width, prominent, no label. */
 	.fdk-table td[data-col="title"] {
 		display: block;
-		text-align: left;
+		text-align: start;
 		font-size: 1.08em;
 		font-weight: 650;
 		padding-bottom: 0.4em;
@@ -1325,13 +1850,52 @@ body.fdk-modal-open {
 	.fdk-table td[data-col="select"],
 	.fdk-table td[data-col="image"] {
 		display: block;
-		text-align: left;
+		text-align: start;
 	}
 	.fdk-table td[data-col="link"]::before,
 	.fdk-table td[data-col="preview"]::before,
 	.fdk-table td[data-col="select"]::before,
 	.fdk-table td[data-col="image"]::before {
 		display: none;
+	}
+
+	/* A document the visitor cannot open has no button or link in these two
+	   cells — Download shows a padlock and Preview a dash — and with the label
+	   hidden above, those read as stray marks on the card. Put the label back,
+	   on the same label/value line as the other cells. Browsers without :has()
+	   keep the previous rendering. */
+	.fdk-table td[data-col="link"]:not(:has(a, button)),
+	.fdk-table td[data-col="preview"]:not(:has(a, button)) {
+		display: flex;
+	}
+
+	.fdk-table td[data-col="link"]:not(:has(a, button))::before,
+	.fdk-table td[data-col="preview"]:not(:has(a, button))::before {
+		display: block;
+	}
+
+	/* Category chips are nowrap pills, and a stacked cell is one flex line of
+	   label and value, so a chip too long to sit beside its label ran off the
+	   card: 51px for a 33-character name at 375px, 148px with two chips in the
+	   cell. Let a chip cell wrap. The label keeps the start of the first line,
+	   chips that do not fit beside it move to the next line, right-aligned, and
+	   a single name longer than the whole card wraps inside its chip. The first
+	   two rules need :has(); without it the third alone still stops a long chip
+	   escaping, by wrapping it beside the label. */
+	.fdk-table td:has(> .fdk-cat.fdk-cat) {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		row-gap: 0.35em;
+	}
+
+	.fdk-table td:has(> .fdk-cat.fdk-cat)::before {
+		margin-inline-end: auto;
+	}
+
+	.fdk-table td > .fdk-cat.fdk-cat {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 
 	.fdk-table td[data-col="link"] {
@@ -1375,11 +1939,12 @@ body.fdk-modal-open {
 	align-items: center;
 	gap: 1em;
 	margin-top: 1.5em;
-	padding: 1em;
+	padding: var(--fdk-card-pad, 1em);
 	border: 1px solid var(--fdk-border);
 	border-radius: var(--fdk-radius);
 	background: rgba(30, 64, 175, 0.04);
 	background: color-mix(in srgb, var(--fdk-accent) 4%, transparent);
+	box-shadow: var(--fdk-card-shadow, none);
 }
 
 .fdk-single-download .fdk-single-meta {
@@ -1387,6 +1952,27 @@ body.fdk-modal-open {
 	align-items: center;
 	gap: 0.75em;
 	margin: 0;
+}
+
+/* The details list above the download block (Settings → Display → Document
+   pages). Theme colours and type throughout, no brand tokens: it sits in the
+   post body and should read as the theme's own content, light or dark. */
+.fdk-single-details {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.35em 1.25em;
+	margin: 1.5em 0 0;
+	padding: 0;
+}
+
+.fdk-single-details dt {
+	margin: 0;
+	font-weight: 600;
+}
+
+.fdk-single-details dd {
+	margin: 0;
+	overflow-wrap: anywhere;
 }
 
 /* Frontend submission form */
@@ -1399,11 +1985,18 @@ body.fdk-modal-open {
 .fdk-submit-form input[type="text"],
 .fdk-submit-form textarea,
 .fdk-submit-form select {
+	box-sizing: border-box;
 	width: 100%;
 	max-width: 480px;
 	padding: 0.5em 0.65em;
 	border: 1px solid var(--fdk-border);
 	border-radius: var(--fdk-radius-sm);
+}
+
+/* A file field is as wide as its button and "No file chosen" at the theme's
+   font size: 350px on GeneratePress, past a phone's edge. */
+:is(.fdk-submit-form, .fdk-portal) input[type="file"] {
+	max-width: 100%;
 }
 
 .fdk-submit-form .fdk-required {
@@ -1412,13 +2005,13 @@ body.fdk-modal-open {
 
 .fdk-submit-success {
 	padding: 0.75em 1em;
-	border-left: 4px solid var(--fdk-success);
+	border-inline-start: 4px solid var(--fdk-success);
 	background: color-mix(in srgb, var(--fdk-success) 12%, transparent);
 }
 
 .fdk-submit-error {
 	padding: 0.75em 1em;
-	border-left: 4px solid var(--fdk-danger);
+	border-inline-start: 4px solid var(--fdk-danger);
 	background: color-mix(in srgb, var(--fdk-danger) 12%, transparent);
 }
 
@@ -1429,6 +2022,7 @@ body.fdk-modal-open {
 
 .fdk-login-form input[type="text"],
 .fdk-login-form input[type="password"] {
+	box-sizing: border-box;
 	width: 100%;
 	padding: 0.5em 0.65em;
 	border: 1px solid var(--fdk-border);
@@ -1559,13 +2153,14 @@ body.fdk-modal-open {
 }
 .fdk-ask-empty p { max-width: 42ch; margin: 0 auto 14px; }
 .fdk-ask-suggest { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.fdk-ask-chip {
+.fdk-ask-chip.fdk-ask-chip,
+.fdk-ask-chip.fdk-ask-chip:is(:hover, :focus) {
 	padding: 7px 14px; font: inherit; font-size: 13.5px; cursor: pointer;
 	color: var(--fdk-accent); background: var(--fdk-surface);
 	border: 1px solid var(--fdk-border); border-radius: 999px; line-height: 1.3;
 	transition: border-color .12s ease, background .12s ease;
 }
-.fdk-ask-chip:hover { border-color: var(--fdk-accent); background: var(--fdk-surface-2); }
+.fdk-ask-chip.fdk-ask-chip:hover { border-color: var(--fdk-accent); background: var(--fdk-surface-2); }
 .fdk-ask-msg {
 	max-width: 88%; padding: 10px 14px; border-radius: 14px;
 	font-size: 15px; line-height: 1.55; overflow-wrap: anywhere;
@@ -1577,11 +2172,11 @@ body.fdk-modal-open {
 }
 .fdk-ask-msg.is-user {
 	align-self: flex-end; background: var(--fdk-accent); color: var(--fdk-accent-contrast);
-	border-bottom-right-radius: 4px;
+	border-end-end-radius: 4px;
 }
 .fdk-ask-msg.is-bot {
 	align-self: flex-start; background: var(--fdk-surface-2); color: var(--fdk-ink, #0f172a);
-	border-bottom-left-radius: 4px;
+	border-end-start-radius: 4px;
 }
 /* An answer with no citations couldn't be grounded in the library — show it
    empty-handed (dashed outline) rather than dressed like a sourced answer. */
@@ -1595,7 +2190,7 @@ body.fdk-modal-open {
 }
 .fdk-ask-msg .fdk-ask-text p { margin: 0 0 .6em; }
 .fdk-ask-msg .fdk-ask-text > :last-child { margin-bottom: 0; }
-.fdk-ask-msg .fdk-ask-list { margin: 0 0 .6em; padding-left: 1.25em; }
+.fdk-ask-msg .fdk-ask-list { margin: 0 0 .6em; padding-inline-start: 1.25em; }
 .fdk-ask-msg .fdk-ask-list li { margin: .15em 0; }
 .fdk-ask-msg .fdk-ask-text strong { font-weight: 600; }
 .fdk-ask-error { color: var(--fdk-danger); margin: 0; }
@@ -1620,7 +2215,7 @@ body.fdk-modal-open {
 	content: "";
 	display: inline-block;
 	width: 12px; height: 12px;
-	margin-right: 5px;
+	margin-inline-end: 5px;
 	vertical-align: -1px;
 	background: currentColor;
 	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 2.5h7l5 5V21.5H6z'/%3E%3Cpath d='M13 2.5V8h5'/%3E%3C/svg%3E") no-repeat center / contain;
@@ -1644,14 +2239,16 @@ body.fdk-modal-open {
 	padding: 10px 12px; font: inherit; font-size: 15px; line-height: 1.4;
 	border: 1px solid var(--fdk-border); border-radius: 10px; background: var(--fdk-surface);
 }
+.fdk-ask-input::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fdk-ask-input:focus { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
-.fdk-ask-send {
+.fdk-ask-send.fdk-ask-send,
+.fdk-ask-send.fdk-ask-send:is(:hover, :focus) {
 	flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center;
 	color: var(--fdk-accent-contrast); background: var(--fdk-accent); border: 0; border-radius: 50%;
 	cursor: pointer; transition: opacity .15s ease;
 }
-.fdk-ask-send:hover { opacity: .9; }
-.fdk-ask-send:disabled { opacity: .5; cursor: default; }
+.fdk-ask-send.fdk-ask-send:hover { opacity: .9; }
+.fdk-ask-send.fdk-ask-send:disabled { opacity: .5; cursor: default; }
 .fdk-ask-disclaimer {
 	margin: 0; padding: 12px 16px 14px; font-size: 12px; line-height: 1.5;
 	color: var(--fdk-muted); border-top: 1px solid var(--fdk-border);
@@ -1674,7 +2271,7 @@ body.fdk-modal-open {
 /* --- Related documents (R5) ----------------------------------------------- */
 .fdk-related { margin: 1.5em 0; padding-top: 1em; border-top: 1px solid var(--fdk-border); }
 .fdk-related-title { margin: 0 0 .5em; font-size: 1.1em; }
-.fdk-related-list { margin: 0; padding-left: 1.3em; }
+.fdk-related-list { margin: 0; padding-inline-start: 1.3em; }
 .fdk-related-list li { margin: 3px 0; }
 
 /* --- Change subscriptions (R6) -------------------------------------------- */
@@ -1684,8 +2281,9 @@ body.fdk-modal-open {
 .fdk-subscribe-email { flex: 1 1 12em; padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius); }
 .fdk-subscribe-scope { padding: 10px 12px; font-size: 15px; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius); }
 .fdk-subscribe-email:focus, .fdk-subscribe-scope:focus { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
-.fdk-subscribe-submit { padding: 10px 18px; font-size: 15px; cursor: pointer; color: var(--fdk-accent-contrast); background: var(--fdk-accent); border: 1px solid var(--fdk-accent); border-radius: var(--fdk-radius); }
-.fdk-subscribe-submit:disabled { opacity: .6; cursor: default; }
+.fdk-subscribe-submit.fdk-subscribe-submit,
+.fdk-subscribe-submit.fdk-subscribe-submit:is(:hover, :focus) { padding: 10px 18px; font-size: 15px; cursor: pointer; color: var(--fdk-accent-contrast); background: var(--fdk-accent); border: 1px solid var(--fdk-accent); border-radius: var(--fdk-radius); }
+.fdk-subscribe-submit.fdk-subscribe-submit:disabled { opacity: .6; cursor: default; }
 .fdk-subscribe-msg { margin-top: 8px; font-size: 14px; color: var(--fdk-muted); }
 .fdk-subscribe-msg:empty { margin-top: 0; }
 
@@ -1697,6 +2295,238 @@ body.fdk-modal-open {
 .fdk-clients-upload { margin-top: 1em; }
 .fdk-clients-upload > summary { cursor: pointer; font-weight: 600; color: var(--fdk-accent); }
 .fdk-clients-upload[open] > summary { margin-bottom: .75em; }
+
+/* --- Client portal ([filedeck_client_portal]) ------------------------------
+   Every colour is a token, so the library's Display settings (accent, dark
+   scheme, Match my theme) restyle the portal with it. */
+.fdk-portal { margin: 1.5em 0; font-family: var(--fdk-font); }
+.fdk-portal-card,
+.fdk-portal-field input,
+.fdk-portal-button.fdk-portal-button,
+.fdk-portal-panel,
+.fdk-portal-bar { box-sizing: border-box; }
+
+/* Signed out: one centred card. */
+/* Aligned with the page's own content (and its title above), not floated to
+   the middle of it: on a theme's content column a centred card sits visibly
+   off the heading. */
+.fdk-portal--auth { display: flex; justify-content: flex-start; padding: .25em 0 1.5em; }
+.fdk-portal-card {
+	width: 100%;
+	max-width: 420px;
+	padding: 2em 2em 1.75em;
+	background: var(--fdk-surface);
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-lg);
+	box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 28px rgba(15, 23, 42, .07);
+}
+.fdk-portal-brand { display: flex; align-items: center; gap: .6em; margin: 0 0 1.5em; }
+.fdk-portal-brand img { display: block; width: auto; height: auto; max-height: 44px; max-width: 180px; }
+.fdk-portal-mark {
+	display: inline-grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	background: var(--fdk-accent);
+	color: var(--fdk-accent-contrast);
+	font-weight: 700;
+	font-size: 18px;
+	line-height: 1;
+}
+.fdk-portal-site { font-weight: 600; color: var(--fdk-ink); }
+.fdk-portal-title { margin: 0 0 .6em; font-size: 1.5em; line-height: 1.25; color: var(--fdk-ink); }
+.fdk-portal-lede { margin: -.2em 0 1.25em; color: var(--fdk-muted); }
+.fdk-portal-form { margin: 0; }
+.fdk-portal-field { margin: 0 0 1em; }
+.fdk-portal-field > label { display: block; margin: 0 0 .35em; font-weight: 600; font-size: .95em; color: var(--fdk-ink); }
+.fdk-portal-field input[type="text"],
+.fdk-portal-field input[type="email"],
+.fdk-portal-field input[type="password"],
+.fdk-portal-field input[type="tel"] {
+	display: block;
+	width: 100%;
+	margin: 0;
+	padding: .7em .8em;
+	font-size: 16px; /* 16px keeps iOS from zooming the page on focus. */
+	line-height: 1.3;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	box-shadow: none;
+}
+.fdk-portal-field input:focus { outline: 2px solid var(--fdk-accent); outline-offset: 1px; border-color: var(--fdk-accent); }
+.fdk-portal-field input:focus:not(:focus-visible) { outline-color: color-mix(in srgb, var(--fdk-accent) 60%, transparent); }
+.fdk-portal-pass { position: relative; display: block; }
+.fdk-portal-pass input[type] { padding-inline-end: 4.75em; }
+.fdk-portal-reveal.fdk-portal-reveal,
+.fdk-portal-reveal.fdk-portal-reveal:is(:hover, :focus) {
+	position: absolute;
+	top: 50%;
+	inset-inline-end: .35em;
+	transform: translateY(-50%);
+	margin: 0;
+	padding: .35em .65em;
+	font: inherit;
+	font-size: .85em;
+	font-weight: 600;
+	line-height: 1.2;
+	color: var(--fdk-accent);
+	background: transparent;
+	border: 0;
+	border-radius: var(--fdk-radius-sm);
+	cursor: pointer;
+}
+.fdk-portal-reveal.fdk-portal-reveal:hover { background: var(--fdk-surface-2); }
+.fdk-portal-reveal.fdk-portal-reveal:focus-visible { outline: 2px solid var(--fdk-accent); outline-offset: 0; }
+.fdk-portal-hint { display: block; margin: .35em 0 0; font-size: .85em; color: var(--fdk-muted); }
+.fdk-portal-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5em 1em; margin: 0 0 1.25em; font-size: .95em; }
+.fdk-portal-check { display: inline-flex; align-items: center; gap: .5em; font-weight: 400; color: var(--fdk-ink); cursor: pointer; }
+.fdk-portal-check input { width: 1.05em; height: 1.05em; margin: 0; accent-color: var(--fdk-accent); }
+.fdk-portal-link.fdk-portal-link,
+.fdk-portal-link.fdk-portal-link:is(:hover, :focus) { color: var(--fdk-accent); text-decoration: underline; text-underline-offset: 2px; }
+.fdk-portal-captcha { margin: 0 0 1em; }
+.fdk-portal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1em; margin: 0; }
+.fdk-portal-button.fdk-portal-button,
+.fdk-portal-button.fdk-portal-button:is(:hover, :focus) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	margin: 0;
+	padding: .7em 1.4em;
+	font: inherit;
+	font-weight: 600;
+	line-height: 1.2;
+	color: var(--fdk-accent-contrast) !important;
+	background: var(--fdk-accent);
+	border: 1px solid var(--fdk-accent);
+	border-radius: var(--fdk-radius-sm);
+	text-decoration: none !important;
+	cursor: pointer;
+	transition: filter .15s ease;
+}
+.fdk-portal-button.fdk-portal-button:hover { filter: brightness(1.08); }
+.fdk-portal-button.fdk-portal-button:focus-visible { outline: 3px solid color-mix(in srgb, var(--fdk-accent) 45%, transparent); outline-offset: 2px; }
+.fdk-portal-button.fdk-portal-button:disabled { opacity: .7; cursor: progress; }
+.fdk-portal-button.fdk-portal-button.fdk-portal-button--ghost { color: var(--fdk-accent) !important; background: transparent; }
+.fdk-portal-button.fdk-portal-button.fdk-portal-button--small { min-height: 0; padding: .45em .9em; font-size: .9em; }
+.fdk-portal--auth .fdk-portal-actions .fdk-portal-button.fdk-portal-button { flex: 1 1 100%; }
+.fdk-portal-foot { margin: 1.25em 0 0; text-align: center; font-size: .95em; }
+.fdk-portal-notice { margin: 0 0 1.25em; padding: .75em 1em; font-size: .95em; line-height: 1.45; border: 1px solid; border-radius: var(--fdk-radius-sm); }
+.fdk-portal-notice--ok {
+	color: var(--fdk-ink);
+	background: color-mix(in srgb, var(--fdk-success) 9%, var(--fdk-surface));
+	border-color: color-mix(in srgb, var(--fdk-success) 35%, var(--fdk-surface));
+}
+.fdk-portal-notice--error { color: var(--fdk-danger); background: var(--fdk-danger-bg); border-color: var(--fdk-danger-border); }
+.fdk-portal-live { min-height: 1.4em; margin: -.35em 0 1em; font-size: .9em; color: var(--fdk-muted); }
+.fdk-portal-live.is-ok { color: var(--fdk-success); }
+.fdk-portal-sr {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* Signed in: greeting + navigation, then the documents or the account. */
+.fdk-portal-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .75em 1.5em;
+	margin: 0 0 1.5em;
+	padding: .85em 1.1em;
+	background: var(--fdk-surface);
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-lg);
+	box-shadow: var(--fdk-shadow);
+}
+.fdk-portal-who { display: flex; align-items: center; gap: .75em; min-width: 0; }
+.fdk-portal-avatar {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--fdk-accent) 14%, var(--fdk-surface));
+	color: var(--fdk-accent);
+	font-weight: 700;
+	letter-spacing: .02em;
+}
+.fdk-portal-who-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; color: var(--fdk-ink); }
+.fdk-portal-who-text strong { font-size: 1.05em; }
+.fdk-portal-company { font-size: .9em; color: var(--fdk-muted); }
+.fdk-portal-nav { display: flex; flex-wrap: wrap; gap: .25em; }
+.fdk-portal-nav a { padding: .5em .95em; border-radius: 999px; color: var(--fdk-ink); font-weight: 500; text-decoration: none; }
+.fdk-portal-nav a:hover { background: var(--fdk-surface-2); }
+.fdk-portal-nav a[aria-current="page"] { background: color-mix(in srgb, var(--fdk-accent) 12%, var(--fdk-surface)); color: var(--fdk-accent); font-weight: 600; }
+.fdk-portal-nav a:focus-visible { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
+.fdk-portal-fresh {
+	display: flex;
+	align-items: center;
+	gap: .6em;
+	margin: 0 0 1.5em;
+	padding: .7em 1em;
+	color: var(--fdk-ink);
+	background: color-mix(in srgb, var(--fdk-accent) 7%, var(--fdk-surface));
+	border-radius: var(--fdk-radius);
+}
+.fdk-portal-empty { padding: 3em 1.5em; text-align: center; color: var(--fdk-muted); border: 1px dashed var(--fdk-border); border-radius: var(--fdk-radius-lg); }
+.fdk-portal-empty svg { margin: 0 auto .5em; color: var(--fdk-accent); }
+.fdk-portal-empty p { margin: .25em 0; }
+.fdk-portal-empty strong { font-size: 1.1em; color: var(--fdk-ink); }
+.fdk-portal-panel { margin: 0 0 1.5em; padding: 1.5em; background: var(--fdk-surface); border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-lg); }
+.fdk-portal-panel > p { margin: 0 0 1em; color: var(--fdk-ink); }
+.fdk-portal-h { margin: 0 0 1em; font-size: 1.2em; line-height: 1.3; color: var(--fdk-ink); }
+.fdk-portal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25em; }
+.fdk-portal-grid .fdk-portal-notice,
+.fdk-portal-wide { grid-column: 1 / -1; }
+.fdk-portal-gap { display: block; }
+.fdk-portal-manager {
+	margin: 0 0 1.5em;
+	padding: 1em 1.25em;
+	color: var(--fdk-ink);
+	background: color-mix(in srgb, var(--fdk-accent) 5%, var(--fdk-surface));
+	border: 1px solid color-mix(in srgb, var(--fdk-accent) 28%, var(--fdk-surface));
+	border-radius: var(--fdk-radius);
+}
+.fdk-portal-manager p { margin: 0 0 .6em; }
+.fdk-portal-manager p:last-child { margin-bottom: 0; }
+.fdk-portal-manager a { color: var(--fdk-accent); }
+.fdk-portal-manager-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; margin: 0 0 .6em; }
+.fdk-portal-manager-form select { max-width: 100%; padding: .45em .6em; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-sm); }
+.fdk-portal-preview-banner { margin: 0 0 1em; padding: .9em 1.1em; color: #78350f; background: #fffbeb; border: 1px solid #fcd34d; border-radius: var(--fdk-radius); }
+.fdk-portal-preview-banner p { margin: 0 0 .35em; }
+.fdk-portal-preview-banner p:last-child { margin-bottom: 0; }
+.fdk-portal-preview-banner a { color: inherit; font-weight: 600; }
+.fdk-portal .fdk-clients-area:last-child { margin-bottom: 0; }
+.fdk-portal-downloads { margin: 0 0 1.5em; padding: .75em 1em; color: var(--fdk-ink); background: var(--fdk-surface); border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius); }
+.fdk-portal-downloads > summary { cursor: pointer; font-weight: 600; }
+.fdk-portal-downloads ul { margin: .6em 0 0; padding: 0; list-style: none; }
+.fdk-portal-downloads li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25em 1em; padding: .35em 0; border-top: 1px solid var(--fdk-border); }
+.fdk-portal-downloads li span { color: var(--fdk-muted); font-size: .9em; }
+
+@media (max-width: 600px) {
+	.fdk-portal-card { padding: 1.5em 1.25em 1.25em; }
+	.fdk-portal-grid { grid-template-columns: minmax(0, 1fr); }
+	.fdk-portal-gap { display: none; }
+	.fdk-portal-bar { padding: .75em .9em; }
+	.fdk-portal-nav { width: 100%; gap: .15em; }
+	.fdk-portal-nav a { padding: .45em .75em; font-size: .95em; }
+	.fdk-portal-panel { padding: 1.15em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fdk-portal-button.fdk-portal-button,
+	.fdk-portal-button.fdk-portal-button:is(:hover, :focus) { transition: none; }
+}
 
 /* --- Inline document embed ([filedeck_embed] / filedeck/embed / Elementor) -- */
 .fdk-embed { margin: 0 0 1.5em; padding: 0; border: 0; }
@@ -1724,10 +2554,11 @@ body.fdk-modal-open {
 .fdk-embed-fallback { padding: 1em; border: 1px dashed var(--fdk-border); border-radius: var(--fdk-radius-sm); }
 .fdk-embed-locked .fdk-lock { color: var(--fdk-muted); }
 .fdk-embed { max-width: 100%; }
-.fdk-embed-fs {
+.fdk-embed-fs.fdk-embed-fs,
+.fdk-embed-fs.fdk-embed-fs:is(:hover, :focus) {
 	position: absolute;
 	top: .5em;
-	right: .5em;
+	inset-inline-end: .5em;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1742,11 +2573,18 @@ body.fdk-modal-open {
 	opacity: .75;
 	transition: opacity .15s ease;
 }
-.fdk-embed-fs:hover,
-.fdk-embed-fs:focus-visible { opacity: 1; color: var(--fdk-accent); }
+.fdk-embed-fs.fdk-embed-fs:hover,
+.fdk-embed-fs.fdk-embed-fs:focus-visible { opacity: 1; color: var(--fdk-accent); }
 .fdk-embed-frame:fullscreen { border: 0; border-radius: 0; background: var(--fdk-surface, #fff); }
 .fdk-embed-frame:fullscreen .fdk-embed-media { height: 100%; }
-.fdk-embed-bar { margin-top: .5em; text-align: right; }
+.fdk-embed-bar { margin-top: .5em; text-align: end; }
+
+/* A download link outside a library, wrapped for the download gates when one
+   is on (FileDeck_Render::gate_root). It is a .filedeck root only so the gates'
+   script finds it, and must not take a library's spacing. */
+.filedeck.fdk-gate { margin: 0; }
+.filedeck.fdk-embed-bar { margin: .5em 0 0; }
+.filedeck.fdk-embed-fallback { margin: 0 0 1.5em; }
 
 /* Popup embed (mode="popup", Pro): trigger button + <dialog>. */
 .fdk-embed-popup { display: inline-block; }
@@ -1760,10 +2598,11 @@ body.fdk-modal-open {
 }
 .fdk-embed-dialog::backdrop { background: rgba(15, 23, 42, .55); }
 .fdk-embed-dialog .fdk-embed-frame { height: min(70vh, 100%); }
-.fdk-embed-dialog-close {
+.fdk-embed-dialog-close.fdk-embed-dialog-close,
+.fdk-embed-dialog-close.fdk-embed-dialog-close:is(:hover, :focus) {
 	position: absolute;
 	top: .4em;
-	right: .5em;
+	inset-inline-end: .5em;
 	width: 1.8em;
 	height: 1.8em;
 	padding: 0;
@@ -1775,10 +2614,76 @@ body.fdk-modal-open {
 	line-height: 1;
 	cursor: pointer;
 }
-.fdk-embed-dialog-close:hover { color: var(--fdk-accent); }
+.fdk-embed-dialog-close.fdk-embed-dialog-close:hover { color: var(--fdk-accent); }
+
+/* --- Document page: the preview and the accessible-version request ------- */
+/* The preview is the inline embed (FileDeck_Single::preview_html()), wrapped
+   so the viewer's frame and the PDF viewer's toolbar find their tokens: like
+   the download block, it sits in the post body outside any .filedeck root,
+   which is why .fdk-single-preview is in the token list at the top. */
+.fdk-single-preview { margin: 1.5em 0 0; }
+.fdk-single-preview .fdk-embed { margin: 0; }
+
+/* "Request an accessible version" (FileDeck_Format_Requests). Like the
+   details list it reads as the theme's own content, light or dark: theme
+   type and colours, hairlines mixed from the text colour, inputs and the
+   button left to the theme's own form styles. */
+.fdk-format-request { margin: 1em 0 0; }
+.fdk-format-request-toggle {
+	display: list-item;
+	width: max-content;
+	max-width: 100%;
+	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+.fdk-format-request-body {
+	max-width: 36em;
+	margin-top: 0.75em;
+	padding: 1em;
+	border: 1px solid rgba(127, 127, 127, 0.35);
+	border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+	border-radius: 8px;
+}
+.fdk-format-request-intro { margin: 0 0 0.75em; }
+.fdk-format-request-form p { margin: 0 0 0.75em; }
+.fdk-format-request-field label { display: block; margin-bottom: 0.25em; font-weight: 600; }
+.fdk-format-request-field input,
+.fdk-format-request-field select,
+.fdk-format-request-field textarea {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	font: inherit;
+}
+.fdk-format-request-actions { margin-bottom: 0.5em; }
+.fdk-format-request-privacy { margin: 0; font-size: 0.875em; opacity: 0.85; }
+/* Empty until there is something to say, and then announced: never
+   display:none, or the live region would leave the accessibility tree. */
+.fdk-format-request-msg { margin: 0 0 0.75em; font-weight: 600; }
+.fdk-format-request-msg:empty { margin: 0; }
+.fdk-format-request-msg:focus { outline: none; }
+/* The outcome is marked with a rule beside the text rather than by
+   recolouring it: theme-coloured text stays readable on a dark theme too,
+   and the words already say what happened. */
+.fdk-format-request-msg.is-error,
+.fdk-format-request-msg.is-success { padding-inline-start: 0.6em; border-inline-start: 3px solid #b3261e; }
+.fdk-format-request-msg.is-success { border-inline-start-color: #00a32a; }
+/* Off-screen, not display:none: some form bots skip fields that are not
+   rendered. aria-hidden + tabindex="-1" in the markup keep people out. */
+.fdk-format-request-hp {
+	position: absolute !important;
+	inset-inline-start: -10000px; /* the start side, so an RTL page cannot scroll to it */
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}
 
 /* Self-hosted PDF viewer (engine="pdfjs", Pro). */
-.fdk-pdfjs { display: flex; flex-direction: column; height: 100%; }
+/* A size container: a narrow viewer (a phone, a sidebar column) lays its
+   own sidebar over the pages, whatever the window's width. */
+.fdk-pdfjs { display: flex; flex-direction: column; height: 100%; container: fdk-pdfjs / inline-size; }
+.fdk-pdfjs [hidden] { display: none !important; }
 .fdk-pdfjs-bar {
 	display: flex;
 	flex-wrap: wrap;
@@ -1789,7 +2694,8 @@ body.fdk-modal-open {
 	background: var(--fdk-surface, #fff);
 	font-size: .85em;
 }
-.fdk-pdfjs-btn {
+.fdk-pdfjs-btn.fdk-pdfjs-btn,
+.fdk-pdfjs-btn.fdk-pdfjs-btn:is(:hover, :focus) {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1802,17 +2708,117 @@ body.fdk-modal-open {
 	color: var(--fdk-muted);
 	cursor: pointer;
 }
-.fdk-pdfjs-btn:hover,
-.fdk-pdfjs-btn:focus-visible { color: var(--fdk-accent); }
+.fdk-pdfjs-btn.fdk-pdfjs-btn:hover,
+.fdk-pdfjs-btn.fdk-pdfjs-btn:focus-visible { color: var(--fdk-accent); }
+.fdk-pdfjs-btn.fdk-pdfjs-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.fdk-pdfjs-btn.fdk-pdfjs-btn[aria-expanded="true"] { border-color: var(--fdk-accent); color: var(--fdk-accent); }
+/* The frame's full-screen button sits over the bar's end (right in LTR). */
+.fdk-pdfjs-bar-fs { padding-inline-end: 3.1em; } /* Logical, like .fdk-embed-fs's inset. */
+.fdk-pdfjs-btn.fdk-pdfjs-btn:focus-visible,
+.fdk-pdfjs-zoomselect:focus-visible,
+.fdk-pdfjs-tab:focus-visible,
+.fdk-pdfjs-thumb:focus-visible,
+.fdk-pdfjs-treeitem:focus-visible > .fdk-pdfjs-treerow,
+.fdk-pdfjs-link:focus-visible,
+.fdk-pdfjs-pageswrap:focus-visible { outline: 2px solid var(--fdk-accent); outline-offset: 1px; }
+.fdk-pdfjs-treeitem:focus { outline: none; }
 .fdk-pdfjs-pages { min-width: 3.5em; text-align: center; color: var(--fdk-muted); }
-.fdk-pdfjs-zoom { display: inline-flex; align-items: center; gap: .35em; margin-left: .5em; }
-.fdk-pdfjs-zoomlabel { min-width: 3em; text-align: center; color: var(--fdk-muted); }
-.fdk-pdfjs-find { display: inline-flex; align-items: center; gap: .35em; margin-left: auto; }
+.fdk-pdfjs-zoom { display: inline-flex; align-items: center; gap: .35em; margin-inline-start: .5em; }
+.fdk-pdfjs-zoomselect { max-width: 7.5em; padding: .2em .3em; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-sm); background: var(--fdk-surface, #fff); color: inherit; font-size: 1em; }
+.fdk-pdfjs-find { display: inline-flex; align-items: center; gap: .35em; margin-inline-start: auto; }
 .fdk-pdfjs-findinput { max-width: 11em; padding: .25em .5em; border: 1px solid var(--fdk-border); border-radius: var(--fdk-radius-sm); font-size: 1em; }
 .fdk-pdfjs-findcount { color: var(--fdk-muted); white-space: nowrap; }
-.fdk-pdfjs-pageswrap { flex: 1; overflow: auto; padding: .75em 0; }
-.fdk-pdfjs .fdk-pdf-page { position: relative; margin: 0 auto .75em; box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
-.fdk-pdfjs .fdk-pdf-page canvas { display: block; }
+.fdk-pdfjs-body { position: relative; display: flex; flex: 1; min-height: 0; }
+/* Positioned, so each page's offsetTop is its scroll position. */
+.fdk-pdfjs-pageswrap { position: relative; flex: 1; min-width: 0; overflow: auto; padding: .75em 0; }
+.fdk-pdfjs .fdk-pdf-page { position: relative; margin: 0 auto .75em; background: #fff; box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
+/* 100%: after a zoom the old canvas stretches until the new one is drawn. */
+.fdk-pdfjs .fdk-pdf-page canvas { display: block; width: 100%; height: 100%; }
+.fdk-pdfjs-links { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.fdk-pdfjs-link { position: absolute; border-radius: 2px; pointer-events: auto; }
+.fdk-pdfjs-link:hover { background: rgba(30, 64, 175, .12); background: color-mix(in srgb, var(--fdk-accent) 14%, transparent); }
+
+/* Sidebar: the PDF's outline and page thumbnails. */
+.fdk-pdfjs-sidebar {
+	display: flex;
+	flex: 0 0 13em;
+	flex-direction: column;
+	min-height: 0;
+	border-inline-end: 1px solid var(--fdk-border);
+	background: var(--fdk-surface, #fff);
+	font-size: .85em;
+}
+.fdk-pdfjs-tabs { display: flex; gap: .25em; padding: .35em .4em 0; border-bottom: 1px solid var(--fdk-border); }
+.fdk-pdfjs-tab {
+	flex: 1;
+	padding: .35em .5em;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--fdk-muted);
+	font: inherit;
+	cursor: pointer;
+}
+.fdk-pdfjs-tab[aria-selected="true"] { border-bottom-color: var(--fdk-accent); color: var(--fdk-accent); }
+.fdk-pdfjs-panel { position: relative; flex: 1; min-height: 0; overflow: auto; }
+.fdk-pdfjs-tree,
+.fdk-pdfjs-treegroup { margin: 0; padding: 0; list-style: none; }
+.fdk-pdfjs-tree { padding: .35em .25em; }
+.fdk-pdfjs-treegroup { padding-inline-start: .9em; }
+.fdk-pdfjs-treerow { display: flex; align-items: flex-start; gap: .2em; padding: .3em .4em; border-radius: var(--fdk-radius-sm); line-height: 1.35; cursor: pointer; }
+.fdk-pdfjs-treerow:hover { background: var(--fdk-surface-2); }
+.fdk-pdfjs-twisty { position: relative; flex: 0 0 1em; height: 1.35em; }
+.fdk-pdfjs-treeitem[aria-expanded] > .fdk-pdfjs-treerow > .fdk-pdfjs-twisty::before {
+	content: "";
+	position: absolute;
+	top: .4em;
+	inset-inline-start: .3em;
+	border-top: .3em solid transparent;
+	border-bottom: .3em solid transparent;
+	border-left: .4em solid currentColor;
+	transition: transform .1s ease;
+}
+.fdk-pdfjs-treeitem[aria-expanded="true"] > .fdk-pdfjs-treerow > .fdk-pdfjs-twisty::before { transform: rotate(90deg); }
+/* Right-to-left: a closed branch's triangle points left, toward the reading direction. */
+[dir="rtl"] .fdk-pdfjs-treeitem[aria-expanded="false"] > .fdk-pdfjs-treerow > .fdk-pdfjs-twisty::before { transform: rotate(180deg); }
+.fdk-pdfjs-treelabel { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fdk-pdfjs-thumbs { display: flex; flex-direction: column; align-items: center; gap: .5em; padding: .75em 0; }
+.fdk-pdfjs-thumb {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: .25em;
+	padding: .3em;
+	border: 2px solid transparent;
+	border-radius: var(--fdk-radius-sm);
+	background: transparent;
+	color: var(--fdk-muted);
+	font: inherit;
+	cursor: pointer;
+}
+.fdk-pdfjs-thumb:hover { background: var(--fdk-surface-2); }
+.fdk-pdfjs-thumb.is-current { border-color: var(--fdk-accent); color: var(--fdk-accent); }
+.fdk-pdfjs-thumbbox { display: block; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .2); }
+.fdk-pdfjs-thumbbox canvas { display: block; width: 100%; height: 100%; }
+
+/* A narrow viewer: the sidebar is a drawer over the pages, not a column
+   squeezing them. */
+@container fdk-pdfjs (max-width: 600px) {
+	.fdk-pdfjs-sidebar {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		inset-inline-start: 0;
+		z-index: 5;
+		width: min(16em, 85%);
+		box-shadow: 0 6px 24px rgba(15, 23, 42, .25);
+	}
+	.fdk-pdfjs-findinput { max-width: 7em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fdk-pdfjs-treeitem[aria-expanded] > .fdk-pdfjs-treerow > .fdk-pdfjs-twisty::before { transition: none; }
+}
 .fdk-pdfjs .textLayer .fdk-find-hit { background: rgba(250, 204, 21, .45); border-radius: 2px; }
 .fdk-pdf-loading { padding: 1em; color: var(--fdk-muted); text-align: center; }
 
@@ -1825,9 +2831,12 @@ body.fdk-modal-open {
 	.fdk-printing .fdk-print-target * { visibility: visible !important; }
 	.fdk-printing .fdk-print-target { position: absolute; top: 0; left: 0; width: 100%; }
 	.fdk-printing .fdk-print-target .fdk-pdfjs-bar,
-	.fdk-printing .fdk-print-target .fdk-embed-fs,
+	.fdk-printing .fdk-print-target .fdk-pdfjs-sidebar,
+	.fdk-printing .fdk-print-target .fdk-pdfjs-links,
+	.fdk-printing .fdk-print-target .fdk-embed-fs.fdk-embed-fs,
 	.fdk-printing .fdk-print-target .fdk-embed-bar { display: none !important; }
 	.fdk-printing .fdk-print-target .fdk-embed-frame { height: auto !important; border: 0; overflow: visible; }
+	.fdk-printing .fdk-print-target .fdk-pdfjs-body { display: block; }
 	.fdk-printing .fdk-print-target .fdk-pdfjs-pageswrap { overflow: visible; }
 }
 
@@ -1836,13 +2845,19 @@ body.fdk-modal-open {
    (="dark" always, or ="auto" to follow the device). Accent stays your brand
    colour; only the surfaces, text and hairlines flip. */
 .filedeck[data-scheme="dark"],
+.fdk-embed[data-scheme="dark"],
+.fdk-download-card[data-scheme="dark"],
+.fdk-download-link[data-scheme="dark"],
 .fdk-single-download[data-scheme="dark"],
 .fdk-ask[data-scheme="dark"],
 .fdk-submit-form[data-scheme="dark"],
 .fdk-login-form[data-scheme="dark"],
+.fdk-portal[data-scheme="dark"],
 .fdk-unlock-form[data-scheme="dark"],
 .fdk-standalone-search[data-scheme="dark"],
-.fdk-subscribe[data-scheme="dark"] {
+.fdk-subscribe[data-scheme="dark"],
+.fdk-cloud[data-scheme="dark"],
+.fdk-share-pop[data-scheme="dark"] {
 	--fdk-ink: #e5e9f0;
 	--fdk-muted: #94a3b8;
 	--fdk-surface: #0f172a;
@@ -1858,13 +2873,19 @@ body.fdk-modal-open {
 
 @media (prefers-color-scheme: dark) {
 	.filedeck[data-scheme="auto"],
+	.fdk-embed[data-scheme="auto"],
+	.fdk-download-card[data-scheme="auto"],
+	.fdk-download-link[data-scheme="auto"],
 	.fdk-single-download[data-scheme="auto"],
 	.fdk-ask[data-scheme="auto"],
 	.fdk-submit-form[data-scheme="auto"],
 	.fdk-login-form[data-scheme="auto"],
+	.fdk-portal[data-scheme="auto"],
 	.fdk-unlock-form[data-scheme="auto"],
 	.fdk-standalone-search[data-scheme="auto"],
-	.fdk-subscribe[data-scheme="auto"] {
+	.fdk-subscribe[data-scheme="auto"],
+	.fdk-cloud[data-scheme="auto"],
+	.fdk-share-pop[data-scheme="auto"] {
 		--fdk-ink: #e5e9f0;
 		--fdk-muted: #94a3b8;
 		--fdk-surface: #0f172a;
@@ -1901,6 +2922,13 @@ body.fdk-modal-open {
    precisely because they are unnamespaced: anything on the page could define
    them, so they are a final resort rather than a preference.
 
+   Elementor's --e-global-color-* come after every theme's (checked with
+   Elementor 4.3.6 on 3 Nov 2026). Its kit prints them only on pages built with
+   Elementor, and until a site changes them they are Elementor's stock palette:
+   ranked first, the same library turned Elementor grey (#7A7A7A text, 4.29:1)
+   on those pages and wore Astra's or Kadence's colours everywhere else. They
+   still answer for a theme that publishes no palette, such as Hello.
+
    IMPORTANT: a chain cannot judge what it finds. var() has no conditional
    logic, and themes routinely name a decorative pastel "accent" — Twenty
    Twenty-Four's is #cfcabe and Twenty Twenty-Three's a neon lime, which land at
@@ -1910,18 +2938,22 @@ body.fdk-modal-open {
    and that guard are ONE mechanism: extending this list without it would spread
    the defect rather than fix it. */
 .filedeck[data-preset="match-theme"],
+.fdk-embed[data-preset="match-theme"],
+.fdk-download-card[data-preset="match-theme"],
+.fdk-download-link[data-preset="match-theme"],
 .fdk-single-download[data-preset="match-theme"],
 .fdk-ask[data-preset="match-theme"],
 .fdk-submit-form[data-preset="match-theme"],
 .fdk-login-form[data-preset="match-theme"],
+.fdk-portal[data-preset="match-theme"],
 .fdk-unlock-form[data-preset="match-theme"],
 .fdk-standalone-search[data-preset="match-theme"],
-.fdk-subscribe[data-preset="match-theme"] {
+.fdk-subscribe[data-preset="match-theme"],
+.fdk-cloud[data-preset="match-theme"] {
 	--fdk-accent:
 		var(--wp--preset--color--primary,
 		var(--wp--preset--color--accent,
 		var(--wp--preset--color--accent-1,
-		var(--e-global-color-primary,
 		var(--owp-primary-color,
 		var(--nv-primary-accent,
 		var(--vk-color-primary,
@@ -1929,11 +2961,28 @@ body.fdk-modal-open {
 		var(--global-palette1,
 		var(--theme-palette-color-1,
 		var(--sydney-global-color-1,
+		var(--e-global-color-primary,
 		var(--accent, #1e40af))))))))))));
+	/* Second brand colour, used ONLY as the guard's next try when the first
+	   accent is unreadable (filedeck.js). Both Kadence sites we measured put a
+	   pale colour in palette1, and jumping straight to the text colour rendered a
+	   black-and-white library — technically legible, but it reads as "nothing
+	   happened". Every entry below is the family's own second/secondary slot,
+	   taken from the same 27 Aug 2026 probe as the chain above. */
+	--fdk-accent-2:
+		var(--wp--preset--color--secondary,
+		var(--wp--preset--color--accent-2,
+		var(--owp-primary-color-hover,
+		var(--nv-secondary-accent,
+		var(--vk-color-primary-dark,
+		var(--ast-global-color-1,
+		var(--global-palette2,
+		var(--theme-palette-color-2,
+		var(--sydney-global-color-2,
+		var(--e-global-color-secondary, transparent))))))))));
 	--fdk-ink:
 		var(--wp--preset--color--contrast,
 		var(--wp--preset--color--foreground,
-		var(--e-global-color-text,
 		var(--owp-link-color,
 		var(--nv-text-color,
 		var(--vk-color-text-body,
@@ -1941,6 +2990,7 @@ body.fdk-modal-open {
 		var(--global-palette3,
 		var(--theme-palette-color-3,
 		var(--sydney-global-color-4,
+		var(--e-global-color-text,
 		var(--contrast, #0f172a)))))))))));
 	--fdk-surface:
 		var(--wp--preset--color--base,
@@ -1953,13 +3003,13 @@ body.fdk-modal-open {
 		var(--base-3, #fff))))))));
 	--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 5%, var(--fdk-surface));
 	--fdk-border: color-mix(in srgb, var(--fdk-ink) 15%, var(--fdk-surface));
-	--fdk-muted: color-mix(in srgb, var(--fdk-ink) 60%, var(--fdk-surface));
+	--fdk-muted: color-mix(in srgb, var(--fdk-ink) 70%, var(--fdk-surface));
 	--fdk-radius: var(--wp--custom--radius, 8px);
 	color-scheme: light dark;
 }
 
 /* Minimal — drop the card chrome; rows on the bare page. */
-.filedeck[data-preset="minimal"] {
+:is(.filedeck, [data-look])[data-preset="minimal"] {
 	--fdk-shadow: none;
 	--fdk-shadow-lg: none;
 }
@@ -1969,23 +3019,201 @@ body.fdk-modal-open {
 }
 .filedeck[data-preset="minimal"][data-layout="table"] .fdk-controls,
 .filedeck[data-preset="minimal"][data-layout="table"] .fdk-pagination {
-	padding-left: 0;
-	padding-right: 0;
+	padding-inline-start: 0;
+	padding-inline-end: 0;
 }
 
 /* Bordered — stronger hairlines and a defined header band. */
-.filedeck[data-preset="bordered"] {
+:is(.filedeck, [data-look])[data-preset="bordered"] {
 	--fdk-border: color-mix(in srgb, var(--fdk-ink) 22%, var(--fdk-surface));
 	--fdk-surface-2: color-mix(in srgb, var(--fdk-ink) 7%, var(--fdk-surface));
 }
 
 /* Compact — tighter rows and radii for dense libraries. */
-.filedeck[data-preset="compact"] {
+:is(.filedeck, [data-look])[data-preset="compact"] {
 	--fdk-row-y: 0.35em;
 	--fdk-row-x: 0.55em;
 	--fdk-radius: 6px;
 	--fdk-radius-lg: 8px;
-	font-size: 0.95em;
+}
+.filedeck[data-preset="compact"] { font-size: 0.95em; }
+
+/* The look's finer token sets, from Documents -> Appearance, the builder or the
+   shortcode. After the presets, so any of them composes with any preset:
+   Minimal with compact rows, Bordered with square corners. Same rule as the
+   presets: re-point variables, nothing structural. */
+:is(.filedeck, [data-look])[data-corners="square"] {
+	--fdk-radius: 0;
+	--fdk-radius-sm: 0;
+	--fdk-radius-lg: 0;
+}
+:is(.filedeck, [data-look])[data-corners="slight"] {
+	--fdk-radius: 4px;
+	--fdk-radius-sm: 3px;
+	--fdk-radius-lg: 6px;
+}
+:is(.filedeck, [data-look])[data-corners="round"] {
+	--fdk-radius: 14px;
+	--fdk-radius-sm: 10px;
+	--fdk-radius-lg: 20px;
+}
+:is(.filedeck, [data-look])[data-spacing="compact"] {
+	--fdk-row-y: 0.35em;
+	--fdk-row-x: 0.55em;
+	--fdk-card-pad: 0.7em;
+}
+:is(.filedeck, [data-look])[data-spacing="spacious"] {
+	--fdk-row-y: 0.95em;
+	--fdk-row-x: 1em;
+	--fdk-card-pad: 1.35em;
+}
+/* !important on these two: a surface colour, set inline, carries its own
+   --fdk-border, and an inline declaration beats any rule that is not. */
+:is(.filedeck, [data-look])[data-lines="strong"] {
+	--fdk-border: color-mix(in srgb, var(--fdk-ink) 28%, var(--fdk-surface)) !important;
+}
+:is(.filedeck, [data-look])[data-lines="none"] {
+	--fdk-border: transparent !important;
+}
+/* Lines off is about the library's frame and rows. A search box or a menu with
+   no edge stops looking like something to type in. */
+:is(.filedeck, [data-look])[data-lines="none"] :is(input, select, textarea, button) {
+	--fdk-border: color-mix(in srgb, var(--fdk-ink) 18%, var(--fdk-surface));
+}
+:is(.filedeck, [data-look])[data-shadow="none"] {
+	--fdk-shadow: none;
+}
+:is(.filedeck, [data-look])[data-shadow="raised"] {
+	--fdk-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+	--fdk-card-shadow: var(--fdk-shadow); /* flat otherwise, on every style */
+}
+
+/* The surfaces outside a library: the document page's download block, the
+   viewer, the forms. FileDeck_Render::surface_attrs() marks them with data-look
+   once the site has chosen a look, so everything here is opt-in and a site that
+   has not chosen one sees what it always saw. */
+[data-look] { font-family: var(--fdk-font); }
+
+/* Two fields hard-code their corners for the default look. */
+:is(.fdk-unlock-form, .fdk-standalone-search)[data-corners] input {
+	border-radius: var(--fdk-radius-sm);
+}
+
+/* wp_login_form() prints the theme's own button, so it takes the look only when
+   there is an accent to take. */
+.fdk-login-form:is([style*="--fdk-accent"], [data-preset="match-theme"]) input[type="submit"] {
+	padding: 0.5em 1.1em;
+	border: 1px solid var(--fdk-accent);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-accent);
+	color: var(--fdk-accent-contrast);
+	cursor: pointer;
+}
+
+/* Minimal drops the frame here as it does on a table. */
+:is(.fdk-single-download, .fdk-unlock-form)[data-preset="minimal"] {
+	padding-inline: 0;
+	border-color: transparent;
+	background: transparent;
+}
+
+/* These sit straight on the page. A dark scheme or a chosen text colour changes
+   the ink, so they need a ground of their own or that ink lands on whatever the
+   theme put behind them. The portal holds a library and a form, so they use its
+   ground rather than stacking their own. */
+:is(.fdk-login-form, .fdk-submit-form, .fdk-subscribe, .fdk-unlock-form, .fdk-embed-locked, .fdk-embed-fallback, .fdk-portal:not(.fdk-portal--auth), .fdk-embed:has(> .fdk-embed-bar, > .fdk-embed-caption)):is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]):not(.fdk-portal *) {
+	box-sizing: border-box;
+	padding: 1.25em;
+	border-radius: var(--fdk-radius);
+	background: var(--fdk-surface);
+}
+.fdk-single-download:is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]) {
+	box-sizing: border-box;
+	padding: var(--fdk-card-pad, 1em);
+	background: color-mix(in srgb, var(--fdk-accent) 4%, var(--fdk-surface));
+}
+
+/* A table is its own card. Everything else in a library sits on the page: a
+   grid's or folder list's search and counts, the same on a phone, where a table's
+   card comes off, and all of Minimal's rows. */
+.filedeck[data-layout]:not([data-layout="table"]):is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]):not(.fdk-portal *) {
+	box-sizing: border-box;
+	padding: 1.25em;
+	border-radius: var(--fdk-radius);
+	background: var(--fdk-surface);
+}
+.filedeck[data-preset="minimal"][data-layout="table"]:is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]):not(.fdk-portal *) {
+	background: var(--fdk-surface);
+}
+@media (max-width: 600px) {
+	.filedeck[data-layout="table"]:is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]):not(.fdk-portal *) {
+		box-sizing: border-box;
+		padding: 1em;
+		border-radius: var(--fdk-radius);
+		background: var(--fdk-surface);
+	}
+}
+
+/* The browser's placeholder grey is meant for a white field. */
+:is(.filedeck, [data-look]):is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]) ::placeholder {
+	color: var(--fdk-muted);
+	opacity: 1;
+}
+
+/* Themes colour fields too: GeneratePress and Kadence keep theirs white, and an
+   Elementor kit's field rule is (0,3,1). On this ground that put the theme's
+   text on our field, or our placeholder on the theme's white. */
+:is(.filedeck, [data-look]):is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]) :is(input[type]:not([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"], [type="reset"], [type="image"], [type="range"], [type="color"], [type="hidden"]), input:not([type]), select, textarea) {
+	background-color: var(--fdk-surface);
+	color: var(--fdk-ink);
+}
+
+/* A theme's heading, label and link colours are meant for its own page, not
+   this ground. Astra's labels were 1.22:1 on a dark one. */
+:is(.filedeck, [data-look]):is([data-scheme], [style*="--fdk-surface"], [style*="--fdk-ink"]) :is(h1, h2, h3, h4, h5, h6, label) {
+	color: var(--fdk-ink);
+}
+.fdk-embed[data-look] .fdk-embed-bar a {
+	color: var(--fdk-accent);
+}
+
+/* Document card ([filedeck_download style="card"], the Document Download block's
+   card). It sits on the page outside any .filedeck wrapper, so it carries the
+   tokens itself (the root list at the top) and its own surface: ink on the
+   card's surface stays readable on a dark theme, where ink on the page would not. */
+.fdk-download-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75em 1em;
+	max-width: 560px;
+	margin: 1em 0;
+	padding: var(--fdk-card-pad, 0.85em 1em);
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius);
+	background: var(--fdk-surface);
+	box-shadow: var(--fdk-shadow);
+	font-family: var(--fdk-font);
+}
+.fdk-download-card-body {
+	flex: 1 1 14em;
+	min-width: 0;
+}
+.fdk-download-card-title {
+	margin: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.fdk-download-card-meta {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	margin: 0.3em 0 0;
+	color: var(--fdk-muted);
+	font-size: 0.88em;
+}
+.fdk-download-card-action {
+	flex: 0 0 auto;
 }
 
 /* Popular/recent documents block (filedeck/popular) — the widget list on a page. */
@@ -2004,7 +3232,7 @@ body.fdk-modal-open {
 .fdk-popular-block .fdk-widget-count {
 	opacity: 0.6;
 	font-size: 0.9em;
-	margin-left: 0.35em;
+	margin-inline-start: 0.35em;
 }
 
 /* New / already-downloaded markers (Pro). Deliberately quiet: a library is a
@@ -2016,11 +3244,76 @@ body.fdk-modal-open {
 	padding: .05em .45em;
 	border-radius: 999px;
 	background: var(--fdk-accent, #1e40af);
-	color: #fff;
+	color: var(--fdk-accent-contrast, #fff);
 	font-size: .72em;
 	font-weight: 600;
 	line-height: 1.6;
 	vertical-align: baseline;
+}
+
+/* The sample library, as editors see it: visitors never get these rows at
+   all, so the badge only ever has to tell an editor which documents are
+   FileDeck's and which are theirs. Muted on purpose — a "New" marker asserts
+   itself; this one just labels. */
+.filedeck .fdk-badge-sample {
+	display: inline-block;
+	margin-inline-start: .5em;
+	padding: .05em .45em;
+	border: 1px solid color-mix(in srgb, var(--fdk-ink) 25%, transparent);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--fdk-muted);
+	font-size: .72em;
+	font-weight: 600;
+	line-height: 1.6;
+	vertical-align: baseline;
+}
+
+/* Favourites (Pro): the per-row star. Empty button + pseudo-element glyph —
+   the accessible name is the aria-label, which changes with the state, so the
+   glyph is presentational and never read out twice. */
+.fdk-fav.fdk-fav,
+.fdk-fav.fdk-fav:is(:hover, :focus) {
+	appearance: none;
+	margin-inline-start: .35em;
+	padding: 0 .15em;
+	border: 0;
+	background: none;
+	color: var(--fdk-muted, #64748b);
+	font-size: 1.05em;
+	line-height: 1;
+	cursor: pointer;
+	vertical-align: baseline;
+	opacity: .55;
+	transition: opacity .12s ease, color .12s ease;
+}
+
+.fdk-fav.fdk-fav::before {
+	content: "\2606"; /* ☆ */
+}
+
+.fdk-fav.fdk-fav:hover,
+.fdk-fav.fdk-fav:focus-visible {
+	opacity: 1;
+}
+
+.fdk-fav.fdk-fav.is-on {
+	color: var(--fdk-accent, #1e40af);
+	opacity: 1;
+}
+
+.fdk-fav.fdk-fav.is-on::before {
+	content: "\2605"; /* ★ */
+}
+
+.fdk-fav.fdk-fav[disabled] {
+	cursor: progress;
+	opacity: .4;
+}
+
+.fdk-my-favourites-list {
+	margin: 0;
+	padding-inline-start: 1.1em;
 }
 
 tr.fdk-downloaded td[data-col="title"] a {
@@ -2042,4 +3335,197 @@ tr.fdk-downloaded td[data-col="title"] a {
 .fdk-folder-depth-4 > summary,
 .fdk-folder-depth-5 > summary {
 	font-size: .96em;
+}
+
+/* folder_nav="browse" (filedeck.js): one folder at a time under a path.
+   The folders on the path stay in the DOM, open, but lose their own frame
+   and summary, so the open folder's contents read as the whole view; every
+   other folder is a closed tile that steps in when pressed. Without JS none
+   of these classes are set and the tree above is what shows. */
+.fdk-folder-crumbs ol {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25em 0.5em;
+	list-style: none;
+	margin: 0 0 0.75em;
+	padding: 0;
+	font-size: 0.95em;
+}
+
+.fdk-folder-crumbs li {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	margin: 0;
+}
+
+.fdk-folder-crumbs li + li::before {
+	content: "\203A";
+	color: var(--fdk-muted, #64748b);
+}
+
+.fdk-folder-crumbs .fdk-crumb {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--fdk-accent);
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.fdk-folder-crumbs .fdk-crumb-current {
+	font-weight: 600;
+}
+
+.fdk-folders-browse.fdk-folders-inside > :not(.fdk-folder-path),
+.fdk-folders-browse .fdk-folder-path:not(.fdk-folder-current) > .fdk-folder-body > :not(.fdk-folder-path),
+.fdk-folders-browse .fdk-folder-path > summary {
+	display: none;
+}
+
+.fdk-folders-browse .fdk-folder-path {
+	border: 0;
+	border-radius: 0;
+	overflow: visible;
+}
+
+.fdk-folders-browse .fdk-folder-path > .fdk-folder-body {
+	padding: 0;
+}
+
+.fdk-folders-browse .fdk-folder-current > .fdk-folder-body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5em;
+}
+
+.fdk-folders-browse .fdk-folder .fdk-folder-body .fdk-folder {
+	margin-inline-start: 0;
+	padding-inline-start: 0;
+}
+
+.fdk-folders-browse .fdk-folder:not(.fdk-folder-path) > summary::after {
+	content: "\203A";
+	font-size: 1.2em;
+	line-height: 1;
+	color: var(--fdk-muted, #64748b);
+}
+
+.fdk-folders-browse .fdk-folder-depth-1 > summary,
+.fdk-folders-browse .fdk-folder-depth-2 > summary,
+.fdk-folders-browse .fdk-folder-depth-3 > summary,
+.fdk-folders-browse .fdk-folder-depth-4 > summary,
+.fdk-folders-browse .fdk-folder-depth-5 > summary {
+	font-size: 1em;
+}
+
+
+/* Cloud folder browser (Pro, [filedeck_cloud]): a live cloud folder under
+   the folders layout's breadcrumb path. */
+.fdk-cloud {
+	margin: 1.5em 0;
+	font-family: var(--fdk-font);
+}
+
+.fdk-cloud[aria-busy="true"] .fdk-cloud-body {
+	opacity: 0.6;
+	transition: opacity 0.15s ease;
+}
+
+.fdk-cloud-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.fdk-cloud-search {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5em;
+	margin: 0 0 0.75em;
+}
+
+.fdk-cloud-search label {
+	flex: 1 1 14em;
+}
+
+.fdk-cloud-search input[type="search"] {
+	width: 100%;
+	padding: 0.45em 0.7em;
+	border: 1px solid var(--fdk-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-surface);
+	color: var(--fdk-ink);
+	font: inherit;
+}
+
+.fdk-cloud-go.fdk-cloud-go,
+.fdk-cloud-go.fdk-cloud-go:is(:hover, :focus) {
+	padding: 0.45em 1em;
+	border: 1px solid var(--fdk-accent);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-accent);
+	color: var(--fdk-accent-contrast);
+	font: inherit;
+	cursor: pointer;
+}
+
+.fdk-cloud-table th,
+.fdk-cloud-table td {
+	padding: var(--fdk-row-y) var(--fdk-row-x);
+	border-bottom: 1px solid var(--fdk-border);
+	text-align: start;
+	vertical-align: middle;
+}
+
+.fdk-cloud-table thead th {
+	background: var(--fdk-surface-2);
+	font-weight: 600;
+}
+
+.fdk-cloud-table td[data-col="name"] {
+	overflow-wrap: anywhere;
+}
+
+.fdk-cloud-table td[data-col="size"],
+.fdk-cloud-table td[data-col="modified"] {
+	color: var(--fdk-muted);
+	white-space: nowrap;
+}
+
+.fdk-cloud-folder a {
+	font-weight: 600;
+	color: var(--fdk-accent);
+}
+
+.fdk-cloud-error,
+.fdk-cloud-empty,
+.fdk-cloud-nomatch,
+.fdk-cloud-more {
+	color: var(--fdk-muted);
+}
+
+.fdk-cloud-error {
+	padding: 0.75em 1em;
+	border: 1px solid var(--fdk-danger-border);
+	border-radius: var(--fdk-radius-sm);
+	background: var(--fdk-danger-bg);
+	color: var(--fdk-danger);
+}
+
+@media (max-width: 600px) {
+	.fdk-cloud-table td[data-col="type"],
+	.fdk-cloud-table th:nth-child(2),
+	.fdk-cloud-table td[data-col="modified"],
+	.fdk-cloud-table th:nth-child(4) {
+		display: none;
+	}
 }

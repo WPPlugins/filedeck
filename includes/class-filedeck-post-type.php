@@ -25,6 +25,21 @@ class FileDeck_Post_Type {
 	const FOLDER_ORDER_META = '_filedeck_folder_order';
 
 	/**
+	 * A document's reference number: a part number, document code, form
+	 * number. Free core; searchable; a column. Manufacturers were putting
+	 * "DOC-0208" and "ISMD80D 075 DQAK" into titles for want of this field.
+	 */
+	const REFERENCE_META = '_filedeck_reference';
+
+	/**
+	 * Who last wrote a document's external link: a user ID, or 0 when nobody
+	 * was signed in (an import in WP-cron, WP-CLI without --user). The link
+	 * is theirs, not necessarily the post author's: anyone who may edit the
+	 * document can change it. Pro's attach-local asks this user's rights.
+	 */
+	const LINK_WRITER_META = '_filedeck_external_url_by';
+
+	/**
 	 * Meta key holding the per-document search blob: the same fields the
 	 * inline client-side index matches (title, excerpt, category/tag names,
 	 * filename, type), accent-folded and lowercased. Server-mode search
@@ -32,6 +47,19 @@ class FileDeck_Post_Type {
 	 * search identically to small ones.
 	 */
 	const SEARCH_BLOB_META = '_filedeck_search';
+
+	/**
+	 * A document's supporting files (Pro): a list of
+	 * [ 'file_id' => attachment ID, 'label' => string ], in display order.
+	 * They share the document's one access rule; every place that treats a
+	 * document's archived versions as its files treats these the same way.
+	 */
+	const EXTRA_FILES_META = '_filedeck_extra_files';
+
+	/**
+	 * Most supporting files one document may carry.
+	 */
+	const MAX_EXTRA_FILES = 10;
 
 	const SEARCH_BLOB_CRON   = 'filedeck_build_search_blobs';
 	const SEARCH_BLOB_OPTION = 'filedeck_search_blobs_built';
@@ -81,6 +109,11 @@ class FileDeck_Post_Type {
 		add_action( 'set_object_terms', array( __CLASS__, 'blob_on_terms_change' ), 10, 4 );
 		add_action( 'updated_post_meta', array( __CLASS__, 'blob_on_meta_change' ), 10, 3 );
 		add_action( 'added_post_meta', array( __CLASS__, 'blob_on_meta_change' ), 10, 3 );
+		// Every way a link is written (the editor, imports, the cloud picker,
+		// a plugin's own update_post_meta()) goes through these.
+		add_action( 'added_post_meta', array( __CLASS__, 'record_link_writer' ), 10, 3 );
+		add_action( 'updated_post_meta', array( __CLASS__, 'record_link_writer' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( __CLASS__, 'forget_link_writer' ), 10, 3 );
 		add_action( self::SEARCH_BLOB_CRON, array( __CLASS__, 'build_search_blobs_batch' ) );
 
 		add_action( self::BLOB_QUEUE_CRON, array( __CLASS__, 'process_blob_queue' ) );
@@ -122,6 +155,91 @@ class FileDeck_Post_Type {
 		add_action( 'added_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
 		add_action( 'updated_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
 		add_action( 'deleted_term_meta', array( __CLASS__, 'blob_on_term_meta_change' ), 10, 3 );
+
+		// FileDeck's private records (leads, transmittals, groups) on a request where
+		// their post type is not registered: see map_unregistered_record().
+		add_filter( 'map_meta_cap', array( __CLASS__, 'map_unregistered_record' ), 10, 4 );
+	}
+
+	/**
+	 * FileDeck's private record types (rows that hold visitors' names and
+	 * email addresses, a contractual register, or a group of users that
+	 * grants access) and the capability each needs when its module is not
+	 * there to say. Format requests are free core and always registered with
+	 * their own, filterable, capability.
+	 */
+	const RECORD_TYPES = array(
+		'filedeck_lead'        => 'manage_options',
+		'filedeck_transmittal' => 'manage_options',
+		'filedeck_format_req'  => 'manage_options',
+		'filedeck_group'       => 'list_users',
+	);
+
+	/**
+	 * register_post_type() 'capabilities' for a private record type: every
+	 * primitive and meta capability is the one capability its own screen and
+	 * export require. Registered with 'map_meta_cap' => false, so edit_post,
+	 * read_post and delete_post map straight to it.
+	 *
+	 * 'capability_type' => 'post' let an Editor reach these rows over
+	 * XML-RPC (wp.getPosts checks the type's edit_posts, then edit_post per
+	 * row, and never looks at show_ui): every lead's and format requester's
+	 * email address, and edit or delete on the transmittal register.
+	 *
+	 * @param string $capability The capability.
+	 * @return string[]
+	 */
+	public static function record_capabilities( $capability ) {
+		return array_fill_keys(
+			array(
+				'edit_post',
+				'read_post',
+				'delete_post',
+				'edit_posts',
+				'edit_others_posts',
+				'edit_private_posts',
+				'edit_published_posts',
+				'delete_posts',
+				'delete_others_posts',
+				'delete_private_posts',
+				'delete_published_posts',
+				'publish_posts',
+				'read_private_posts',
+				'read',
+				'create_posts',
+			),
+			(string) $capability
+		);
+	}
+
+	/**
+	 * map_meta_cap: a private record whose post type is not registered on this
+	 * request needs its module's capability all the same.
+	 *
+	 * Core answers edit_post, read_post and delete_post on a post of an
+	 * unregistered type with edit_others_posts, which every Editor holds. The
+	 * transmittal type is registered only in wp-admin (its module is
+	 * admin-only), leads and groups only while the licence is active, and
+	 * none of them after a downgrade to the free build, so on XML-RPC an
+	 * Editor could read or delete these rows by id although the registered
+	 * type refuses them (deleting a group revokes what its members were
+	 * given: free core still honours group grants).
+	 *
+	 * @param string[] $caps    Primitive capabilities core mapped to.
+	 * @param string   $cap     Capability asked.
+	 * @param int      $user_id User.
+	 * @param array    $args    The post first.
+	 * @return string[]
+	 */
+	public static function map_unregistered_record( $caps, $cap, $user_id, $args ) {
+		if ( empty( $args[0] ) || ! in_array( $cap, array( 'edit_post', 'read_post', 'delete_post', 'publish_post' ), true ) ) {
+			return $caps;
+		}
+		$type = get_post_type( (int) $args[0] );
+		if ( ! $type || ! isset( self::RECORD_TYPES[ $type ] ) || post_type_exists( $type ) ) {
+			return $caps;
+		}
+		return array( self::RECORD_TYPES[ $type ] );
 	}
 
 	/**
@@ -199,7 +317,7 @@ class FileDeck_Post_Type {
 		if ( ! class_exists( 'FileDeck_Access' ) ) {
 			return;
 		}
-		$watched = array( FileDeck_Access::TERM_ROLES, FileDeck_Access::TERM_PASSWORD, FileDeck_Access::TERM_USER, FileDeck_Access::TERM_DOMAIN, FileDeck_Access::TERM_GROUP );
+		$watched = array( FileDeck_Access::TERM_ROLES, FileDeck_Access::TERM_PASSWORD, FileDeck_Access::TERM_USER, FileDeck_Access::TERM_DOMAIN, FileDeck_Access::TERM_GROUP, FileDeck_Access::TERM_PLAN, FileDeck_Access::TERM_CLIENT_AREA );
 		if ( ! in_array( (string) $meta_key, $watched, true ) ) {
 			return;
 		}
@@ -303,6 +421,8 @@ class FileDeck_Post_Type {
 		$cats  = get_the_terms( $post, self::TAX_CAT );
 		$parts = array(
 			get_the_title( $post ),
+			// Public like the title — it identifies the document.
+			(string) get_post_meta( $post->ID, self::REFERENCE_META, true ),
 			( $cats && ! is_wp_error( $cats ) ) ? implode( ' ', wp_list_pluck( $cats, 'name' ) ) : '',
 			(string) get_post_meta( $post->ID, '_filedeck_file_type', true ),
 		);
@@ -368,7 +488,7 @@ class FileDeck_Post_Type {
 	 */
 	public static function blob_on_meta_change( $meta_id, $post_id, $meta_key ) {
 		unset( $meta_id );
-		if ( in_array( $meta_key, array( '_filedeck_file_id', '_filedeck_file_type', '_filedeck_visibility' ), true ) ) {
+		if ( in_array( $meta_key, array( '_filedeck_file_id', '_filedeck_file_type', '_filedeck_visibility', self::REFERENCE_META ), true ) ) {
 			self::update_search_blob( (int) $post_id );
 		}
 	}
@@ -448,6 +568,35 @@ class FileDeck_Post_Type {
 	}
 
 	/**
+	 * Remember who wrote a document's external link (LINK_WRITER_META).
+	 * Fires only when the link's value actually changes: saving it unchanged
+	 * leaves the record as it was.
+	 *
+	 * @param int    $meta_id  Meta row ID.
+	 * @param int    $post_id  Post ID.
+	 * @param string $meta_key Meta key.
+	 */
+	public static function record_link_writer( $meta_id, $post_id, $meta_key ) {
+		if ( '_filedeck_external_url' !== $meta_key || self::POST_TYPE !== get_post_type( (int) $post_id ) ) {
+			return;
+		}
+		update_post_meta( (int) $post_id, self::LINK_WRITER_META, (int) get_current_user_id() );
+	}
+
+	/**
+	 * A document with no link has no link writer.
+	 *
+	 * @param int[]  $meta_ids Meta row IDs.
+	 * @param int    $post_id  Post ID.
+	 * @param string $meta_key Meta key.
+	 */
+	public static function forget_link_writer( $meta_ids, $post_id, $meta_key ) {
+		if ( '_filedeck_external_url' === $meta_key ) {
+			delete_post_meta( (int) $post_id, self::LINK_WRITER_META );
+		}
+	}
+
+	/**
 	 * Register CPT, taxonomies, and post meta.
 	 */
 	public static function register() {
@@ -510,9 +659,18 @@ class FileDeck_Post_Type {
 			)
 		);
 
-		$meta_auth = function () {
-			return current_user_can( 'edit_posts' );
-		};
+		// Nothing but FileDeck's own save paths writes these keys: the metabox
+		// (nonce, edit_post on the document AND on the attachment picked), the
+		// uploaders, the importers. They call update_post_meta() directly, which
+		// never consults this. What does consult it is the generic meta API that
+		// maps add_post_meta / edit_post_meta onto an auth callback — XML-RPC's
+		// custom_fields above all, which has no is_protected_meta() check of its
+		// own. When this returned current_user_can( 'edit_posts' ), any author
+		// could set _filedeck_file_id on their own document to ANY attachment
+		// over XML-RPC, skipping the attachment check the metabox makes, and
+		// download another document's protected file through it. Refuse them
+		// all; the underscore keys stay protected, as core would have them.
+		$meta_auth = '__return_false';
 
 		register_post_meta(
 			self::POST_TYPE,
@@ -574,6 +732,17 @@ class FileDeck_Post_Type {
 		);
 		register_post_meta(
 			self::POST_TYPE,
+			self::REFERENCE_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => false,
+				'sanitize_callback' => 'sanitize_text_field',
+				'auth_callback'     => $meta_auth,
+			)
+		);
+		register_post_meta(
+			self::POST_TYPE,
 			'_filedeck_downloads',
 			array(
 				'type'              => 'integer',
@@ -619,30 +788,227 @@ class FileDeck_Post_Type {
 	 * @return string Uppercased short label, or '—' when empty.
 	 */
 	public static function type_label( $stored ) {
-		$stored = strtolower( trim( (string) $stored ) );
-		if ( '' === $stored ) {
+		$ext = self::type_ext( $stored );
+		if ( '' === $ext ) {
 			return '—';
 		}
+		return strtoupper( substr( $ext, 0, 8 ) );
+	}
+
+	/**
+	 * The lower-case extension a stored file type stands for: the stored value
+	 * itself when it is an extension (the normal save path), the extension of
+	 * a MIME type an import stored instead, and for a MIME WordPress does not
+	 * know, its subtype stripped to letters and digits. '' when nothing is
+	 * stored.
+	 *
+	 * @param string $stored Stored type (extension or MIME).
+	 * @return string
+	 */
+	public static function type_ext( $stored ) {
+		$stored = strtolower( trim( (string) $stored ) );
+		if ( '' === $stored || false === strpos( $stored, '/' ) ) {
+			return $stored;
+		}
 		// Looks like a MIME type ("type/subtype") — resolve to an extension.
-		if ( false !== strpos( $stored, '/' ) ) {
-			$exts = wp_get_mime_types();
-			$ext  = '';
-			foreach ( $exts as $pattern => $mime ) {
-				if ( strtolower( $mime ) === $stored ) {
-					$ext = strtok( $pattern, '|' ); // First extension for this MIME.
-					break;
-				}
-			}
-			if ( '' === $ext ) {
-				// Unknown MIME: fall back to the subtype, trimmed.
-				$sub    = substr( $stored, strrpos( $stored, '/' ) + 1 );
-				$sub    = preg_replace( '/[^a-z0-9]+/', '', $sub );
-				$stored = $sub ? $sub : $stored;
-			} else {
-				$stored = $ext;
+		foreach ( wp_get_mime_types() as $pattern => $mime ) {
+			if ( strtolower( $mime ) === $stored ) {
+				return (string) strtok( $pattern, '|' ); // First extension for this MIME.
 			}
 		}
-		return strtoupper( substr( $stored, 0, 8 ) );
+		// Unknown MIME: fall back to the subtype, trimmed.
+		$sub = preg_replace( '/[^a-z0-9]+/', '', substr( $stored, strrpos( $stored, '/' ) + 1 ) );
+		return $sub ? $sub : $stored;
+	}
+
+	/**
+	 * File-type families, as a visitor names them: "the Word documents", not
+	 * "the .docx and the .odt". Display order, each with its label and the
+	 * extensions it covers.
+	 *
+	 * THE mapping from extension to kind of file. The library's type filter
+	 * sorts documents by it and the Pro download icons draw from it (ext_key()
+	 * in the Pro icons module), so a file never wears a Word icon in its row
+	 * and then turns up under "Other" in the filter above. Two more families
+	 * have no extensions and are not listed here: `link` (an external link
+	 * with no file type) and `other` (anything no family claims). See
+	 * type_family().
+	 *
+	 * @return array<string,array{label:string,exts:string[]}>
+	 */
+	public static function type_families() {
+		$families = array(
+			'pdf'        => array(
+				'label' => __( 'PDF', 'filedeck' ),
+				'exts'  => array( 'pdf' ),
+			),
+			'word'       => array(
+				/* translators: a file-type filter option: Microsoft Word (and compatible) documents. */
+				'label' => __( 'Word', 'filedeck' ),
+				'exts'  => array( 'doc', 'docx', 'docm', 'dot', 'dotx', 'odt', 'rtf', 'pages' ),
+			),
+			'excel'      => array(
+				/* translators: a file-type filter option: Microsoft Excel (and compatible) spreadsheets. */
+				'label' => __( 'Excel', 'filedeck' ),
+				'exts'  => array( 'xls', 'xlsx', 'xlsm', 'xlsb', 'csv', 'tsv', 'ods', 'numbers' ),
+			),
+			'powerpoint' => array(
+				/* translators: a file-type filter option: Microsoft PowerPoint (and compatible) presentations. */
+				'label' => __( 'PowerPoint', 'filedeck' ),
+				'exts'  => array( 'ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'odp', 'key' ),
+			),
+			'image'      => array(
+				/* translators: a file-type filter option. */
+				'label' => __( 'Image', 'filedeck' ),
+				'exts'  => array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tif', 'tiff', 'heic', 'avif' ),
+			),
+			'audio'      => array(
+				/* translators: a file-type filter option. */
+				'label' => __( 'Audio', 'filedeck' ),
+				'exts'  => array( 'mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'wma' ),
+			),
+			'video'      => array(
+				/* translators: a file-type filter option. */
+				'label' => __( 'Video', 'filedeck' ),
+				'exts'  => array( 'mp4', 'm4v', 'mov', 'webm', 'avi', 'mkv', 'wmv', 'ogv', 'mpg', 'mpeg' ),
+			),
+			'archive'    => array(
+				/* translators: a file-type filter option: ZIP and other compressed archives. */
+				'label' => __( 'Archive', 'filedeck' ),
+				'exts'  => array( 'zip', 'rar', '7z', 'tar', 'gz', 'bz2' ),
+			),
+			'text'       => array(
+				/* translators: a file-type filter option: plain-text files. */
+				'label' => __( 'Text', 'filedeck' ),
+				'exts'  => array( 'txt', 'md' ),
+			),
+		);
+
+		/**
+		 * Filter the file-type families: relabel one, add an extension to it,
+		 * or add a family of your own. Keys are what the type filter puts in
+		 * the URL (filedeck_type=pdf,word), so keep them short and stable;
+		 * `link` and `other` are reserved.
+		 *
+		 * @param array $families key => { label, exts[] }, in display order.
+		 */
+		$families = (array) apply_filters( 'filedeck_type_families', $families );
+		unset( $families['link'], $families['other'] );
+		return $families;
+	}
+
+	/**
+	 * The family a document's file belongs to (see type_families()).
+	 *
+	 * A document with no stored type is a `link` when all it has is an
+	 * external URL — a web page or a video link, which no extension describes
+	 * — and `other` otherwise. A stored type no family claims is `other` too.
+	 *
+	 * @param string $stored   Stored type (extension or MIME).
+	 * @param bool   $has_file Whether the document has an attached file.
+	 * @param bool   $has_link Whether it has an external URL.
+	 * @return string Family key.
+	 */
+	public static function type_family( $stored, $has_file = true, $has_link = false ) {
+		$ext = self::type_ext( $stored );
+		if ( '' === $ext ) {
+			return ( ! $has_file && $has_link ) ? 'link' : 'other';
+		}
+		foreach ( self::type_families() as $key => $family ) {
+			if ( in_array( $ext, (array) ( isset( $family['exts'] ) ? $family['exts'] : array() ), true ) ) {
+				return (string) $key;
+			}
+		}
+		return 'other';
+	}
+
+	/**
+	 * Every family key, in the order a filter lists them: the extension
+	 * families, then `link`, then `other`.
+	 *
+	 * @return string[]
+	 */
+	public static function type_family_keys() {
+		return array_merge( array_map( 'strval', array_keys( self::type_families() ) ), array( 'link', 'other' ) );
+	}
+
+	/**
+	 * A family's label for visitors.
+	 *
+	 * @param string $family Family key.
+	 * @return string
+	 */
+	public static function type_family_label( $family ) {
+		$families = self::type_families();
+		if ( isset( $families[ $family ]['label'] ) ) {
+			return (string) $families[ $family ]['label'];
+		}
+		if ( 'link' === $family ) {
+			/* translators: a file-type filter option: documents that are a link to a web page rather than a file. */
+			return __( 'Link', 'filedeck' );
+		}
+		/* translators: a file-type filter option: files of any type the other options do not cover. */
+		return __( 'Other', 'filedeck' );
+	}
+
+	/**
+	 * A document's supporting files, read defensively: well-formed entries
+	 * only, at most MAX_EXTRA_FILES.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return array<int,array{file_id:int,label:string}>
+	 */
+	public static function extra_files( $post_id ) {
+		$out = array();
+		foreach ( (array) get_post_meta( (int) $post_id, self::EXTRA_FILES_META, true ) as $entry ) {
+			if ( ! is_array( $entry ) || empty( $entry['file_id'] ) ) {
+				continue;
+			}
+			$out[] = array(
+				'file_id' => (int) $entry['file_id'],
+				'label'   => isset( $entry['label'] ) ? (string) $entry['label'] : '',
+			);
+			if ( count( $out ) >= self::MAX_EXTRA_FILES ) {
+				break;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The attachment IDs of a document's supporting files.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return int[]
+	 */
+	public static function extra_file_ids( $post_id ) {
+		return array_values( array_unique( array_map( 'intval', wp_list_pluck( self::extra_files( $post_id ), 'file_id' ) ) ) );
+	}
+
+	/**
+	 * The supporting files a document may actually hand out: its list, less
+	 * any file another document now keeps protected. A file can reach two
+	 * documents' lists (a duplicate, a document restricted after the file was
+	 * added elsewhere), and then the stricter rule wins: the looser document
+	 * neither serves it, nor zips it, nor indexes its text, nor names it.
+	 * Asked of the Pro claim map where it exists, of the post meta otherwise,
+	 * so a downgraded site is no looser.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return int[]
+	 */
+	public static function servable_extra_file_ids( $post_id ) {
+		$post_id = (int) $post_id;
+		$out     = array();
+		foreach ( self::extra_file_ids( $post_id ) as $id ) {
+			$held = class_exists( 'FileDeck_Files' )
+				? (bool) FileDeck_Files::protecting_claimants( $id, $post_id, true )
+				: FileDeck_REST::restricted_claim_by_other( $id, $post_id );
+			if ( ! $held ) {
+				$out[] = $id;
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -656,5 +1022,48 @@ class FileDeck_Post_Type {
 			return '—';
 		}
 		return size_format( (float) $bytes, $bytes < MB_IN_BYTES ? 0 : 1 );
+	}
+
+	/**
+	 * A post's published or last-modified date, formatted.
+	 *
+	 * get_the_date() and get_the_modified_date() run the site's filters, and
+	 * some themes and "hide post dates" settings make them return an empty
+	 * string while the page body renders, for every post on the site (a
+	 * customer's library showed an empty Date column and an empty "Published"
+	 * line this way, 21 Oct 2026). A Date column the site owner turned on is
+	 * not a blog post date, so when the filtered value comes back empty for a
+	 * post that has a stored date, this formats the stored date itself. A
+	 * filter that changes the date (rather than blanking it) still wins.
+	 *
+	 * @param int|WP_Post $post   The post.
+	 * @param string      $format PHP date format; '' means the site's date format.
+	 * @param string      $which  'date' (published) or 'modified'.
+	 * @return string Empty only when the post has no stored date.
+	 */
+	public static function date( $post, $format = '', $which = 'date' ) {
+		$post = get_post( $post );
+		if ( ! $post ) {
+			return '';
+		}
+		$modified = ( 'modified' === $which );
+		$value    = $modified ? get_the_modified_date( $format, $post ) : get_the_date( $format, $post );
+		// Hiding filters return '', null, false or whitespace; any of those means "no date".
+		if ( is_scalar( $value ) && '' !== trim( (string) $value ) ) {
+			return (string) $value;
+		}
+		$stored = get_post_datetime( $post, $modified ? 'modified' : 'date' );
+		if ( ! $stored ) {
+			return '';
+		}
+		if ( '' === $format ) {
+			$format = (string) get_option( 'date_format' );
+		}
+		if ( '' === $format ) {
+			$format = 'F j, Y';
+		}
+		$out = wp_date( $format, $stored->getTimestamp(), $stored->getTimezone() );
+		// A filter that blanks wp_date() too still leaves the stored date.
+		return ( is_string( $out ) && '' !== $out ) ? $out : $stored->format( $format );
 	}
 }

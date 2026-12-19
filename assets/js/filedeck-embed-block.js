@@ -39,7 +39,8 @@
 			mode: { type: 'string', default: '' },
 			download: { type: 'boolean', default: false },
 			fullscreen: { type: 'boolean', default: true },
-			showTitle: { type: 'boolean', default: false }
+			showTitle: { type: 'boolean', default: false },
+			page: { type: 'number', default: 0 }
 		},
 
 		edit: function ( props ) {
@@ -136,6 +137,17 @@
 						],
 						onChange: function ( value ) {
 							props.setAttributes( { engine: value || '' } );
+						}
+					} ),
+					el( TextControl, {
+						label: __( 'Start at page', 'filedeck' ),
+						help: __( 'PDFs only: the page the viewer opens at. Empty = the first page.', 'filedeck' ),
+						type: 'number',
+						min: 1,
+						value: atts.page > 1 ? String( atts.page ) : '',
+						onChange: function ( value ) {
+							var n = parseInt( value, 10 );
+							props.setAttributes( { page: n > 1 ? n : 0 } );
 						}
 					} ),
 					el( ToggleControl, {

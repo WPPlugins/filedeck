@@ -1,0 +1,41 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "filedeck/popular",
+	"title": "Popular Documents",
+	"category": "widgets",
+	"icon": "chart-bar",
+	"description": "A compact list of your most-downloaded, newest, recently updated or related documents — the sidebar widget, usable on any page.",
+	"keywords": [
+		"popular",
+		"top downloads",
+		"documents",
+		"recent",
+		"related"
+	],
+	"attributes": {
+		"orderBy": {
+			"type": "string",
+			"default": "downloads"
+		},
+		"number": {
+			"type": "number",
+			"default": 5
+		},
+		"category": {
+			"type": "string",
+			"default": ""
+		},
+		"showCount": {
+			"type": "boolean",
+			"default": true
+		}
+	},
+	"supports": {
+		"spacing": {
+			"margin": true
+		}
+	},
+	"textdomain": "filedeck",
+	"editorScript": "filedeck-block"
+}

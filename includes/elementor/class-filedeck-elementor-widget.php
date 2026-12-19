@@ -125,6 +125,56 @@ class FileDeck_Elementor_Widget extends \Elementor\Widget_Base {
 			)
 		);
 
+		$this->add_control(
+			'group_by',
+			array(
+				'label'       => __( 'Sections', 'filedeck' ),
+				// 'yes' stands for "by category": this control was an on/off
+				// switch before year sections existed, and pages saved then
+				// stored 'yes'.
+				'type'        => \Elementor\Controls_Manager::SELECT,
+				'default'     => '',
+				'options'     => array(
+					''        => __( 'One list', 'filedeck' ),
+					'yes'     => __( 'A section per category', 'filedeck' ),
+					'year'    => __( 'A section per year, newest first', 'filedeck' ),
+					'meeting' => __( 'A section per meeting, newest first', 'filedeck' ),
+				),
+				'description' => __( 'One library with titled sections, instead of one widget per category or year. One search box covers every section. (The Folders layout groups on its own.)', 'filedeck' ),
+				'condition'   => array( 'layout!' => 'folders' ),
+			)
+		);
+
+		$this->add_control(
+			'show_year_filter',
+			array(
+				'label'       => __( 'Year filter', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::SWITCHER,
+				'default'     => '',
+				'description' => __( 'A dropdown of the years the documents span — for minutes, newsletters and reports filed by year.', 'filedeck' ),
+			)
+		);
+
+		$this->add_control(
+			'show_type_filter',
+			array(
+				'label'       => __( 'File type filter', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::SWITCHER,
+				'default'     => '',
+				'description' => __( 'PDF, Word, Excel, images and so on, with a count beside each. Appears once the library holds more than one kind of file.', 'filedeck' ),
+			)
+		);
+
+		$this->add_control(
+			'show_author_filter',
+			array(
+				'label'       => __( 'Author filter', 'filedeck' ),
+				'type'        => \Elementor\Controls_Manager::SWITCHER,
+				'default'     => '',
+				'description' => __( 'Lists the display names of the people who added the documents. Appears once there is more than one.', 'filedeck' ),
+			)
+		);
+
 		$this->end_controls_section();
 	}
 

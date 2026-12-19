@@ -71,9 +71,10 @@ class FileDeck_Elementor {
 	 * @return array<string,string>
 	 */
 	public static function column_options() {
-		return array(
+		$options = array(
 			'image'      => __( 'Thumbnail', 'filedeck' ),
 			'title'      => __( 'Title', 'filedeck' ),
+			'reference'  => __( 'Reference number', 'filedeck' ),
 			'excerpt'    => __( 'Summary', 'filedeck' ),
 			'content'    => __( 'Full description', 'filedeck' ),
 			'categories' => __( 'Categories', 'filedeck' ),
@@ -86,9 +87,21 @@ class FileDeck_Elementor {
 			'type'       => __( 'File type', 'filedeck' ),
 			'id'         => __( 'ID', 'filedeck' ),
 			'downloads'  => __( 'Download count', 'filedeck' ),
+			'views'      => __( 'Views', 'filedeck' ),
 			'preview'    => __( 'Preview button', 'filedeck' ),
 			'link'       => __( 'Download button', 'filedeck' ),
 		);
+		// Plus this site's taxonomy and custom-field columns (Pro field
+		// definitions included), as the settings screen's column chooser
+		// offers them.
+		if ( class_exists( 'FileDeck_Settings' ) ) {
+			foreach ( FileDeck_Settings::column_choices() as $choice ) {
+				if ( 'standard' !== $choice['group'] && ! isset( $options[ $choice['token'] ] ) ) {
+					$options[ $choice['token'] ] = $choice['label'];
+				}
+			}
+		}
+		return $options;
 	}
 
 	/**
@@ -133,7 +146,16 @@ class FileDeck_Elementor {
 		}
 
 		if ( ! empty( $s['columns'] ) ) {
-			$cols = self::setting_list( $s['columns'], 'sanitize_key' );
+			// Validated, not sanitize_key()'d: that strips the colon from
+			// cf:<field> and tax:<taxonomy>, so those columns never rendered.
+			$cols = array_values(
+				array_unique(
+					array_filter(
+						self::setting_list( $s['columns'], 'trim' ),
+						array( 'FileDeck_Library_Options', 'valid_column' )
+					)
+				)
+			);
 			if ( $cols ) {
 				$atts['columns'] = implode( ',', $cols );
 			}
@@ -148,6 +170,17 @@ class FileDeck_Elementor {
 		}
 		if ( ! empty( $s['sort_order'] ) && in_array( strtolower( $s['sort_order'] ), array( 'asc', 'desc' ), true ) ) {
 			$atts['sort_order'] = strtolower( $s['sort_order'] );
+		}
+		// Sections: 'year', or 'yes' for by category (the value the control
+		// stored when it was an on/off switch).
+		if ( ! empty( $s['group_by'] ) && 'folders' !== $layout ) {
+			$atts['group_by'] = in_array( $s['group_by'], array( 'year', 'meeting' ), true ) ? $s['group_by'] : 'category';
+		}
+		// Elementor switchers store 'yes' when on and '' when off.
+		foreach ( array( 'show_year_filter', 'show_type_filter', 'show_author_filter' ) as $fdk_flag ) {
+			if ( ! empty( $s[ $fdk_flag ] ) ) {
+				$atts[ $fdk_flag ] = '1';
+			}
 		}
 
 		$pairs = array();

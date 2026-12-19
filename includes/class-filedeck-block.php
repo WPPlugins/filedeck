@@ -1,6 +1,7 @@
 <?php
 /**
- * Dynamic Gutenberg block: filedeck/library.
+ * Dynamic Gutenberg blocks: filedeck/library, filedeck/popular,
+ * filedeck/search and filedeck/download.
  *
  * @package FileDeck
  */
@@ -13,6 +14,13 @@ defined( 'ABSPATH' ) || exit;
 class FileDeck_Block {
 
 	/**
+	 * The list modes of filedeck/popular, as FileDeck_Widgets::render_list()
+	 * names them: most downloaded, newest added, recently updated, and
+	 * related to the page being viewed.
+	 */
+	const POPULAR_MODES = array( 'downloads', 'date', 'modified', 'related' );
+
+	/**
 	 * Hook registrations.
 	 */
 	public static function init() {
@@ -20,7 +28,28 @@ class FileDeck_Block {
 	}
 
 	/**
-	 * Register the block and its editor script.
+	 * Register the blocks and their editor scripts.
+	 *
+	 * Every FileDeck block is registered from its block.json (includes/blocks/
+	 * here, includes/pro/blocks/ for the premium ones, so ops/build-free.sh
+	 * strips those with the rest of the Pro tree). The metadata file is what
+	 * wordpress.org reads to list a plugin's blocks with their description,
+	 * icon and keywords; registered by name alone, the listing showed only a
+	 * name and a title. The block names, attributes and editor script handles
+	 * are the ones these blocks have always had, so saved content is untouched.
+	 *
+	 * The editor scripts are registered first and named by HANDLE in
+	 * block.json ("editorScript": "filedeck-block"): WordPress 6.4, the
+	 * plugin's minimum, resolves a value without the "file:" prefix as an
+	 * already-registered handle, and a no-build plugin has no .asset.php for
+	 * the "file:" form to read. The editor scripts still pass their own title
+	 * and description to registerBlockType(); keep those in step with the
+	 * block.json beside them.
+	 *
+	 * apiVersion stays 2 for every block: 3 declares a block ready for the
+	 * iframed editor canvas, and WordPress only iframes the post editor when
+	 * every block on the site is version 3 — a switch none of these blocks'
+	 * previews have been verified under.
 	 */
 	public static function register() {
 		wp_register_script(
@@ -30,97 +59,135 @@ class FileDeck_Block {
 			FILEDECK_VERSION,
 			true
 		);
+		wp_set_script_translations( 'filedeck-block', 'filedeck', FILEDECK_DIR . 'languages' );
 
-		register_block_type(
-			'filedeck/library',
-			array(
-				'api_version'     => 2,
-				'editor_script'   => 'filedeck-block',
-				'render_callback' => array( __CLASS__, 'render' ),
-				// Standard block supports so the library is styleable from the
-				// editor sidebar. Background/text and border radius are mapped
-				// onto FileDeck's own design tokens at render time, so they
-				// restyle the whole library (rows, header, tints) consistently
-				// rather than only the outer wrapper.
-				'supports'        => array(
-					'color'                => array(
-						'background' => true,
-						'text'       => true,
-						'link'       => false,
-						'gradients'  => false,
-					),
-					'__experimentalBorder' => array(
-						'radius'   => true,
-						'__experimentalDefaultControls' => array( 'radius' => true ),
-					),
-					'spacing'              => array(
-						'margin' => true,
-					),
-				),
-				'attributes'      => array(
-					'layout'   => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'columns'  => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'category' => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'perPage'  => array(
-						'type'    => 'number',
-						'default' => 0,
-					),
-				),
-			)
-		);
+		// Standard block supports (block.json) make the library styleable from
+		// the editor sidebar. Background/text and border radius are mapped onto
+		// FileDeck's own design tokens at render time, so they restyle the
+		// whole library (rows, header, tints) consistently rather than only the
+		// outer wrapper. Its `atts` attribute carries every other [filedeck]
+		// option, as the library builder writes them (attribute => string).
+		register_block_type( FILEDECK_DIR . 'includes/blocks/library', array( 'render_callback' => array( __CLASS__, 'render' ) ) );
 
-		// Popular / recent documents: the sidebar widgets' compact list as a
-		// block, so a "popular downloads" strip can sit on any page (a resource
-		// hub, a docs landing page) without a widget area.
-		register_block_type(
-			'filedeck/popular',
-			array(
-				'api_version'     => 2,
-				'editor_script'   => 'filedeck-block',
-				'render_callback' => array( __CLASS__, 'render_popular' ),
-				'supports'        => array(
-					'spacing' => array( 'margin' => true ),
-				),
-				'attributes'      => array(
-					'orderBy'   => array(
-						'type'    => 'string',
-						'default' => 'downloads',
-					),
-					'number'    => array(
-						'type'    => 'number',
-						'default' => 5,
-					),
-					'category'  => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'showCount' => array(
-						'type'    => 'boolean',
-						'default' => true,
-					),
-				),
-			)
+		// Popular / recent / related documents: the sidebar widgets' compact
+		// list as a block, so a "popular downloads" strip can sit on any page
+		// (a resource hub, a docs landing page) without a widget area.
+		register_block_type( FILEDECK_DIR . 'includes/blocks/popular', array( 'render_callback' => array( __CLASS__, 'render_popular' ) ) );
+
+		// Document Search: [filedeck_search] as a block, for a header, sidebar
+		// or home page. Its own script: the page picker needs wp-api-fetch
+		// (and wp-html-entities, to show rendered titles as text).
+		wp_register_script(
+			'filedeck-search-block',
+			FILEDECK_URL . 'assets/js/filedeck-search-block.js',
+			array( 'wp-blocks', 'wp-element', 'wp-block-editor', 'wp-components', 'wp-server-side-render', 'wp-i18n', 'wp-api-fetch', 'wp-html-entities' ),
+			FILEDECK_VERSION,
+			true
 		);
+		wp_set_script_translations( 'filedeck-search-block', 'filedeck', FILEDECK_DIR . 'languages' );
+		register_block_type( FILEDECK_DIR . 'includes/blocks/search', array( 'render_callback' => array( __CLASS__, 'render_search' ) ) );
+
+		// Document Download: [filedeck_download] as a block — one document as a
+		// button, a text link or a card.
+		wp_register_script(
+			'filedeck-download-block',
+			FILEDECK_URL . 'assets/js/filedeck-download-block.js',
+			array( 'wp-blocks', 'wp-element', 'wp-block-editor', 'wp-components', 'wp-server-side-render', 'wp-i18n', 'wp-api-fetch', 'wp-html-entities' ),
+			FILEDECK_VERSION,
+			true
+		);
+		wp_set_script_translations( 'filedeck-download-block', 'filedeck', FILEDECK_DIR . 'languages' );
+		register_block_type( FILEDECK_DIR . 'includes/blocks/download', array( 'render_callback' => array( __CLASS__, 'render_download' ) ) );
+	}
+
+	/**
+	 * Wrap a dynamic block's markup in the block wrapper, so its block
+	 * supports (margin, the Additional CSS class) reach the front end — they
+	 * only ever arrive through get_block_wrapper_attributes(). Outside a block
+	 * render (a direct call, a test) there is no block to describe, and the
+	 * plain class is used.
+	 *
+	 * @param string $html  Escaped inner markup.
+	 * @param string $class The block's own class.
+	 * @return string
+	 */
+	protected static function wrap( $html, $class ) {
+		$attrs = '';
+		if ( function_exists( 'get_block_wrapper_attributes' ) && class_exists( 'WP_Block_Supports' ) && null !== WP_Block_Supports::$block_to_render ) {
+			$attrs = get_block_wrapper_attributes( array( 'class' => $class ) );
+		}
+		if ( '' === $attrs ) {
+			$attrs = 'class="' . esc_attr( $class ) . '"';
+		}
+		return '<div ' . $attrs . '>' . $html . '</div>';
+	}
+
+	/**
+	 * Server render for filedeck/search: [filedeck_search] with the block's
+	 * settings. A chosen page wins over a typed address; with neither, the
+	 * shortcode finds the library page itself.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return string
+	 */
+	public static function render_search( $attributes ) {
+		$atts = array();
+		if ( ! empty( $attributes['placeholder'] ) ) {
+			$atts['placeholder'] = (string) $attributes['placeholder'];
+		}
+		if ( ! empty( $attributes['buttonText'] ) ) {
+			$atts['button_text'] = (string) $attributes['buttonText'];
+		}
+		if ( ! empty( $attributes['targetPage'] ) ) {
+			$atts['target'] = (string) absint( $attributes['targetPage'] );
+		} elseif ( ! empty( $attributes['target'] ) ) {
+			$atts['target'] = (string) $attributes['target'];
+		}
+
+		$html = FileDeck_Shortcode::render_search( $atts );
+		// '' = no library page to send a search to. The editor's preview
+		// explains that (filedeck-search-block.js); the page shows nothing.
+		return '' === $html ? '' : self::wrap( $html, 'fdk-search-block' );
+	}
+
+	/**
+	 * Server render for filedeck/download. Straight through
+	 * [filedeck_download], so the block refuses exactly what the shortcode
+	 * refuses: an unpublished or fileless document renders nothing, and one
+	 * this visitor cannot open renders the same padlock.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return string
+	 */
+	public static function render_download( $attributes ) {
+		$id = isset( $attributes['id'] ) ? absint( $attributes['id'] ) : 0;
+		if ( ! $id ) {
+			return '';
+		}
+		$atts = array(
+			'id'    => $id,
+			'style' => ( isset( $attributes['appearance'] ) && in_array( $attributes['appearance'], array( 'button', 'card', 'text' ), true ) ) ? $attributes['appearance'] : 'button',
+		);
+		if ( ! empty( $attributes['text'] ) ) {
+			$atts['text'] = (string) $attributes['text'];
+		}
+
+		$html = FileDeck_Shortcode::render_download( $atts );
+		return '' === $html ? '' : self::wrap( $html, 'fdk-download-block' );
 	}
 
 	/**
 	 * Server render for filedeck/popular. Reuses the widget list (same markup,
-	 * same FileDeck_Access gate), wrapped for block styling.
+	 * same FileDeck_Access gate), wrapped for block styling. "Related" lists
+	 * documents sharing a category, then a tag, with the page being viewed
+	 * (FileDeck_Related) and renders nothing where there is nothing to relate to.
 	 *
 	 * @param array $attributes Block attributes.
 	 * @return string
 	 */
 	public static function render_popular( $attributes ) {
-		$orderby  = ( isset( $attributes['orderBy'] ) && 'date' === $attributes['orderBy'] ) ? 'date' : 'downloads';
+		// Whitelisted: anything else falls back to downloads, never into WP_Query.
+		$orderby  = ( isset( $attributes['orderBy'] ) && in_array( $attributes['orderBy'], self::POPULAR_MODES, true ) ) ? $attributes['orderBy'] : 'downloads';
 		$instance = array(
 			'number'     => isset( $attributes['number'] ) ? (int) $attributes['number'] : 5,
 			'category'   => isset( $attributes['category'] ) ? (string) $attributes['category'] : '',
@@ -134,7 +201,10 @@ class FileDeck_Block {
 		if ( '' === $list ) {
 			// The editor preview (a REST server-side render) should say why the
 			// block is blank; the public page should simply render nothing.
-			if ( defined( 'REST_REQUEST' ) && REST_REQUEST && current_user_can( 'edit_posts' ) ) {
+			// Related is the exception: an empty related list in the editor
+			// usually means "nothing to relate to here", which the editor
+			// script says itself (filedeck-block.js).
+			if ( 'related' !== $orderby && defined( 'REST_REQUEST' ) && REST_REQUEST && current_user_can( 'edit_posts' ) ) {
 				return '<p>' . esc_html__( 'No matching documents yet — the list appears once documents exist (and visitors only ever see documents they can access).', 'filedeck' ) . '</p>';
 			}
 			return '';
@@ -146,7 +216,7 @@ class FileDeck_Block {
 		// has_block() path in FileDeck_Assets covers the no-FOUC case.
 		FileDeck_Render::$needs_assets = true;
 
-		return '<div class="fdk-popular-block">' . $list . '</div>';
+		return self::wrap( $list, 'fdk-popular-block' );
 	}
 
 	/**
@@ -156,20 +226,32 @@ class FileDeck_Block {
 	 * @return string
 	 */
 	public static function render( $attributes ) {
-		$args = array();
-
+		FileDeck_Telemetry::note_library_shown();
+		// The four settings the block's sidebar used to edit directly, then
+		// everything the library builder wrote. Both go through the shortcode's
+		// own whitelist: the block and [filedeck] are one thing written two
+		// ways, and render-only keys (token_style, embed) never come from here.
+		$atts = array();
 		if ( ! empty( $attributes['layout'] ) ) {
-			$args['layout'] = $attributes['layout'];
+			$atts['layout'] = (string) $attributes['layout'];
 		}
 		if ( ! empty( $attributes['columns'] ) ) {
-			$args['columns'] = $attributes['columns'];
+			$atts['columns'] = (string) $attributes['columns'];
 		}
 		if ( ! empty( $attributes['category'] ) ) {
-			$args['category'] = $attributes['category'];
+			$atts['category'] = (string) $attributes['category'];
 		}
 		if ( ! empty( $attributes['perPage'] ) ) {
-			$args['per_page'] = (int) $attributes['perPage'];
+			$atts['per_page'] = (string) (int) $attributes['perPage'];
 		}
+		if ( isset( $attributes['atts'] ) && is_array( $attributes['atts'] ) ) {
+			foreach ( $attributes['atts'] as $key => $value ) {
+				if ( is_scalar( $value ) ) {
+					$atts[ (string) $key ] = (string) $value;
+				}
+			}
+		}
+		$args = FileDeck_Shortcode::args( $atts );
 
 		$tokens = self::supports_to_tokens( $attributes );
 		if ( '' !== $tokens ) {
@@ -209,7 +291,7 @@ class FileDeck_Block {
 		);
 		if ( '' !== $fg ) {
 			$out[] = '--fdk-ink: ' . $fg;
-			$out[] = '--fdk-muted: color-mix(in srgb, ' . $fg . ' 60%, var(--fdk-surface))';
+			$out[] = '--fdk-muted: color-mix(in srgb, ' . $fg . ' 70%, var(--fdk-surface))';
 		}
 
 		// Border radius: a single length applies to every FileDeck corner token.

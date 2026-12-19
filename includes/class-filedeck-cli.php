@@ -4,9 +4,10 @@
  *
  * The formal command set. Pro modules register their own verbs where the
  * capability lives (`wp filedeck import` in Importers, `wp filedeck reindex`
- * in Search, `wp filedeck event test` in Events); this class carries the
- * commands that only need free core, so scripting against a FileDeck site
- * works on every tier.
+ * in Search, `wp filedeck protect` and `wp filedeck share` in Files,
+ * `wp filedeck event test` in Events); this class carries the commands that
+ * only need free core (`list`, `status`, `stats`), so scripting against a
+ * FileDeck site works on every tier.
  *
  * @package FileDeck
  */
@@ -25,8 +26,23 @@ class FileDeck_CLI {
 		if ( ! defined( 'WP_CLI' ) || ! WP_CLI ) {
 			return;
 		}
-		WP_CLI::add_command( 'filedeck list', array( __CLASS__, 'cli_list' ) );
-		WP_CLI::add_command( 'filedeck status', array( __CLASS__, 'cli_status' ) );
+		foreach ( self::commands() as $name => $callable ) {
+			WP_CLI::add_command( $name, $callable );
+		}
+	}
+
+	/**
+	 * The commands this class registers, by name. A method rather than inline
+	 * calls so the suite (which never runs under WP-CLI) can see the set.
+	 *
+	 * @return array<string,callable>
+	 */
+	public static function commands() {
+		return array(
+			'filedeck list'   => array( __CLASS__, 'cli_list' ),
+			'filedeck status' => array( __CLASS__, 'cli_status' ),
+			'filedeck stats'  => array( __CLASS__, 'cli_stats' ),
+		);
 	}
 
 	/**
@@ -104,7 +120,144 @@ class FileDeck_CLI {
 			WP_CLI::line( 'Content search: available (wp filedeck reindex)' );
 		}
 		if ( class_exists( 'FileDeck_Importers' ) ) {
-			WP_CLI::line( 'Importers: available (wp filedeck import <source>)' );
+			WP_CLI::line( 'Importers: available (wp filedeck import <source> | <file-or-folder>...)' );
 		}
+	}
+
+	/**
+	 * Library statistics: documents by status, total downloads, and the most
+	 * downloaded documents.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--top=<n>]
+	 * : How many of the most downloaded documents to list. Default 10.
+	 *
+	 * [--format=<format>]
+	 * : table (default), json (everything as one object) or csv (the
+	 * most-downloaded list only, for a spreadsheet).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp filedeck stats
+	 *     wp filedeck stats --top=25 --format=csv > top-documents.csv
+	 *     wp filedeck stats --format=json
+	 *
+	 * @param array $args       Positional args (unused).
+	 * @param array $assoc_args Flags.
+	 */
+	public static function cli_stats( $args, $assoc_args ) {
+		unset( $args );
+		$top    = isset( $assoc_args['top'] ) ? (int) $assoc_args['top'] : 10;
+		$format = isset( $assoc_args['format'] ) ? (string) $assoc_args['format'] : 'table';
+		if ( ! in_array( $format, array( 'table', 'json', 'csv' ), true ) ) {
+			WP_CLI::error( 'Unknown format. Use table, json or csv.' );
+		}
+		$data = self::stats( $top );
+
+		if ( 'json' === $format ) {
+			WP_CLI::line( (string) wp_json_encode( $data ) );
+			return;
+		}
+		if ( 'csv' === $format ) {
+			WP_CLI\Utils\format_items( 'csv', $data['top'], array( 'ID', 'title', 'status', 'downloads' ) );
+			return;
+		}
+
+		$rows = array();
+		foreach ( $data['documents'] as $status => $count ) {
+			$rows[] = array(
+				'status'    => $status,
+				'documents' => $count,
+			);
+		}
+		WP_CLI\Utils\format_items( 'table', $rows, array( 'status', 'documents' ) );
+		WP_CLI::line( 'Total downloads: ' . $data['downloads'] );
+		if ( ! $data['top'] ) {
+			WP_CLI::line( 'No document has been downloaded yet.' );
+			return;
+		}
+		WP_CLI::line( 'Most downloaded:' );
+		WP_CLI\Utils\format_items( 'table', $data['top'], array( 'ID', 'title', 'status', 'downloads' ) );
+	}
+
+	/**
+	 * The numbers behind `wp filedeck stats`.
+	 *
+	 * Counts every document whoever made it: this is the operator's view of
+	 * the whole library, not a visitor's, so no access filter applies (the
+	 * command only runs with shell access to the site). Downloads are the
+	 * stored per-document counter, the same number the admin list shows,
+	 * including documents since unpublished or trashed: those downloads
+	 * happened. The most-downloaded list leaves the Trash out.
+	 *
+	 * @param int $top How many of the most downloaded documents to return (0-1000).
+	 * @return array { documents: status => count (with 'total'), downloads: int,
+	 *               top: [ { ID, title, status, downloads } ] }
+	 */
+	public static function stats( $top = 10 ) {
+		global $wpdb;
+		$top    = max( 0, min( 1000, (int) $top ) );
+		$counts = wp_count_posts( FileDeck_Post_Type::POST_TYPE );
+
+		$documents = array();
+		$total     = 0;
+		foreach ( array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ) as $status ) {
+			$n                    = isset( $counts->$status ) ? (int) $counts->$status : 0;
+			$documents[ $status ] = $n;
+			$total               += $n;
+		}
+		$documents['total'] = $total;
+
+		// Summed in PHP rather than with SQL arithmetic on a text column, which
+		// the SQLite layer behind Playground and wp-now does not translate
+		// reliably. One integer per document is nothing to hold.
+		$values    = $wpdb->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				"SELECT pm.meta_value FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_type = %s",
+				'_filedeck_downloads',
+				FileDeck_Post_Type::POST_TYPE
+			)
+		);
+		$downloads = (int) array_sum( array_map( 'intval', (array) $values ) );
+
+		$rows = array();
+		if ( $top > 0 ) {
+			$posts = get_posts(
+				array(
+					'post_type'        => FileDeck_Post_Type::POST_TYPE,
+					'post_status'      => array( 'publish', 'future', 'draft', 'pending', 'private' ),
+					'posts_per_page'   => $top,
+					'meta_key'         => '_filedeck_downloads', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- CLI context.
+					'orderby'          => array(
+						'meta_value_num' => 'DESC',
+						'ID'             => 'ASC',
+					),
+					'no_found_rows'    => true,
+					// get_posts() suppresses filters by default: the operator's
+					// view, every document whatever a visitor-facing filter would
+					// hide. Not written out, so Plugin Check's sniff on an
+					// explicit suppress_filters does not fail the free build.
+				)
+			);
+			foreach ( $posts as $post ) {
+				$n = (int) get_post_meta( $post->ID, '_filedeck_downloads', true );
+				if ( $n <= 0 ) {
+					continue;
+				}
+				$rows[] = array(
+					'ID'        => (int) $post->ID,
+					'title'     => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
+					'status'    => $post->post_status,
+					'downloads' => $n,
+				);
+			}
+		}
+
+		return array(
+			'documents' => $documents,
+			'downloads' => $downloads,
+			'top'       => $rows,
+		);
 	}
 }

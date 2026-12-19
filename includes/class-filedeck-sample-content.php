@@ -40,12 +40,219 @@ class FileDeck_Sample_Content {
 	const MARKER = '_filedeck_sample';
 
 	/**
+	 * First id of the builder preview's stand-in rows: past any real post id, so
+	 * no lookup keyed by a row's id can find a real document's data.
+	 *
+	 * @var int
+	 */
+	const STAND_IN_IDS = 2000000000;
+
+	/**
 	 * Hook registrations (admin only).
 	 */
 	public static function init() {
 		add_action( 'admin_post_filedeck_sample_install', array( __CLASS__, 'handle_install' ) );
 		add_action( 'admin_post_filedeck_sample_remove', array( __CLASS__, 'handle_remove' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'notices' ) );
+	}
+
+	/**
+	 * Documents this library was permanently deleted from by hand (ids noted
+	 * on before_delete_post, while the marker still exists to be read).
+	 *
+	 * @var array<int,bool>
+	 */
+	protected static $deleting = array();
+
+	/**
+	 * Hooks that run on every request, admin or not.
+	 *
+	 * init() above is admin-only (the actions and notices live there). These
+	 * are the front-end half: the samples are hidden from visitors, badged for
+	 * editors, and their categories are tidied when the last sample goes.
+	 */
+	public static function boot() {
+		add_filter( 'filedeck_title_suffix', array( __CLASS__, 'title_badge' ), 5, 2 );
+		add_filter( 'filedeck_row_class', array( __CLASS__, 'row_class' ), 10, 2 );
+		add_action( 'pre_get_posts', array( __CLASS__, 'hide_from_visitors' ) );
+		add_filter( 'rest_' . FileDeck_Post_Type::POST_TYPE . '_query', array( __CLASS__, 'hide_from_rest' ), 10, 2 );
+		add_action( 'before_delete_post', array( __CLASS__, 'note_deletion' ), 10, 2 );
+		add_action( 'deleted_post', array( __CLASS__, 'after_deletion' ), 10, 2 );
+		// The Documents list's row action is Trash, not Delete — and a trashed
+		// sample no longer counts as installed, so the Remove button vanishes
+		// with the last one. Tidy on that path too. (A sample restored from
+		// the trash comes back without its category; the category was empty
+		// and it was ours.)
+		add_action( 'trashed_post', array( __CLASS__, 'after_trash' ), 10, 1 );
+	}
+
+	/**
+	 * trashed_post: the last sample went to the trash by hand.
+	 *
+	 * @param int $post_id Trashed post.
+	 */
+	public static function after_trash( $post_id ) {
+		if ( ! get_post_meta( (int) $post_id, self::MARKER, true ) ) {
+			return;
+		}
+		if ( ! self::is_installed() ) {
+			self::cleanup_categories();
+		}
+	}
+
+	/**
+	 * Whether the current request may see sample documents at all.
+	 *
+	 * Editors, so the layouts have something to show while the library is
+	 * being built. Nobody else: not visitors, not subscribers, and never an
+	 * embed (which renders as an anonymous visitor no matter who asks).
+	 * Every place a document can surface — libraries, single pages, the REST
+	 * listing — asks this one question.
+	 *
+	 * @param array $args Display args, for the embed flag.
+	 * @return bool
+	 */
+	public static function visible_to_current_user( $args = array() ) {
+		if ( ! empty( $args['embed'] ) ) {
+			return false;
+		}
+		return current_user_can( 'edit_posts' );
+	}
+
+	/**
+	 * Badge a sample row's title so an editor can tell which documents are
+	 * FileDeck's and which are their own.
+	 *
+	 * @param string $suffix Markup appended to the title cell so far.
+	 * @param array  $d      Row data.
+	 * @return string
+	 */
+	public static function title_badge( $suffix, $d ) {
+		if ( empty( $d['sample'] ) ) {
+			return $suffix;
+		}
+		return $suffix . ' <span class="fdk-badge fdk-badge-sample">' . esc_html__( 'Sample', 'filedeck' ) . '</span>';
+	}
+
+	/**
+	 * A CSS hook on sample rows, for themes that want them dimmed.
+	 *
+	 * @param string[] $classes Row classes.
+	 * @param array    $d       Row data.
+	 * @return string[]
+	 */
+	public static function row_class( $classes, $d ) {
+		if ( ! empty( $d['sample'] ) ) {
+			$classes[] = 'fdk-row-sample';
+		}
+		return $classes;
+	}
+
+	/**
+	 * Every front-end query for documents hides the samples from anyone who
+	 * may not see them: the document's own page and archives (the main
+	 * query), and every secondary listing — the Recent Documents and Top
+	 * Downloads widgets, the Popular Documents block, the quick-search
+	 * palette, the AI-agent abilities. The library renderer excludes them in
+	 * SQL of its own too; this is the net under every path that does not go
+	 * through it.
+	 *
+	 * Left alone: wp-admin, WP-CLI, cron and uninstall (an operator's own
+	 * request, run as no user, must still find every document — an uninstall
+	 * that skipped the samples would leave them behind), and any query that
+	 * asks for the samples BY the marker (count(), remove()).
+	 *
+	 * @param WP_Query $query Any query.
+	 */
+	public static function hide_from_visitors( $query ) {
+		if ( is_admin() || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) || defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+			return;
+		}
+		$type = $query->get( 'post_type' );
+		$ours = ( FileDeck_Post_Type::POST_TYPE === $type )
+			|| ( is_array( $type ) && in_array( FileDeck_Post_Type::POST_TYPE, $type, true ) )
+			|| $query->is_singular( FileDeck_Post_Type::POST_TYPE )
+			// The theme's own search (/?s=…) carries no post_type and searches
+			// every public type, documents included. The clause is inert for
+			// posts that never had the marker, so it costs the other types nothing.
+			|| ( $query->is_main_query() && $query->is_search() && empty( $type ) );
+		if ( ! $ours || self::MARKER === $query->get( 'meta_key' ) ) {
+			return;
+		}
+		if ( self::visible_to_current_user() ) {
+			return;
+		}
+		$query->set( 'meta_query', self::exclude_clause( (array) $query->get( 'meta_query' ) ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one NOT EXISTS on the marker key.
+	}
+
+	/**
+	 * The wp/v2 document listing is public; keep the samples out of it for
+	 * anyone who could not see them in a library.
+	 *
+	 * @param array           $args    WP_Query args.
+	 * @param WP_REST_Request $request Request.
+	 * @return array
+	 */
+	public static function hide_from_rest( $args, $request ) {
+		if ( self::visible_to_current_user() ) {
+			return $args;
+		}
+		$args['meta_query'] = self::exclude_clause( isset( $args['meta_query'] ) ? (array) $args['meta_query'] : array() ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- see hide_from_visitors().
+		return $args;
+	}
+
+	/**
+	 * Merge a "no sample marker" clause into an existing meta_query.
+	 *
+	 * @param array $meta_query Existing clauses (may be empty).
+	 * @return array
+	 */
+	protected static function exclude_clause( $meta_query ) {
+		$clause = array(
+			'key'     => self::MARKER,
+			'compare' => 'NOT EXISTS',
+		);
+		if ( ! $meta_query ) {
+			return array( $clause );
+		}
+		return array(
+			'relation' => 'AND',
+			$meta_query,
+			$clause,
+		);
+	}
+
+	/**
+	 * before_delete_post: the marker is about to be deleted with the post, so
+	 * this is the last moment it can be read.
+	 *
+	 * @param int          $post_id Post being deleted.
+	 * @param WP_Post|null $post    The post.
+	 */
+	public static function note_deletion( $post_id, $post = null ) {
+		$post = $post ? $post : get_post( $post_id );
+		if ( $post && FileDeck_Post_Type::POST_TYPE === $post->post_type && get_post_meta( (int) $post_id, self::MARKER, true ) ) {
+			self::$deleting[ (int) $post_id ] = true;
+		}
+	}
+
+	/**
+	 * deleted_post: when the last sample document was deleted BY HAND — from
+	 * the list screen rather than through "Remove sample documents" — the
+	 * sample categories were left behind, and a real customer went on to file
+	 * 39 parish newsletters under "Reports" beside two empty stock categories.
+	 * Tidy them the same way the button would.
+	 *
+	 * @param int $post_id Deleted post.
+	 */
+	public static function after_deletion( $post_id ) {
+		if ( empty( self::$deleting[ (int) $post_id ] ) ) {
+			return;
+		}
+		unset( self::$deleting[ (int) $post_id ] );
+		if ( ! self::is_installed() ) {
+			self::cleanup_categories();
+		}
 	}
 
 	/**
@@ -67,9 +274,13 @@ class FileDeck_Sample_Content {
 		$notice = isset( $_GET['filedeck_notice'] ) ? sanitize_key( wp_unslash( $_GET['filedeck_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		if ( 'sample-added' === $notice ) {
+			// Samples never publish the waiting starter page (visitors never see
+			// them), so its preview is where they show.
+			$library = FileDeck_Starter_Page::view_url();
 			printf(
-				'<div class="notice notice-success is-dismissible"><p>%s</p></div>',
-				esc_html__( 'Sample library added. Open a library page to try search, filters and the layouts.', 'filedeck' )
+				'<div class="notice notice-success is-dismissible"><p>%s%s</p></div>',
+				esc_html__( 'Sample library added. Open a library page to try search, filters and the layouts.', 'filedeck' ),
+				'' !== $library ? ' <a class="fdk-sample-view-library" href="' . esc_url( $library ) . '">' . esc_html__( 'View your library page', 'filedeck' ) . ' →</a>' : ''
 			);
 		} elseif ( 'sample-removed' === $notice ) {
 			printf(
@@ -92,6 +303,10 @@ class FileDeck_Sample_Content {
 		// who skipped the wizard, or cleared the samples and changed their mind,
 		// is otherwise looking at an empty table with no way back to it.
 		if ( 'sample-removed' === $notice || self::has_any_documents() ) {
+			return;
+		}
+		// The "Get your library live" checklist offers the sample library too.
+		if ( class_exists( 'FileDeck_Onboarding' ) && FileDeck_Onboarding::checklist_showing() ) {
 			return;
 		}
 
@@ -132,8 +347,8 @@ class FileDeck_Sample_Content {
 		}
 		$done = true;
 		return '<div class="fdk-sample-notice" role="status">'
-			. '<strong>' . esc_html__( 'Visitors are seeing FileDeck’s sample documents.', 'filedeck' ) . '</strong> '
-			. esc_html__( 'Only administrators see this note.', 'filedeck' ) . ' '
+			. '<strong>' . esc_html__( 'These are FileDeck’s sample documents.', 'filedeck' ) . '</strong> '
+			. esc_html__( 'Only you and other editors can see them — visitors never do, and neither does this note.', 'filedeck' ) . ' '
 			. '<a href="' . esc_url( admin_url( 'post-new.php?post_type=' . FileDeck_Post_Type::POST_TYPE ) ) . '">' . esc_html__( 'Add your own documents', 'filedeck' ) . '</a> '
 			. esc_html__( 'or', 'filedeck' ) . ' '
 			. '<a href="' . esc_url( self::remove_url() ) . '">' . esc_html__( 'remove the samples', 'filedeck' ) . '</a>.'
@@ -184,6 +399,75 @@ class FileDeck_Sample_Content {
 				array( __( 'Sustainability Review', 'filedeck' ), __( 'Energy, waste and travel reporting against our published targets.', 'filedeck' ) ),
 			),
 		);
+	}
+
+	/**
+	 * The sample library as library rows, for the builder's preview of a site
+	 * with no documents. Nothing is created: no post, no file, nothing for a
+	 * visitor to find. Sample documents that are real have ended up on live
+	 * pages (see hide_from_visitors()), and a look can be chosen without any.
+	 *
+	 * @return array[] Rows in the shape of FileDeck_Render::doc_data().
+	 */
+	public static function stand_ins() {
+		$types = array( 'pdf', 'docx', 'pdf', 'xlsx' );
+		$rows  = array();
+		foreach ( self::library() as $category => $documents ) {
+			foreach ( $documents as $doc ) {
+				list( $title, $description ) = $doc;
+
+				$n    = count( $rows );
+				$type = $types[ $n % count( $types ) ];
+				$when = time() - ( ( 3 + 11 * $n ) * DAY_IN_SECONDS );
+				$id   = self::STAND_IN_IDS + $n;
+
+				$rows[] = array(
+					'id'           => $id,
+					'post'         => new WP_Post(
+						(object) array(
+							'ID'           => $id,
+							'post_title'   => $title,
+							'post_excerpt' => $description,
+							'post_type'    => FileDeck_Post_Type::POST_TYPE,
+							'post_status'  => 'publish',
+						)
+					),
+					'title'        => $title,
+					'reference'    => '',
+					'excerpt'      => $description,
+					'content'      => '',
+					'permalink'    => '#',
+					'date'         => wp_date( (string) get_option( 'date_format' ), $when ),
+					'date_iso'     => wp_date( 'Y-m-d', $when ),
+					'modified'     => wp_date( (string) get_option( 'date_format' ), $when ),
+					'modified_iso' => wp_date( 'Y-m-d', $when ),
+					'author'       => (string) get_bloginfo( 'name' ),
+					'image'        => '',
+					'image_zoom'   => '',
+					'cats'         => array( $category ),
+					'cat_slugs'    => array( sanitize_title( $category ) ),
+					'cat_ids'      => array(),
+					'tags'         => array(),
+					'tag_slugs'    => array(),
+					'size'         => 180000 + 74000 * ( $n % 7 ),
+					'views'        => 0,
+					'type'         => $type,
+					'family'       => FileDeck_Post_Type::type_family( $type, true, false ),
+					'author_id'    => 0,
+					'filename'     => sanitize_title( $title ) . '.' . $type,
+					'downloads'    => 0,
+					'file_id'      => 0,
+					'file_url'     => '',
+					'external'     => '',
+					'can_view'     => true,
+					'sample'       => true,
+					'previewable'  => false,
+					'dl_url'       => '#',
+					'delivery'     => '',
+				);
+			}
+		}
+		return $rows;
 	}
 
 	/**
@@ -302,6 +586,16 @@ class FileDeck_Sample_Content {
 			++$removed;
 		}
 
+		self::cleanup_categories();
+
+		return $removed;
+	}
+
+	/**
+	 * Delete the categories the sample library created, unless the user has
+	 * filed their own documents in them (those are kept, and released).
+	 */
+	public static function cleanup_categories() {
 		$terms = get_terms(
 			array(
 				'taxonomy'   => FileDeck_Post_Type::TAX_CAT,
@@ -319,8 +613,6 @@ class FileDeck_Sample_Content {
 				wp_delete_term( $term_id, FileDeck_Post_Type::TAX_CAT );
 			}
 		}
-
-		return $removed;
 	}
 
 	/**
@@ -335,6 +627,12 @@ class FileDeck_Sample_Content {
 	 * term's children rather than deleting them, so a child's contents are not
 	 * the parent's business.
 	 *
+	 * Sample documents themselves do not count: a category holding nothing
+	 * but a trashed sample is still ours to remove (the KB says a restored
+	 * sample comes back without its category). Counting it would strip the
+	 * marker on the trash pass and leave the category behind, unmarked, when
+	 * the trash was later emptied.
+	 *
 	 * @param int $term_id Category term ID.
 	 * @return bool
 	 */
@@ -348,6 +646,12 @@ class FileDeck_Sample_Content {
 				'post_status' => array_keys( get_post_stati() ),
 				'numberposts' => 1,
 				'fields'      => 'ids',
+				'meta_query'  => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- a one-off admin action.
+					array(
+						'key'     => self::MARKER,
+						'compare' => 'NOT EXISTS',
+					),
+				),
 				'tax_query'   => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- a one-off admin action.
 					array(
 						'taxonomy'         => FileDeck_Post_Type::TAX_CAT,
@@ -488,6 +792,16 @@ class FileDeck_Sample_Content {
 		// library now has content, so the "finish setup" reminder would be noise.
 		if ( ! empty( $_GET['filedeck_setup'] ) && class_exists( 'FileDeck_Onboarding' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- guard() verified the nonce above.
 			FileDeck_Onboarding::mark_done( 'completed' );
+			// From the wizard, the samples are there to be looked at: go
+			// straight to the library (or the waiting starter page's preview)
+			// rather than to an admin list of nine posts, which was one more
+			// click — the "View your library page" notice — before the
+			// moment the wizard exists to reach.
+			$library = $created ? FileDeck_Starter_Page::view_url() : '';
+			if ( '' !== $library ) {
+				wp_safe_redirect( $library );
+				exit;
+			}
 		}
 		self::back( $created ? 'sample-added' : 'sample-exists' );
 	}

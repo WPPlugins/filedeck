@@ -108,6 +108,49 @@ class FileDeck_Settings {
 	}
 
 	/**
+	 * The address inside a redirect link that an email client wrapped around a
+	 * URL (Gmail's google.com/url?q=…, Outlook's Safe Links). Pasting the
+	 * wrapped link into the Service URL sends every scan to the wrapper's
+	 * host instead of the OCR service, and nothing on the site says why.
+	 *
+	 * @param string $url A pasted URL.
+	 * @return string The wrapped URL, or $url unchanged when it isn't one.
+	 */
+	public static function unwrap_redirect_url( $url ) {
+		$host  = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+		$path  = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$query = (string) wp_parse_url( $url, PHP_URL_QUERY );
+		if ( '' === $host || '' === $query ) {
+			return $url;
+		}
+		$args = array();
+		wp_parse_str( $query, $args );
+		$inner = '';
+		if ( preg_match( '/^(www\.)?google\.[a-z.]+$/', $host ) && '/url' === $path ) {
+			$inner = isset( $args['q'] ) ? $args['q'] : ( isset( $args['url'] ) ? $args['url'] : '' );
+		} elseif ( preg_match( '/\.safelinks\.protection\.outlook\.com$/', $host ) ) {
+			$inner = isset( $args['url'] ) ? $args['url'] : '';
+		}
+		$inner = is_string( $inner ) ? trim( $inner ) : '';
+		return preg_match( '#^https?://#i', $inner ) ? $inner : $url;
+	}
+
+	/**
+	 * Report a Service URL problem on the settings screen after saving.
+	 *
+	 * @param string $message Plain-text message.
+	 * @param string $type    'error' | 'warning' | 'info' | 'success'.
+	 */
+	protected static function ocr_endpoint_notice( $message, $type = 'error' ) {
+		static $shown = array();
+		// A first save runs sanitize() twice (add_option, then update_option).
+		if ( function_exists( 'add_settings_error' ) && ! isset( $shown[ $message ] ) ) {
+			$shown[ $message ] = true;
+			add_settings_error( self::OPTION, 'filedeck_ocr_endpoint', $message, $type );
+		}
+	}
+
+	/**
 	 * SSRF gate for the OCR endpoint: true only when the host resolves to a public
 	 * (non-private, non-reserved) IP. Unresolvable/internal → false.
 	 *
@@ -195,6 +238,11 @@ class FileDeck_Settings {
 			'text_color'             => '',
 			'color_scheme'           => '',
 			'style_preset'           => '',
+			'corners'                => '',
+			'spacing'                => '',
+			'lines'                  => '',
+			'shadow'                 => '',
+			'font'                   => '',
 			'empty_message'          => '',
 			'empty_filtered_message' => '',
 			'empty_link_text'        => '',
@@ -204,8 +252,14 @@ class FileDeck_Settings {
 			'filter_position'        => 'above',
 			'embed_engine'           => 'auto',
 			'enable_preview'         => 0,
-			'enable_hovercard'       => 1,
+			'enable_hovercard'       => 0,
 			'enable_copy_link'       => 1,
+			// Per-document Share button (Pro: copy link / share sheet / email /
+			// social). Off by default — it adds a control to every library, so
+			// the site owner opts in under Settings → Features (or per library
+			// with enable_share). The network list is theirs to prune.
+			'enable_share'           => 0,
+			'share_networks'         => array( 'copy', 'native', 'email', 'x', 'facebook', 'linkedin', 'whatsapp' ),
 			'enable_feedback'        => 0,
 			'enable_multi_download'  => 1,
 			'pdf_thumbnails'         => 1,
@@ -218,15 +272,37 @@ class FileDeck_Settings {
 			'expiry_unpublish'       => 0,
 			'hide_protected'         => 0,
 			'show_period_filter'     => 0,
+			'show_year_filter'       => 0,
+			'show_type_filter'       => 0,
+			'show_author_filter'     => 0,
+			// '' or 'category': one library sectioned by category with a
+			// heading per section (table, grid and gallery layouts).
+			'group_by'               => '',
 			'show_page_length'       => 0,
 			'folders_open'           => 0,
 			'grid_columns'           => 0,
 			'title_link'             => 'single',
 			'filename_link'          => 'none',
+			// What a single document page lists above its Download button
+			// (FileDeck_Single::detail_options()). Author and download count
+			// are opt-in: publishing a name or a number is the owner's call.
+			'single_details'         => array( 'reference', 'date', 'modified', 'categories', 'tags' ),
+			// A "Related documents" list at the end of each document page
+			// (FileDeck_Related): same category, then same tag. Off by default —
+			// it changes every document page, so the owner opts in.
+			'single_related'         => 0,
+			// Keep document pages out of search engines, sitemaps and the
+			// site's search, and link library titles to the file instead
+			// (FileDeck_Single::pages_hidden()). The pages still answer.
+			'hide_document_pages'    => 0,
 			'delete_data'            => 0,
 			'ocr_enabled'            => 0,
 			'ocr_endpoint'           => '',
 			'ocr_key'                => '',
+			// Hosted processing (Pro): both send files off the site, so both
+			// stay off until the owner turns them on.
+			'office_previews'        => 0,
+			'scan_submissions'       => 0,
 			'ai_mode'                => 'off',
 			'ai_provider'            => 'openai',
 			'ai_key'                 => '',
@@ -246,13 +322,32 @@ class FileDeck_Settings {
 			'verify_downloads'       => 0,
 			'turnstile_site_key'     => '',
 			'turnstile_secret'       => '',
+			// Which CAPTCHA service the bot gate and the submission gate use.
+			// Turnstile stays the default: it is the one that was already here,
+			// and an upgrade must not switch a working gate to an unconfigured
+			// provider and start refusing every download.
+			'captcha_provider'       => 'turnstile',
+			'recaptcha_site_key'     => '',
+			'recaptcha_secret'       => '',
 			'botgate_downloads'      => 0,
 			'block_hotlink'          => 0,
 			'search_synonyms'        => '',
 			'search_fuzzy'           => 0,
 			'seen_markers'           => 0,
+			// Pro: every document's earlier versions downloadable by whoever
+			// may download its current file (a document can still opt out),
+			// and a "What changed" note required when an editor replaces a file.
+			'versions_public'        => 0,
+			'versions_note_required' => 0,
 			'denied_message'         => '',
 			'denied_page'            => 0,
+			// Sign-in prompts for signed-out visitors: 'auto', 'redirect' or 'never'.
+			'sign_in_link'           => 'auto',
+			// Pro: members who sign in somewhere other than wp-login.php.
+			'member_login_url'       => '',
+			'member_login_label'     => '',
+			// Pro: "Label | user meta key | value" rules, one per line.
+			'member_fields'          => '',
 			'ip_mode'                => 'off',
 			'ip_rules'               => '',
 			'retention_enabled'      => 0,
@@ -260,6 +355,10 @@ class FileDeck_Settings {
 			'esp_provider'           => '',
 			'esp_list_id'            => '',
 			'esp_double_optin'       => 1,
+			// Pro: subscriber-only downloads (off until switched on), and how
+			// a visitor proves the address: 'email' link (default) or 'typed'.
+			'listgate_enabled'       => 0,
+			'listgate_verify'        => 'email',
 			'notify_downloads'       => 0,
 			'notify_email'           => '',
 			'notify_webhook'         => '',
@@ -272,7 +371,59 @@ class FileDeck_Settings {
 			'quota_visitor'          => 0,
 			'quota_roles'            => array(),
 			'watermark_downloads'    => 0,
+			// The document itself on its own page, under the details list
+			// (FileDeck_Single::preview_html()). OFF here and ON in
+			// install_defaults(): these are the values an EXISTING site reads
+			// for any key its stored settings predate, so a site that updates
+			// keeps the document page it had, while a new install starts with
+			// the preview showing.
+			'single_preview'         => 0,
+			'single_preview_height'  => 800,
+			// "Request an accessible version" on document pages
+			// (FileDeck_Format_Requests). Off until the site owner can answer
+			// the requests; '' sends them to the site admin email.
+			'format_requests'        => 0,
+			'format_requests_email'  => '',
 		);
+	}
+
+	/**
+	 * What a brand-new install is seeded with: defaults() plus the choices
+	 * that only a new site should start with.
+	 *
+	 * Activation writes this once (seed()), and every key in it is then
+	 * stored. An existing site never gets it: its stored settings simply lack
+	 * any key added later, and get() fills those from defaults(). That split
+	 * is how a new feature can start ON for new installs without switching
+	 * itself on under an existing site's visitors the day it updates — no
+	 * upgrade routine, no guess at which version a site came from.
+	 *
+	 * @return array
+	 */
+	public static function install_defaults() {
+		return array_merge(
+			self::defaults(),
+			array(
+				'single_preview' => 1,
+			)
+		);
+	}
+
+	/**
+	 * Seed a new install's settings (activation). A site that already has
+	 * settings keeps them untouched — re-activating, or moving from the free
+	 * build to Pro, is not a new install.
+	 *
+	 * @return bool True when this call seeded them.
+	 */
+	public static function seed() {
+		// An explicit default: with the setting registered (register()),
+		// get_option() would otherwise answer a missing row with defaults()
+		// and every site would look as if it already had settings.
+		if ( get_option( self::OPTION, false ) ) {
+			return false;
+		}
+		return update_option( self::OPTION, self::install_defaults() );
 	}
 
 	/**
@@ -361,6 +512,30 @@ class FileDeck_Settings {
 		}
 		update_option( self::OPTION, array_merge( $saved, $changes ) );
 	}
+
+	/**
+	 * Merge changes the caller has already validated, and touch nothing else.
+	 *
+	 * On a request where the registered sanitizer runs, update() sends every
+	 * stored setting back through it: a resolver lookup for the OCR endpoint, a
+	 * rewrite of each secret, and a fresh verdict on values written by another
+	 * version. That is right for the Settings form, which owns all of them, and
+	 * no business of a screen that owns ten keys.
+	 *
+	 * @param array $changes Validated keys to set.
+	 */
+	public static function update_validated( array $changes ) {
+		self::$validated = true;
+		self::update( $changes );
+		self::$validated = false;
+	}
+
+	/**
+	 * True while update_validated() writes.
+	 *
+	 * @var bool
+	 */
+	protected static $validated = false;
 
 	/**
 	 * The settings page hook suffix, captured so assets load only on this screen.
@@ -536,6 +711,9 @@ class FileDeck_Settings {
 	 * @return array
 	 */
 	public static function sanitize( $input ) {
+		if ( self::$validated ) {
+			return $input;
+		}
 		$defaults = self::defaults();
 		$clean    = array();
 		// Current stored settings. Read once, up front: several fields below use a
@@ -554,7 +732,9 @@ class FileDeck_Settings {
 			: $defaults['layout'];
 
 		// Columns: allow known keys plus cf:* and tax:* dynamic columns.
-		$allowed = array( 'id', 'image', 'title', 'excerpt', 'content', 'categories', 'tags', 'date', 'modified', 'author', 'size', 'type', 'filename', 'downloads', 'preview', 'link' );
+		// The renderer's own column list, so a column the chooser offers is
+		// never dropped on save (reference and views once were).
+		$allowed = array_values( array_diff( array_keys( FileDeck_Render::standard_columns() ), array( 'select' ) ) );
 		$columns = isset( $input['columns'] ) ? array_map( 'trim', explode( ',', (string) $input['columns'] ) ) : array();
 		$columns = array_values(
 			array_filter(
@@ -592,6 +772,8 @@ class FileDeck_Settings {
 			? $input['filter_position']
 			: $defaults['filter_position'];
 
+		$clean['group_by'] = ( isset( $input['group_by'] ) && in_array( $input['group_by'], array( 'category', 'year' ), true ) ) ? $input['group_by'] : '';
+
 		// 'office' is accepted although the site-wide select doesn't offer it:
 		// it is a valid per-embed value and resolves like auto site-wide.
 		$fdk_engines           = array_merge( array_keys( self::embed_engine_choices() ), array( 'office' ) );
@@ -601,11 +783,19 @@ class FileDeck_Settings {
 
 		$clean['dl_text'] = isset( $input['dl_text'] ) ? sanitize_text_field( $input['dl_text'] ) : '';
 
-		$clean['accent_color']           = isset( $input['accent_color'] ) ? (string) sanitize_hex_color( $input['accent_color'] ) : '';
-		$clean['surface_color']          = isset( $input['surface_color'] ) ? (string) sanitize_hex_color( $input['surface_color'] ) : '';
-		$clean['text_color']             = isset( $input['text_color'] ) ? (string) sanitize_hex_color( $input['text_color'] ) : '';
-		$clean['color_scheme']           = ( isset( $input['color_scheme'] ) && in_array( $input['color_scheme'], array( 'dark', 'auto' ), true ) ) ? $input['color_scheme'] : '';
-		$clean['style_preset']           = ( isset( $input['style_preset'] ) && in_array( $input['style_preset'], array( 'match-theme', 'minimal', 'bordered', 'compact' ), true ) ) ? $input['style_preset'] : '';
+		// The look has its own screen (FileDeck_Appearance), so this form carries
+		// none of it. A key that did not arrive keeps what is stored: treated as
+		// blank, saving the Display tab would wipe the site's colours.
+		$clean = array_merge(
+			$clean,
+			FileDeck_Library_Options::stored_look(
+				array_merge(
+					array_intersect_key( $existing, array_flip( FileDeck_Library_Options::look_keys() ) ),
+					$input
+				)
+			)
+		);
+
 		$clean['empty_message']          = isset( $input['empty_message'] ) ? sanitize_text_field( $input['empty_message'] ) : '';
 		$clean['empty_filtered_message'] = isset( $input['empty_filtered_message'] ) ? sanitize_text_field( $input['empty_filtered_message'] ) : '';
 		// The empty-state CTA: a customer wrote "kindly let us know?" into the
@@ -623,8 +813,66 @@ class FileDeck_Settings {
 			? $input['filename_link']
 			: $defaults['filename_link'];
 
-		foreach ( array( 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'show_period_filter', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'block_hotlink', 'search_fuzzy', 'seen_markers', 'esp_double_optin', 'retention_enabled', 'offload_enabled' ) as $flag ) {
+		// Document-page details, whitelisted and kept in display order. An
+		// unticked checkbox submits nothing, so the form's hidden marker is what
+		// tells "nothing ticked" (a real answer: no details list) apart from a
+		// save that never carried the field, which keeps what is stored.
+		$fdk_detail_keys = array_keys( FileDeck_Single::detail_options() );
+		if ( isset( $input['single_details'] ) || ! empty( $input['single_details_form'] ) ) {
+			$fdk_chosen              = isset( $input['single_details'] ) ? array_map( 'sanitize_key', (array) $input['single_details'] ) : array();
+			$clean['single_details'] = array_values( array_intersect( $fdk_detail_keys, $fdk_chosen ) );
+		} else {
+			$clean['single_details'] = is_array( $existing['single_details'] )
+				? array_values( array_intersect( $fdk_detail_keys, array_map( 'sanitize_key', $existing['single_details'] ) ) )
+				: $defaults['single_details'];
+		}
+
+		// Its own line rather than a place in the flag list below: unticked
+		// submits nothing, which is "off" — the same rule as those flags.
+		$clean['single_related']      = ! empty( $input['single_related'] ) ? 1 : 0;
+		$clean['hide_document_pages'] = ! empty( $input['hide_document_pages'] ) ? 1 : 0;
+
+		foreach ( array( 'office_previews', 'scan_submissions', 'new_tab', 'enable_preview', 'enable_hovercard', 'enable_copy_link', 'enable_share', 'enable_feedback', 'enable_multi_download', 'pdf_thumbnails', 'image_lightbox', 'search_on_click', 'command_palette', 'ga_events', 'lead_capture', 'download_log', 'expiry_unpublish', 'hide_protected', 'show_page_length', 'show_period_filter', 'show_year_filter', 'show_type_filter', 'show_author_filter', 'folders_open', 'delete_data', 'ocr_enabled', 'notify_downloads', 'watermark_downloads', 'terms_required', 'formgate_enabled', 'botgate_downloads', 'block_hotlink', 'search_fuzzy', 'seen_markers', 'versions_public', 'versions_note_required', 'esp_double_optin', 'retention_enabled', 'offload_enabled', 'listgate_enabled' ) as $flag ) {
 			$clean[ $flag ] = ! empty( $input[ $flag ] ) ? 1 : 0;
+		}
+
+		// Document pages: the preview and the accessible-version request.
+		// Both always render in the Display tab, so an absent checkbox is an
+		// unticked one, like every flag above. The height goes into the
+		// embed's style attribute as a number of pixels; blank or junk falls
+		// back to the default instead of clamping to the minimum.
+		$clean['single_preview']        = ! empty( $input['single_preview'] ) ? 1 : 0;
+		$fdk_preview_h                  = isset( $input['single_preview_height'] ) ? absint( $input['single_preview_height'] ) : 0;
+		$clean['single_preview_height'] = $fdk_preview_h ? max( 200, min( 4000, $fdk_preview_h ) ) : $defaults['single_preview_height'];
+		$clean['format_requests']       = ! empty( $input['format_requests'] ) ? 1 : 0;
+		$fdk_fr_emails                  = array();
+		foreach ( explode( ',', isset( $input['format_requests_email'] ) ? (string) $input['format_requests_email'] : '' ) as $fdk_addr ) {
+			$fdk_addr = sanitize_email( trim( $fdk_addr ) );
+			if ( is_email( $fdk_addr ) ) {
+				$fdk_fr_emails[] = $fdk_addr;
+			}
+		}
+		$clean['format_requests_email'] = implode( ', ', array_unique( $fdk_fr_emails ) );
+
+		// Share menu targets, whitelisted against the registry and kept in
+		// registry order (that is the menu order). Nothing ticked is a valid
+		// answer — it means "the button, with nothing behind it", which the
+		// renderer treats as off.
+		$share_chosen = isset( $input['share_networks'] ) ? array_map( 'sanitize_key', (array) $input['share_networks'] ) : array();
+		if ( class_exists( 'FileDeck_Share' ) ) {
+			$clean['share_networks'] = array_values( array_intersect( FileDeck_Share::network_keys(), $share_chosen ) );
+		} elseif ( isset( $input['share_networks'] ) ) {
+			// Free build / Pro absent, but a value was submitted (a programmatic
+			// save): keep it, since nothing here can validate it.
+			$clean['share_networks'] = array_values( $share_chosen );
+		} else {
+			// Free build / Pro absent and a plain form save: the checkboxes are
+			// not rendered, so preserve what is stored rather than wiping a
+			// Pro site's choice the day its licence lapses.
+			$stored                  = get_option( self::OPTION, array() );
+			$clean['share_networks'] = ( is_array( $stored ) && isset( $stored['share_networks'] ) && is_array( $stored['share_networks'] ) )
+				? array_values( array_map( 'sanitize_key', $stored['share_networks'] ) )
+				: $defaults['share_networks'];
 		}
 
 		// Lead webhook: POST target for captured leads. Require https so lead
@@ -666,6 +914,15 @@ class FileDeck_Settings {
 		// Access-denied experience.
 		$clean['denied_message'] = isset( $input['denied_message'] ) ? wp_kses_post( trim( (string) $input['denied_message'] ) ) : '';
 		$clean['denied_page']    = isset( $input['denied_page'] ) ? absint( $input['denied_page'] ) : 0;
+		$clean['sign_in_link']   = ( isset( $input['sign_in_link'] ) && in_array( $input['sign_in_link'], array( 'redirect', 'never' ), true ) ) ? $input['sign_in_link'] : 'auto';
+
+		// An outside sign-in page. {redirect} is kept through esc_url_raw() by
+		// swapping it out first: the braces are not URL characters.
+		$login_url = isset( $input['member_login_url'] ) ? trim( (string) $input['member_login_url'] ) : '';
+		$login_url = esc_url_raw( str_replace( '{redirect}', 'FDKREDIRECTFDK', $login_url ), array( 'http', 'https' ) );
+		$clean['member_login_url']   = str_replace( 'FDKREDIRECTFDK', '{redirect}', $login_url );
+		$clean['member_login_label'] = isset( $input['member_login_label'] ) ? sanitize_text_field( (string) $input['member_login_label'] ) : '';
+		$clean['member_fields']      = isset( $input['member_fields'] ) ? implode( "\n", array_slice( array_filter( array_map( 'sanitize_text_field', preg_split( '/[\r\n]+/', (string) $input['member_fields'] ) ) ), 0, 50 ) ) : '';
 
 		// Synonym groups: one group per line, members comma-separated. Stored as
 		// typed so the admin sees their own list back; parsed on read.
@@ -759,11 +1016,22 @@ class FileDeck_Settings {
 		$submitted_turnstile       = isset( $input['turnstile_secret'] ) ? sanitize_text_field( trim( (string) $input['turnstile_secret'] ) ) : '';
 		$clean['turnstile_secret'] = '' !== $submitted_turnstile ? $submitted_turnstile : (string) $existing['turnstile_secret'];
 
+		// Google reCAPTCHA as the alternative provider, on exactly the same
+		// terms. An unrecognised provider collapses to Turnstile rather than to
+		// "no provider": the gate would otherwise fail open on a typo.
+		$captcha_provider          = isset( $input['captcha_provider'] ) ? sanitize_key( $input['captcha_provider'] ) : '';
+		$clean['captcha_provider'] = in_array( $captcha_provider, array( 'turnstile', 'recaptcha' ), true ) ? $captcha_provider : 'turnstile';
+		$clean['recaptcha_site_key'] = isset( $input['recaptcha_site_key'] ) ? sanitize_text_field( trim( (string) $input['recaptcha_site_key'] ) ) : '';
+		$submitted_recaptcha       = isset( $input['recaptcha_secret'] ) ? sanitize_text_field( trim( (string) $input['recaptcha_secret'] ) ) : '';
+		$clean['recaptcha_secret'] = '' !== $submitted_recaptcha ? $submitted_recaptcha : (string) $existing['recaptcha_secret'];
+
 		// Mailing-list push: provider whitelisted, list id plain text, API key in
 		// the non-autoloaded secrets option (never echoed back into the form).
 		$esp_provider          = isset( $input['esp_provider'] ) ? sanitize_key( $input['esp_provider'] ) : '';
 		$clean['esp_provider'] = in_array( $esp_provider, array( 'mailchimp', 'brevo' ), true ) ? $esp_provider : '';
 		$clean['esp_list_id']  = isset( $input['esp_list_id'] ) ? sanitize_text_field( trim( (string) $input['esp_list_id'] ) ) : '';
+		// Anything but an explicit 'typed' is the safer emailed-link proof.
+		$clean['listgate_verify'] = isset( $input['listgate_verify'] ) && 'typed' === $input['listgate_verify'] ? 'typed' : 'email';
 		if ( ! empty( $input['esp_api_key_clear'] ) ) {
 			self::set_secret( 'esp_api_key', '' );
 		} else {
@@ -781,15 +1049,31 @@ class FileDeck_Settings {
 			// Pinned by the server — ignore any submitted value entirely.
 			$endpoint = '';
 		} else {
-			$endpoint = isset( $input['ocr_endpoint'] ) ? esc_url_raw( trim( (string) $input['ocr_endpoint'] ) ) : '';
-			if ( $endpoint && 0 !== strpos( $endpoint, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_ocr_endpoint', false ) ) {
-				$endpoint = $prev_endpoint;
+			$submitted = isset( $input['ocr_endpoint'] ) ? trim( (string) $input['ocr_endpoint'] ) : '';
+			$unwrapped = self::unwrap_redirect_url( $submitted );
+			$endpoint  = untrailingslashit( esc_url_raw( $unwrapped ) );
+			$rejected  = '';
+			// The service is addressed as <base>/v1/ocr, so a query string or
+			// fragment can only mean a pasted link that isn't the service.
+			if ( $endpoint && ( '' !== (string) wp_parse_url( $endpoint, PHP_URL_QUERY ) || '' !== (string) wp_parse_url( $endpoint, PHP_URL_FRAGMENT ) ) ) {
+				$rejected = __( 'The OCR Service URL was not saved: it contains a query string (?…), so it looks like a link to another page rather than the service’s address. Enter just the service address, for example https://ocr.example.com.', 'filedeck' );
+			} elseif ( $endpoint && 0 !== strpos( $endpoint, 'https://' ) && ! apply_filters( 'filedeck_allow_insecure_ocr_endpoint', false ) ) {
+				$rejected = __( 'The OCR Service URL was not saved: it must start with https:// so documents are never sent unencrypted.', 'filedeck' );
+			} elseif ( $endpoint && ! self::endpoint_public( $endpoint ) && ! apply_filters( 'filedeck_allow_private_ocr_endpoint', false ) ) {
+				// SSRF guard: never store an endpoint that resolves to an internal or
+				// reserved host — otherwise a document (and the OCR key) could be
+				// POSTed to loopback, link-local metadata, or a private-network service.
+				$rejected = __( 'The OCR Service URL was not saved: its address could not be found, or it points at a private or internal network.', 'filedeck' );
 			}
-			// SSRF guard: never store an endpoint that resolves to an internal or
-			// reserved host — otherwise a document (and the OCR key) could be POSTed
-			// to loopback, link-local metadata, or a private-network service.
-			if ( $endpoint && ! self::endpoint_public( $endpoint ) && ! apply_filters( 'filedeck_allow_private_ocr_endpoint', false ) ) {
+			if ( '' !== $rejected ) {
+				self::ocr_endpoint_notice( $rejected );
 				$endpoint = $prev_endpoint;
+			} elseif ( $unwrapped !== $submitted && $endpoint !== $prev_endpoint ) {
+				self::ocr_endpoint_notice(
+					/* translators: %s: the OCR service URL that was saved */
+					sprintf( __( 'The pasted Service URL was an email redirect link, so FileDeck saved the address inside it instead: %s', 'filedeck' ), $endpoint ),
+					'warning'
+				);
 			}
 		}
 		$clean['ocr_endpoint'] = $endpoint;
@@ -798,14 +1082,19 @@ class FileDeck_Settings {
 		// is never rendered back), so it isn't exposed in page source. Ignored
 		// entirely when the key is pinned from the server.
 		if ( ! self::ocr_locked( 'key' ) ) {
-			$submitted_key    = isset( $input['ocr_key'] ) ? sanitize_text_field( $input['ocr_key'] ) : '';
-			self::set_secret( 'ocr_key', '' !== $submitted_key ? $submitted_key : (string) $existing['ocr_key'] );
+			if ( ! empty( $input['ocr_key_clear'] ) ) {
+				// Back to the OCR included with the license.
+				self::set_secret( 'ocr_key', '' );
+			} else {
+				$submitted_key = isset( $input['ocr_key'] ) ? sanitize_text_field( $input['ocr_key'] ) : '';
+				self::set_secret( 'ocr_key', '' !== $submitted_key ? $submitted_key : (string) $existing['ocr_key'] );
+			}
 		}
 		$clean['ocr_key'] = ''; // Stored in the non-autoloaded secrets option (or pinned).
 
 		// AI tier (semantic embeddings). Off by default; opt-in.
 		$ai_mode          = isset( $input['ai_mode'] ) ? (string) $input['ai_mode'] : 'off';
-		$clean['ai_mode'] = in_array( $ai_mode, array( 'off', 'byok', 'managed' ), true ) ? $ai_mode : 'off';
+		$clean['ai_mode'] = in_array( $ai_mode, array( 'off', 'byok', 'managed', 'site' ), true ) ? $ai_mode : 'off';
 
 		$ai_provider          = isset( $input['ai_provider'] ) ? sanitize_key( $input['ai_provider'] ) : 'openai';
 		$clean['ai_provider'] = in_array( $ai_provider, array( 'openai', 'voyage' ), true ) ? $ai_provider : 'openai';
@@ -931,9 +1220,16 @@ class FileDeck_Settings {
 			'approval_gate',
 			'block_hotlink',
 			'botgate_downloads',
+			'captcha_provider',
+			'recaptcha_secret',
+			'recaptcha_site_key',
 			'search_fuzzy',
 			'denied_message',
 			'denied_page',
+			'sign_in_link',
+			'member_login_url',
+			'member_login_label',
+			'member_fields',
 			'seen_markers',
 			'search_synonyms',
 			'digest_frequency',
@@ -956,6 +1252,8 @@ class FileDeck_Settings {
 			'ip_rules',
 			'lead_capture',
 			'lead_webhook',
+			'listgate_enabled',
+			'listgate_verify',
 			'log_anonymize_ip',
 			'log_retention_days',
 			'notify_downloads',
@@ -964,17 +1262,21 @@ class FileDeck_Settings {
 			'ocr_enabled',
 			'ocr_endpoint',
 			'ocr_key',
+			'office_previews',
 			'offload_enabled',
 			'pdf_thumbnails',
 			'quota_roles',
 			'quota_visitor',
 			'retention_enabled',
+			'scan_submissions',
 			'subscriptions',
 			'terms_required',
 			'terms_text',
 			'turnstile_secret',
 			'turnstile_site_key',
 			'verify_downloads',
+			'versions_note_required',
+			'versions_public',
 			'watermark_downloads',
 		);
 	}
@@ -1023,10 +1325,26 @@ class FileDeck_Settings {
 			echo '<div class="notice notice-info inline" style="margin:.5em 0;"><p style="margin-bottom:.4em;"><strong>';
 			echo esc_html__( 'To go live, Ask this library needs all three of these — save after each change and this list updates:', 'filedeck' );
 			echo '</strong></p><ul style="margin:.2em 0 .2em 1.4em;list-style:disc;">';
-			printf( '<li>%s %s</li>', wp_kses_post( $mark( $embeddings ) ), esc_html__( 'AI semantic search configured — on the “AI search” tab, set “AI mode” to “Use my own API key” and add an embedding API key.', 'filedeck' ) );
-			printf( '<li>%s %s</li>', wp_kses_post( $mark( $chat ) ), esc_html__( 'A chat provider API key added (Chat API key, below).', 'filedeck' ) );
+			printf( '<li>%s %s</li>', wp_kses_post( $mark( $embeddings ) ), esc_html__( 'AI semantic search configured — on the “AI search” tab, set “AI mode” to “Use my own API key” and add an embedding API key, or (WordPress 7.2 and later) to “Use this site’s AI connection”.', 'filedeck' ) );
+			printf( '<li>%s %s</li>', wp_kses_post( $mark( $chat ) ), esc_html__( 'A chat provider ready: a Chat API key below, or “This site’s AI connection” as the chat provider when an AI provider is connected to WordPress itself.', 'filedeck' ) );
 			printf( '<li>%s %s</li>', wp_kses_post( $mark( $enabled ) ), esc_html__( '“Allow the widget on the front end” turned on (above).', 'filedeck' ) );
 			echo '</ul></div>';
+		}
+		// "Live" above is judged from settings alone; this is what the provider
+		// actually said the last time it was asked and refused.
+		$failed = ( $chat && method_exists( 'FileDeck_Chat', 'last_error' ) ) ? FileDeck_Chat::last_error() : null;
+		if ( $failed ) {
+			echo '<div class="notice notice-error inline" style="margin:.5em 0;"><p><strong>';
+			echo esc_html(
+				sprintf(
+					/* translators: %s: how long ago, e.g. "5 mins" */
+					__( 'The last AI request failed %s ago, and none has succeeded since:', 'filedeck' ),
+					human_time_diff( (int) $failed['time'] )
+				)
+			);
+			echo '</strong> ' . esc_html( $failed['message'] ) . '</p><p>';
+			echo esc_html__( 'Visitors who ask a question see “The answer service is unavailable right now”. Check the chat API key and model below; this notice clears after the next AI request that succeeds.', 'filedeck' );
+			echo '</p></div>';
 		}
 		return ob_get_clean();
 	}
@@ -1054,7 +1372,7 @@ class FileDeck_Settings {
 		$map = array(
 			array(
 				'title' => __( 'Library', 'filedeck' ),
-				'slugs' => array( 'display', 'features', 'publish' ),
+				'slugs' => array( 'display', 'features', 'office-previews', 'publish' ),
 			),
 			array(
 				'title' => __( 'Search', 'filedeck' ),
@@ -1070,7 +1388,7 @@ class FileDeck_Settings {
 			),
 			array(
 				'title' => __( 'Privacy & data', 'filedeck' ),
-				'slugs' => array( 'privacy', 'data' ),
+				'slugs' => array( 'privacy', 'sso', 'data' ),
 			),
 		);
 
@@ -1125,37 +1443,39 @@ class FileDeck_Settings {
 			$fdk_tabs['data'] = __( 'Data', 'filedeck' );
 			?>
 			<div class="fdk-settings">
-				<nav class="fdk-tab-nav" role="tablist" aria-label="<?php esc_attr_e( 'FileDeck settings sections', 'filedeck' ); ?>">
-					<?php
-					$fdk_first = true;
-					foreach ( self::grouped_tabs( $fdk_tabs ) as $fdk_group ) :
-						?>
-						<div class="fdk-nav-group" role="presentation">
-							<?php
-							/*
-							 * The group heading is visual grouping only, so it is
-							 * hidden from assistive tech: keeping the tablist's
-							 * children as tabs preserves the ARIA tab pattern, and
-							 * the tab names ("Scanned OCR", "AI Index") already say
-							 * what they are without it.
-							 */
+				<div class="fdk-settings-side">
+					<nav class="fdk-tab-nav" role="tablist" aria-label="<?php esc_attr_e( 'FileDeck settings sections', 'filedeck' ); ?>">
+						<?php
+						$fdk_first = true;
+						foreach ( self::grouped_tabs( $fdk_tabs ) as $fdk_group ) :
 							?>
-							<span class="fdk-nav-group-title" aria-hidden="true"><?php echo esc_html( $fdk_group['title'] ); ?></span>
-							<?php foreach ( $fdk_group['tabs'] as $fdk_slug => $fdk_label ) : ?>
-								<a href="#fdk-panel-<?php echo esc_attr( $fdk_slug ); ?>" class="fdk-nav-tab<?php echo $fdk_first ? ' is-current' : ''; ?>" role="tab" data-fdk-tab="<?php echo esc_attr( $fdk_slug ); ?>" aria-selected="<?php echo $fdk_first ? 'true' : 'false'; ?>"><?php echo esc_html( $fdk_label ); ?></a>
-								<?php $fdk_first = false; ?>
-							<?php endforeach; ?>
-						</div>
-					<?php endforeach; ?>
-				</nav>
+							<div class="fdk-nav-group" role="presentation">
+								<?php
+								/*
+								 * The group heading is visual grouping only, so it is
+								 * hidden from assistive tech: keeping the tablist's
+								 * children as tabs preserves the ARIA tab pattern, and
+								 * the tab names ("Scanned OCR", "AI Index") already say
+								 * what they are without it.
+								 */
+								?>
+								<span class="fdk-nav-group-title" aria-hidden="true"><?php echo esc_html( $fdk_group['title'] ); ?></span>
+								<?php foreach ( $fdk_group['tabs'] as $fdk_slug => $fdk_label ) : ?>
+									<a href="#fdk-panel-<?php echo esc_attr( $fdk_slug ); ?>" class="fdk-nav-tab<?php echo $fdk_first ? ' is-current' : ''; ?>" role="tab" data-fdk-tab="<?php echo esc_attr( $fdk_slug ); ?>" aria-selected="<?php echo $fdk_first ? 'true' : 'false'; ?>"><?php echo esc_html( $fdk_label ); ?></a>
+									<?php $fdk_first = false; ?>
+								<?php endforeach; ?>
+							</div>
+						<?php endforeach; ?>
+					</nav>
 
-				<?php
-				/**
-				 * After the settings tab nav. The free build lists the sections
-				 * the paid tiers add here; premium modules may use it too.
-				 */
-				do_action( 'filedeck_settings_nav_after' );
-				?>
+					<?php
+					/**
+					 * After the settings tab nav. The free build lists the sections
+					 * the paid tiers add here; premium modules may use it too.
+					 */
+					do_action( 'filedeck_settings_nav_after' );
+					?>
+				</div>
 
 				<div class="fdk-settings-body">
 
@@ -1176,6 +1496,17 @@ class FileDeck_Settings {
 								<option value="gallery" <?php selected( $s['layout'], 'gallery' ); ?>><?php esc_html_e( 'Gallery (large thumbnails)', 'filedeck' ); ?></option>
 								<option value="folders" <?php selected( $s['layout'], 'folders' ); ?>><?php esc_html_e( 'Folders', 'filedeck' ); ?></option>
 							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="fdk-group-by"><?php esc_html_e( 'Group by', 'filedeck' ); ?></label></th>
+						<td>
+							<select id="fdk-group-by" name="<?php echo esc_attr( self::OPTION ); ?>[group_by]">
+								<option value="" <?php selected( $s['group_by'], '' ); ?>><?php esc_html_e( 'Nothing — one continuous library', 'filedeck' ); ?></option>
+								<option value="category" <?php selected( $s['group_by'], 'category' ); ?>><?php esc_html_e( 'Category — a titled section per category', 'filedeck' ); ?></option>
+								<option value="year" <?php selected( $s['group_by'], 'year' ); ?>><?php esc_html_e( 'Year — a titled section per year, newest first', 'filedeck' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'Category sections follow the category Folder order, then alphabetical; documents without a category go last under “Other”. Year sections go newest first, by each document’s date. One search box and one set of filters cover every section. Applies to the table, grid and gallery layouts (folders already groups). Per library: group_by="category" or group_by="year" on the shortcode.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -1230,52 +1561,10 @@ class FileDeck_Settings {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="fdk-accent"><?php esc_html_e( 'Accent color', 'filedeck' ); ?></label></th>
+						<th scope="row"><?php esc_html_e( 'Look and feel', 'filedeck' ); ?></th>
 						<td>
-							<input type="text" id="fdk-accent" class="regular-text"
-								name="<?php echo esc_attr( self::OPTION ); ?>[accent_color]"
-								value="<?php echo esc_attr( $s['accent_color'] ); ?>" placeholder="#2271b1" />
-							<p class="description"><?php esc_html_e( 'Buttons, links and active states — usually the only colour you need to set for FileDeck to look at home.', 'filedeck' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="fdk-style-preset"><?php esc_html_e( 'Style preset', 'filedeck' ); ?></label></th>
-						<td>
-							<select id="fdk-style-preset" name="<?php echo esc_attr( self::OPTION ); ?>[style_preset]">
-								<option value="" <?php selected( $s['style_preset'], '' ); ?>><?php esc_html_e( 'Default', 'filedeck' ); ?></option>
-								<option value="match-theme" <?php selected( $s['style_preset'], 'match-theme' ); ?>><?php esc_html_e( 'Match my theme (inherit theme colours)', 'filedeck' ); ?></option>
-								<option value="minimal" <?php selected( $s['style_preset'], 'minimal' ); ?>><?php esc_html_e( 'Minimal (no card border or shadow)', 'filedeck' ); ?></option>
-								<option value="bordered" <?php selected( $s['style_preset'], 'bordered' ); ?>><?php esc_html_e( 'Bordered (stronger lines)', 'filedeck' ); ?></option>
-								<option value="compact" <?php selected( $s['style_preset'], 'compact' ); ?>><?php esc_html_e( 'Compact (dense rows)', 'filedeck' ); ?></option>
-							</select>
-							<p class="description"><?php esc_html_e( '“Match my theme” pulls colours from your theme — block themes plus Astra, Kadence, GeneratePress, OceanWP, Blocksy, Neve and more. An inherited colour too faint to read is swapped for your theme’s text colour. Presets only re-point colours — they compose with the accent and scheme.', 'filedeck' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="fdk-color-scheme"><?php esc_html_e( 'Colour scheme', 'filedeck' ); ?></label></th>
-						<td>
-							<select id="fdk-color-scheme" name="<?php echo esc_attr( self::OPTION ); ?>[color_scheme]">
-								<option value="" <?php selected( $s['color_scheme'], '' ); ?>><?php esc_html_e( 'Light', 'filedeck' ); ?></option>
-								<option value="dark" <?php selected( $s['color_scheme'], 'dark' ); ?>><?php esc_html_e( 'Dark', 'filedeck' ); ?></option>
-								<option value="auto" <?php selected( $s['color_scheme'], 'auto' ); ?>><?php esc_html_e( 'Auto (follow the visitor’s device)', 'filedeck' ); ?></option>
-							</select>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="fdk-surface"><?php esc_html_e( 'Surface colour', 'filedeck' ); ?></label></th>
-						<td>
-							<input type="text" id="fdk-surface" class="regular-text"
-								name="<?php echo esc_attr( self::OPTION ); ?>[surface_color]"
-								value="<?php echo esc_attr( $s['surface_color'] ); ?>" placeholder="#ffffff" />
-							<p class="description"><?php esc_html_e( 'Card and control background. Leave blank for the theme/scheme default; tints and hairlines derive from it automatically.', 'filedeck' ); ?></p>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><label for="fdk-text-color"><?php esc_html_e( 'Text colour', 'filedeck' ); ?></label></th>
-						<td>
-							<input type="text" id="fdk-text-color" class="regular-text"
-								name="<?php echo esc_attr( self::OPTION ); ?>[text_color]"
-								value="<?php echo esc_attr( $s['text_color'] ); ?>" placeholder="#0f172a" />
+							<a class="button" href="<?php echo esc_url( FileDeck_Appearance::url() ); ?>"><?php esc_html_e( 'Open Appearance', 'filedeck' ); ?></a>
+							<p class="description"><?php esc_html_e( 'Style, colours, corners, spacing and font have their own screen, with a live preview of your library.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -1332,6 +1621,61 @@ class FileDeck_Settings {
 								<option value="none" <?php selected( $s['filename_link'], 'none' ); ?>><?php esc_html_e( 'Filename: plain text', 'filedeck' ); ?></option>
 								<option value="download" <?php selected( $s['filename_link'], 'download' ); ?>><?php esc_html_e( 'Filename: direct download', 'filedeck' ); ?></option>
 							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Hide document pages', 'filedeck' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[hide_document_pages]" value="1" <?php checked( ! empty( $s['hide_document_pages'] ) ); ?> /> <?php esc_html_e( 'Keep each document’s own page out of search engines and your site’s search', 'filedeck' ); ?></label>
+							<p class="description"><?php esc_html_e( 'For a library without a page per file. Search engines are asked not to list document pages, they leave the sitemap, your site’s search stops showing them, and library titles, the document widgets and quick search link to the file instead. Outside a library, a document behind a download form or check keeps its page link, since the form is on the page. The pages still open for anyone with a link, so links you have already shared keep working.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Document pages', 'filedeck' ); ?></th>
+						<td>
+							<fieldset>
+								<legend class="screen-reader-text"><?php esc_html_e( 'Details listed on each document’s own page', 'filedeck' ); ?></legend>
+								<input type="hidden" name="<?php echo esc_attr( self::OPTION ); ?>[single_details_form]" value="1" />
+								<?php foreach ( FileDeck_Single::detail_options() as $fdk_key => $fdk_label ) : ?>
+									<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[single_details][]" value="<?php echo esc_attr( $fdk_key ); ?>" <?php checked( in_array( $fdk_key, (array) $s['single_details'], true ) ); ?> /> <?php echo esc_html( $fdk_label ); ?></label><br />
+								<?php endforeach; ?>
+								<p class="description"><?php esc_html_e( 'What each document’s own page lists above its Download button. The file type and size always show. Details a document doesn’t have are skipped, and “Updated” appears only once a document has changed since it was published.', 'filedeck' ); ?></p>
+							</fieldset>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Document preview', 'filedeck' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[single_preview]" value="1" <?php checked( $s['single_preview'], 1 ); ?> /> <?php esc_html_e( 'Show the document itself on its page, under the details', 'filedeck' ); ?></label>
+							<p>
+								<label for="fdk-single-preview-height"><?php esc_html_e( 'Height', 'filedeck' ); ?></label>
+								<input type="number" min="200" max="4000" step="10" class="small-text" id="fdk-single-preview-height"
+									name="<?php echo esc_attr( self::OPTION ); ?>[single_preview_height]"
+									value="<?php echo esc_attr( (string) $s['single_preview_height'] ); ?>" />
+								<?php esc_html_e( 'pixels', 'filedeck' ); ?>
+							</p>
+							<p class="description"><?php esc_html_e( 'The same viewer as the Document Embed block, with the Document viewer chosen under Features: every file type an embed can show previews here. A visitor who may not open a document sees no preview, and neither does one a download gate would stop (lead capture, terms, form or bot check, a download limit), nor anyone for a view-only or watermarked document. Other file types keep just their Download button.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Accessible versions', 'filedeck' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[format_requests]" value="1" <?php checked( $s['format_requests'], 1 ); ?> /> <?php esc_html_e( 'Offer a “Request an accessible version” link on document pages', 'filedeck' ); ?></label>
+							<p>
+								<label for="fdk-format-requests-email"><?php esc_html_e( 'Send requests to', 'filedeck' ); ?></label>
+								<input type="text" class="regular-text" id="fdk-format-requests-email"
+									name="<?php echo esc_attr( self::OPTION ); ?>[format_requests_email]"
+									value="<?php echo esc_attr( (string) $s['format_requests_email'] ); ?>"
+									placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" />
+							</p>
+							<p class="description"><?php esc_html_e( 'Visitors who can open a document can ask for it as an accessible PDF, in large print, as plain text, as a Word document, as audio or in another format, leaving their name and email. Each request is emailed to the address above (blank: the site admin email; separate several with commas) and listed under Documents → Format requests.', 'filedeck' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Related documents', 'filedeck' ); ?></th>
+						<td>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[single_related]" value="1" <?php checked( ! empty( $s['single_related'] ) ); ?> /> <?php esc_html_e( 'List related documents at the end of each document page', 'filedeck' ); ?></label>
+							<p class="description"><?php esc_html_e( 'Documents in the same category come first, then documents with the same tag. Visitors only see documents they can open.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -1395,6 +1739,9 @@ class FileDeck_Settings {
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[new_tab]" value="1" <?php checked( $s['new_tab'], 1 ); ?> /> <?php esc_html_e( 'Open downloads in a new tab', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_page_length]" value="1" <?php checked( $s['show_page_length'], 1 ); ?> /> <?php esc_html_e( 'Show a “documents per page” dropdown above libraries', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_period_filter]" value="1" <?php checked( $s['show_period_filter'], 1 ); ?> /> <?php esc_html_e( 'Show a “date added” filter (Any time / Past week / month / 3 months / year)', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_year_filter]" value="1" <?php checked( $s['show_year_filter'], 1 ); ?> /> <?php esc_html_e( 'Show a “year” filter listing the years the library’s documents span (for minutes, newsletters and reports filed by year)', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_type_filter]" value="1" <?php checked( $s['show_type_filter'], 1 ); ?> /> <?php esc_html_e( 'Show a “file type” filter listing the kinds of file the library holds (PDF, Word, Excel, images…), with a count beside each', 'filedeck' ); ?></label><br />
+								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[show_author_filter]" value="1" <?php checked( $s['show_author_filter'], 1 ); ?> /> <?php esc_html_e( 'Show an “author” filter listing the display names of the people who added the documents', 'filedeck' ); ?></label><br />
 								<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[folders_open]" value="1" <?php checked( $s['folders_open'], 1 ); ?> /> <?php esc_html_e( 'Folders layout: folders start open', 'filedeck' ); ?></label>
 							</fieldset>
 						</td>
@@ -1431,7 +1778,7 @@ class FileDeck_Settings {
 					<tr>
 						<th scope="row"><?php esc_html_e( 'On uninstall', 'filedeck' ); ?></th>
 						<td>
-							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[delete_data]" value="1" <?php checked( $s['delete_data'], 1 ); ?> /> <?php esc_html_e( 'Delete all documents, categories, tags, and leads when the plugin is uninstalled', 'filedeck' ); ?></label>
+							<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION ); ?>[delete_data]" value="1" <?php checked( $s['delete_data'], 1 ); ?> /> <?php esc_html_e( 'Delete all documents, categories, tags, leads, and format requests when the plugin is uninstalled', 'filedeck' ); ?></label>
 							<p class="description"><?php esc_html_e( 'Off by default — your documents are kept if you remove the plugin. Uploaded files always stay in the Media Library.', 'filedeck' ); ?></p>
 						</td>
 					</tr>
@@ -1480,11 +1827,14 @@ class FileDeck_Settings {
 	margin-top: 1.5em;
 }
 
-.fdk-settings.fdk-has-tabs .fdk-tab-nav {
-	display: block;
+/* One wrapper for the rail and whatever hooks in under it: a third child of
+   this grid drops the form into the 12.5rem column. */
+.fdk-settings.fdk-has-tabs .fdk-settings-side {
 	position: sticky;
 	top: 46px;
 }
+
+.fdk-settings.fdk-has-tabs .fdk-tab-nav { display: block; }
 
 .fdk-nav-group + .fdk-nav-group { margin-top: 1.1em; }
 
@@ -1533,11 +1883,33 @@ class FileDeck_Settings {
 	.fdk-settings.fdk-has-tabs {
 		display: block;
 	}
-	.fdk-settings.fdk-has-tabs .fdk-tab-nav {
+	.fdk-settings.fdk-has-tabs .fdk-settings-side {
 		position: static;
 		margin-bottom: 1.5em;
 	}
 }
+/* Tier labels beside a setting's name ("AI tier"). The class is shared with the
+   front-end filter chips, but filedeck.css is not enqueued on this screen — so
+   until now these had no styling anywhere and rendered as plain text run on to
+   the heading, which read as part of the setting's name. Admin micro-type, in
+   the same vocabulary as the nav group titles above. */
+.fdk-settings .fdk-chip {
+	display: inline-block;
+	margin-left: .5em;
+	padding: .1em .5em;
+	border: 1px solid rgba(30, 64, 175, .2);
+	border-radius: 3px;
+	background: var(--fdk-blue-50, #eff6ff);
+	color: var(--fdk-admin-accent, #1e40af);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: .05em;
+	line-height: 1.7;
+	text-transform: uppercase;
+	vertical-align: 2px;
+	white-space: nowrap;
+}
+
 CSS;
 	}
 
@@ -1610,6 +1982,20 @@ CSS;
 		try { initial = window.localStorage.getItem( 'fdkSettingsTab' ) || ''; } catch ( e ) {}
 	}
 	if ( initial ) { activate( initial, false ); }
+} )();
+// A provider select carrying data-fdk-model-defaults keeps its model field's
+// placeholder on THAT provider's default, so the hint never names another
+// provider's model (which is what an owner copies into the box).
+( function () {
+	document.querySelectorAll( 'select[data-fdk-model-defaults]' ).forEach( function ( select ) {
+		var input = document.getElementById( select.getAttribute( 'data-fdk-model-input' ) || '' );
+		var defaults;
+		try { defaults = JSON.parse( select.getAttribute( 'data-fdk-model-defaults' ) ); } catch ( e ) { return; }
+		if ( ! input || ! defaults ) { return; }
+		select.addEventListener( 'change', function () {
+			if ( defaults[ select.value ] ) { input.placeholder = defaults[ select.value ]; }
+		} );
+	} );
 } )();
 JS;
 	}

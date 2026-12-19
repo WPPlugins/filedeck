@@ -93,6 +93,13 @@ class FileDeck_Embed {
 
 		$options = array();
 		foreach ( $ids as $pid ) {
+			// Whoever can open Elementor sees this list, so only documents
+			// they may read in wp-admin (map_read_post(): edit_post, or the
+			// library's own can_view()). A Contributor building their own
+			// draft must not read every client area's titles here.
+			if ( ! current_user_can( 'read_post', $pid ) ) {
+				continue;
+			}
 			$type            = strtoupper( (string) get_post_meta( $pid, '_filedeck_file_type', true ) );
 			$title           = get_the_title( $pid );
 			$options[ $pid ] = '' !== $type ? $title . ' (' . $type . ')' : $title;
@@ -115,6 +122,7 @@ class FileDeck_Embed {
 			FILEDECK_VERSION,
 			true
 		);
+		wp_set_script_translations( 'filedeck-embed-block', 'filedeck', FILEDECK_DIR . 'languages' );
 		wp_localize_script(
 			'filedeck-embed-block',
 			'filedeckEmbed',
@@ -123,61 +131,18 @@ class FileDeck_Embed {
 			)
 		);
 
-		register_block_type(
-			'filedeck/embed',
-			array(
-				'api_version'     => 2,
-				'editor_script'   => 'filedeck-embed-block',
-				'render_callback' => array( __CLASS__, 'render' ),
-				'attributes'      => array(
-					'id'         => array(
-						'type'    => 'number',
-						'default' => 0,
-					),
-					'title'      => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'height'     => array(
-						'type'    => 'number',
-						'default' => 600,
-					),
-					'width'      => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'engine'     => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'mode'       => array(
-						'type'    => 'string',
-						'default' => '',
-					),
-					'download'   => array(
-						'type'    => 'boolean',
-						'default' => false,
-					),
-					'fullscreen' => array(
-						'type'    => 'boolean',
-						'default' => true,
-					),
-					'showTitle'  => array(
-						'type'    => 'boolean',
-						'default' => false,
-					),
-				),
-			)
-		);
+		// Metadata (attributes, title, description, keywords) in block.json,
+		// read by wordpress.org's block listing — see FileDeck_Block::register().
+		register_block_type( FILEDECK_DIR . 'includes/blocks/embed', array( 'render_callback' => array( __CLASS__, 'render' ) ) );
 	}
 
 	/**
 	 * Render the embed.
 	 *
 	 * Accepts both shortcode attributes ([filedeck_embed id="12" height="600"
-	 * width="80%" engine="google" download="1" fullscreen="0" title="1"]) and
-	 * block attributes (id, height, width, engine, download, fullscreen,
-	 * showTitle).
+	 * width="80%" engine="google" download="1" fullscreen="0" title="1"
+	 * page="3"]) and block attributes (id, height, width, engine, download,
+	 * fullscreen, showTitle, page).
 	 *
 	 * @param array $atts Shortcode/block attributes.
 	 * @return string
@@ -195,6 +160,9 @@ class FileDeck_Embed {
 				'title'      => '',
 				// Block passes showTitle; the shortcode uses title="1".
 				'showTitle'  => false,
+				// A PDF's starting page (the pdf.js viewer, and the browsers'
+				// own viewers through #page=N).
+				'page'       => 0,
 			),
 			is_array( $atts ) ? $atts : array(),
 			'filedeck_embed'
@@ -219,6 +187,7 @@ class FileDeck_Embed {
 				'download'   => self::att_on( $atts['download'] ),
 				'fullscreen' => self::att_on( $atts['fullscreen'] ),
 				'title'      => $show_title,
+				'page'       => (int) $atts['page'],
 			)
 		);
 	}

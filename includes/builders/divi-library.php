@@ -77,17 +77,14 @@ class FileDeck_Divi_Library extends ET_Builder_Module {
 	 */
 	public function render( $attrs, $content = null, $render_slug = '' ) {
 		unset( $attrs, $content, $render_slug );
-		$atts = array();
-		foreach ( array(
-			'fdk_layout'   => 'layout',
-			'fdk_category' => 'category',
-			'fdk_scheme'   => 'scheme',
-		) as $prop => $att ) {
-			if ( ! empty( $this->props[ $prop ] ) ) {
-				$atts[ $att ] = sanitize_text_field( (string) $this->props[ $prop ] );
+		// One map, in FileDeck_Builders — see the note there.
+		$values = array();
+		foreach ( FileDeck_Builders::LIBRARY_FIELDS as $field ) {
+			if ( isset( $this->props[ 'fdk_' . $field ] ) ) {
+				$values[ $field ] = $this->props[ 'fdk_' . $field ];
 			}
 		}
-		return FileDeck_Shortcode::render( $atts );
+		return FileDeck_Shortcode::render( FileDeck_Builders::atts( $values, FileDeck_Builders::LIBRARY_FIELDS ) );
 	}
 }
 

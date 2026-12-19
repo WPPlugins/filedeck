@@ -42,6 +42,17 @@ class FileDeck_Promos {
 	const PRICING_URL = 'https://www.getfiledeck.com/pricing/';
 
 	/**
+	 * The pricing page, tagged with the screen the link is on (see
+	 * filedeck_site_url()).
+	 *
+	 * @param string $campaign 'upsell-notice', 'settings', 'pro-features', 'onboarding'.
+	 * @return string
+	 */
+	public static function pricing_url( $campaign ) {
+		return filedeck_site_url( 'pricing/', $campaign );
+	}
+
+	/**
 	 * Other document plugins we can import from, source post type => label.
 	 *
 	 * Kept in step with the adapters in includes/pro/ (their SOURCE_POST_TYPE
@@ -133,7 +144,7 @@ class FileDeck_Promos {
 	protected static function actions( $id ) {
 		?>
 		<p>
-			<a href="<?php echo esc_url( self::PRICING_URL ); ?>" class="button button-primary" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See what Pro adds', 'filedeck' ); ?></a>
+			<a href="<?php echo esc_url( self::pricing_url( 'upsell-notice' ) ); ?>" class="button button-primary" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See what Pro adds', 'filedeck' ); ?></a>
 			<a href="<?php echo esc_url( self::dismiss_url( $id ) ); ?>" class="button-link" style="margin-left:.75em"><?php esc_html_e( 'Don’t show this again', 'filedeck' ); ?></a>
 		</p>
 		<?php
@@ -172,7 +183,7 @@ class FileDeck_Promos {
 			printf(
 				/* translators: %s: link to the pricing page */
 				esc_html__( 'Every document is public in the free version. %s adds per-document visibility — including assigning a document to named people, which hides it from everyone else entirely — plus expiry dates and per-document download limits.', 'filedeck' ),
-				'<a href="' . esc_url( self::PRICING_URL ) . '" target="_blank" rel="noopener noreferrer">FileDeck Pro</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+				'<a href="' . esc_url( self::pricing_url( 'settings' ) ) . '" target="_blank" rel="noopener noreferrer">FileDeck Pro</a>' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			);
 			?>
 		</p>
@@ -317,7 +328,7 @@ class FileDeck_Promos {
 					<li><?php echo esc_html( $tab ); ?></li>
 				<?php endforeach; ?>
 			</ul>
-			<p><a href="<?php echo esc_url( self::PRICING_URL ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See what they do →', 'filedeck' ); ?></a></p>
+			<p><a href="<?php echo esc_url( self::pricing_url( 'pro-features' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See what they do →', 'filedeck' ); ?></a></p>
 		</div>
 		<?php
 	}
